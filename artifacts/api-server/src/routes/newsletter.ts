@@ -1,3 +1,4 @@
+import { getViewer, maskNameSql, type Viewer } from "../lib/identityVisibility";
 import express, { Router, type IRouter } from "express";
 import { db } from "@workspace/db";
 import {
@@ -115,10 +116,14 @@ const linkedRecordIdExpr = sql<
   string | null
 >`coalesce(${emailsTable.personId}, ${emailsTable.organizationId}, ${emailsTable.householdId}, ${emailsTable.paymentIntermediaryId})`;
 
-const linkedRecordNameExpr = sql<string | null>`coalesce(
-  ${people.fullName},
-  nullif(trim(concat_ws(' ', ${people.firstName}, ${people.lastName})), ''),
-  ${organizations.name},
+// Newsletter snapshots may contain the same private name as the linked CRM
+// record. Mask those too, both in responses and before text matching.
+const newsletterName = (name: SQL, viewer: Viewer) =>
+  maskNameSql(maskNameSql(name, people.anonymous, people.ownerUserId, viewer),
+    organizations.anonymous, organizations.ownerUserId, viewer);
+const linkedRecordNameExpr = (viewer: Viewer) => sql<string | null>`coalesce(
+  ${maskNameSql(sql`coalesce(${people.fullName}, nullif(trim(concat_ws(' ', ${people.firstName}, ${people.lastName})), ''))`, people.anonymous, people.ownerUserId, viewer)},
+  ${maskNameSql(organizations.name, organizations.anonymous, organizations.ownerUserId, viewer)},
   ${households.name},
   ${paymentIntermediaries.name}
 )`;
@@ -154,11 +159,10 @@ router.get(
     if (q.search) {
       const term = `%${q.search.trim()}%`;
       const match = or(
-        ilike(newsletterContacts.email, term),
-        ilike(newsletterContacts.firstName, term),
-        ilike(newsletterContacts.lastName, term),
-        ilike(people.fullName, term),
-        ilike(organizations.name, term),
+        ilike(newsletterName(sql`${newsletterContacts.email}`, getViewer(req)), term),
+        ilike(newsletterName(sql`${newsletterContacts.firstName}`, getViewer(req)), term),
+        ilike(newsletterName(sql`${newsletterContacts.lastName}`, getViewer(req)), term),
+        ilike(linkedRecordNameExpr(getViewer(req)), term),
         ilike(households.name, term),
         ilike(paymentIntermediaries.name, term),
       );
@@ -169,14 +173,14 @@ router.get(
       db
         .select({
           email: newsletterContacts.email,
-          firstName: newsletterContacts.firstName,
-          lastName: newsletterContacts.lastName,
+          firstName: newsletterName(sql`${newsletterContacts.firstName}`, getViewer(req)),
+          lastName: newsletterName(sql`${newsletterContacts.lastName}`, getViewer(req)),
           sourceCurrentSubscriber: newsletterContacts.sourceCurrentSubscriber,
           sourceUnsubscribed: newsletterContacts.sourceUnsubscribed,
           sourceBounced: newsletterContacts.sourceBounced,
           linkedRecordType: linkedRecordTypeExpr,
           linkedRecordId: linkedRecordIdExpr,
-          linkedRecordName: linkedRecordNameExpr,
+          linkedRecordName: linkedRecordNameExpr(getViewer(req)),
         })
         .from(newsletterContacts)
         .leftJoin(emailsTable, eq(emailsTable.id, newsletterContacts.emailId))
@@ -293,11 +297,10 @@ router.get(
     if (q.search) {
       const term = `%${q.search.trim()}%`;
       const match = or(
-        ilike(newsletterEngagement.email, term),
-        ilike(newsletterEngagement.firstName, term),
-        ilike(newsletterEngagement.lastName, term),
-        ilike(people.fullName, term),
-        ilike(organizations.name, term),
+        ilike(newsletterName(sql`${newsletterEngagement.email}`, getViewer(req)), term),
+        ilike(newsletterName(sql`${newsletterEngagement.firstName}`, getViewer(req)), term),
+        ilike(newsletterName(sql`${newsletterEngagement.lastName}`, getViewer(req)), term),
+        ilike(linkedRecordNameExpr(getViewer(req)), term),
         ilike(households.name, term),
         ilike(paymentIntermediaries.name, term),
       );
@@ -334,8 +337,8 @@ router.get(
       .select({
         campaignId: newsletterEngagement.campaignId,
         email: newsletterEngagement.email,
-        firstName: newsletterEngagement.firstName,
-        lastName: newsletterEngagement.lastName,
+        firstName: newsletterName(sql`${newsletterEngagement.firstName}`, getViewer(req)),
+        lastName: newsletterName(sql`${newsletterEngagement.lastName}`, getViewer(req)),
         deliveredAt: newsletterEngagement.deliveredAt,
         opened: newsletterEngagement.opened,
         lastOpenedAt: newsletterEngagement.lastOpenedAt,
@@ -346,7 +349,7 @@ router.get(
         clickedLinks: newsletterEngagement.clickedLinks,
         linkedRecordType: linkedRecordTypeExpr,
         linkedRecordId: linkedRecordIdExpr,
-        linkedRecordName: linkedRecordNameExpr,
+        linkedRecordName: linkedRecordNameExpr(getViewer(req)),
       })
       .from(newsletterEngagement)
       .leftJoin(emailsTable, eq(emailsTable.id, newsletterEngagement.emailId))

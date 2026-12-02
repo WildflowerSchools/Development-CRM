@@ -1,4 +1,5 @@
 import { db } from "@workspace/db";
+import { maskNameSql, type Viewer } from "./identityVisibility";
 import { calendarEvents } from "@workspace/db/schema";
 import { sql, type SQL } from "drizzle-orm";
 import { DEFAULT_INTERNAL_DOMAINS } from "./emailMatcher";
@@ -13,6 +14,7 @@ export function meetingAttendeesSql(
   addresses: SQL = sql`${calendarEvents.attendeeEmails}`,
   owner: SQL = sql`(SELECT email FROM users WHERE id = ${calendarEvents.calendarUserId})`,
   date: SQL = sql`${calendarEvents.startAt}`,
+  viewer: Viewer = { id: "", role: "" },
 ): SQL {
   const domains = sql`coalesce(
     (SELECT domains FROM internal_email_domains WHERE id = 'singleton'),
@@ -24,13 +26,13 @@ export function meetingAttendeesSql(
       SELECT DISTINCT ON (coalesce(p.id, lower(btrim(inv.email))))
         lower(btrim(inv.email)) AS email,
         p.id IS NOT NULL AS linked,
-        coalesce(nullif(btrim(concat_ws(' ', p.first_name, p.last_name)), ''), lower(btrim(inv.email))) AS name,
+         ${maskNameSql(sql`coalesce(nullif(btrim(concat_ws(' ', p.first_name, p.last_name)), ''), lower(btrim(inv.email)))`, sql.raw("p.anonymous"), sql.raw("p.owner_user_id"), viewer)} AS name,
         jsonb_build_object(
           'email', lower(btrim(inv.email)),
-          'name', coalesce(nullif(btrim(concat_ws(' ', p.first_name, p.last_name)), ''), lower(btrim(inv.email))),
+           'name', ${maskNameSql(sql`coalesce(nullif(btrim(concat_ws(' ', p.first_name, p.last_name)), ''), lower(btrim(inv.email)))`, sql.raw("p.anonymous"), sql.raw("p.owner_user_id"), viewer)},
           'personId', p.id,
           'organizations', coalesce((
-            SELECT jsonb_agg(jsonb_build_object('id', o.id, 'name', o.name) ORDER BY o.name)
+             SELECT jsonb_agg(jsonb_build_object('id', o.id, 'name', ${maskNameSql(sql.raw("o.name"), sql.raw("o.anonymous"), sql.raw("o.owner_user_id"), viewer)}) ORDER BY ${maskNameSql(sql.raw("o.name"), sql.raw("o.anonymous"), sql.raw("o.owner_user_id"), viewer)})
             FROM organizations o WHERE o.archived_at IS NULL AND o.id IN (
               SELECT r.organization_id FROM people_entity_roles r
               WHERE r.person_id = p.id AND r.current = 'current'

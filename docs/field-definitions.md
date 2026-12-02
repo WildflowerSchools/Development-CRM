@@ -1,6 +1,6 @@
 ---
 status: ratified
-last_verified: 2026-09-30
+last_verified: 2026-12-02
 ---
 
 # Donor fields and shared cleanup work
@@ -18,7 +18,7 @@ These definitions reflect the owner's field/schema decisions of September 12,
 | Organization EIN | Federal Employer Identification Number, stored in `NN-NNNNNNN` format and unique across organizations. It may be entered manually or accepted through the enrichment review queue. |
 | Organization funding regions | Places the organization is interested in funding. Office location comes from Contact info addresses and must not populate this field. Blank means interests are unknown. |
 | Person funding regions | Geographic funding interests, separate from current home region. |
-| Display as Anonymous in CRM | Anonymous organizations show as Anonymous in the shared organization list, including for admins and owners. An authorized viewer confirms before opening a named record. This does not record a public recognition instruction or imply complete anonymity from authorized staff. |
+| Display as Anonymous in CRM | An anonymous organization or person's real name is visible directly only to admins and the record owner, including in lists. Everyone else receives and sees Anonymous; name searches and sorts use that masked name. Only the owner and admins can change the flag. This does not record a public recognition instruction or imply complete anonymity from authorized staff. |
 | Assistant | Optional person-to-person link identifying the administrative assistant supporting an individual. |
 | Relationship notes | Context specific to one person's affiliation with an organization or payment intermediary. This belongs on the affiliation, not in either record's general notes. |
 | Organization interaction count | Read-only imported count of recorded interactions. It is displayed for context and is not manually editable. |
@@ -46,6 +46,26 @@ plan exists. Payment dates remain optional; undated rows stay in the spreadsheet
 instead of creating missing-date cleanup items. This derived estimate does not
 change the stored meaning of commitment dates or fiscal-year credit. See
 [funding-arrivals-current-status.md](funding-arrivals-current-status.md).
+
+## Anonymous identity boundaries
+
+The admin-or-record-owner rule applies on the server, not just in the UI.
+Fiscal-year breakdown/report donor fields, forecast contribution cells,
+finance candidates/corrections/lineage (including linked source payer names and
+nested Donorbox donor names), calendar attendee names and transcript attendance
+labels, newsletter linked names and name snapshots all reuse the existing
+identity-visibility helpers. Ordinary organization/person JSON responses and
+CSV exports use the same rule. Households are not anonymizable.
+
+Fiscal-year tables sort/filter the already-masked API names. Organization and
+person name searches, finance donor search, and newsletter name searches cannot
+match a hidden real name; newsletter searches also protect imported first/last
+name snapshots. Organization lists show authorized names directly without a
+reveal confirmation. Route-level access restrictions remain unchanged
+(for example, financial corrections is still admin-only).
+
+These changes add no setting, role, column or migration. Source notes and other
+free text are not rewritten, and no existing data needs a backfill.
 
 ## Newsletter evidence and current status
 

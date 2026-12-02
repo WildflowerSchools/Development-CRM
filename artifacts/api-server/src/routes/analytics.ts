@@ -1,4 +1,5 @@
 import { Router, type IRouter } from "express";
+import { getViewer, maskNameSql } from "../lib/identityVisibility";
 import { db } from "@workspace/db";
 import {
   people,
@@ -388,11 +389,11 @@ router.get(
           dateReceived: sql<string | null>`${giftsAndPayments.dateReceived}::text`,
           giftAmount: sql<string | null>`${giftsAndPayments.amount}::text`,
           organizationId: giftsAndPayments.organizationId,
-          organizationName: organizations.name,
+          organizationName: maskNameSql(organizations.name, organizations.anonymous, organizations.ownerUserId, getViewer(req)),
           householdId: giftsAndPayments.householdId,
           householdName: households.name,
           individualGiverPersonId: giftsAndPayments.individualGiverPersonId,
-          individualGiverPersonName: personDisplayNameSql,
+          individualGiverPersonName: maskNameSql(personDisplayNameSql, people.anonymous, people.ownerUserId, getViewer(req)),
           organizationPriority: organizations.priority,
           individualGiverPersonPriority: people.priority,
         })
@@ -431,11 +432,11 @@ router.get(
           projectedCloseDate: sql<string | null>`${effectiveCloseDateExpr}::text`,
           projectedCloseMonthsOut: opportunitiesAndPledges.projectedCloseMonthsOut,
           organizationId: opportunitiesAndPledges.organizationId,
-          organizationName: organizations.name,
+          organizationName: maskNameSql(organizations.name, organizations.anonymous, organizations.ownerUserId, getViewer(req)),
           householdId: opportunitiesAndPledges.householdId,
           householdName: households.name,
           individualGiverPersonId: opportunitiesAndPledges.individualGiverPersonId,
-          individualGiverPersonName: personDisplayNameSql,
+          individualGiverPersonName: maskNameSql(personDisplayNameSql, people.anonymous, people.ownerUserId, getViewer(req)),
           organizationPriority: organizations.priority,
           individualGiverPersonPriority: people.priority,
         })
@@ -539,7 +540,7 @@ router.get(
       startDate: fyRow.startDate,
       endDate: fyRow.endDate,
     };
-    const shared = await getGoalForecast({ fiscalYearId: fyId, entityIds });
+    const shared = await getGoalForecast({ fiscalYearId: fyId, entityIds, viewer: getViewer(req) });
     const sharedMetric = shared.metrics[category === "loan_capital" ? "loan_capital" : "revenue"];
     const sharedRows = [
       ...shared.receivedRows,
@@ -667,11 +668,11 @@ router.get(
           giftType: sql<string | null>`(${deriveGiftTypeExpr()})::text`,
           dateReceived: sql<string | null>`${giftsAndPayments.dateReceived}::text`,
           organizationId: giftsAndPayments.organizationId,
-          organizationName: organizations.name,
+          organizationName: maskNameSql(organizations.name, organizations.anonymous, organizations.ownerUserId, getViewer(req)),
           householdId: giftsAndPayments.householdId,
           householdName: households.name,
           individualGiverPersonId: giftsAndPayments.individualGiverPersonId,
-          individualGiverPersonName: personDisplayNameSql,
+          individualGiverPersonName: maskNameSql(personDisplayNameSql, people.anonymous, people.ownerUserId, getViewer(req)),
           organizationPriority: organizations.priority,
           individualGiverPersonPriority: people.priority,
         })
@@ -707,11 +708,11 @@ router.get(
           remainder: sql<string>`${committedRemainder}::text`,
           weighted: sql<string>`(${committedRemainder} * ${pledgedWinProbability})::text`,
           organizationId: opportunitiesAndPledges.organizationId,
-          organizationName: organizations.name,
+          organizationName: maskNameSql(organizations.name, organizations.anonymous, organizations.ownerUserId, getViewer(req)),
           householdId: opportunitiesAndPledges.householdId,
           householdName: households.name,
           individualGiverPersonId: opportunitiesAndPledges.individualGiverPersonId,
-          individualGiverPersonName: personDisplayNameSql,
+          individualGiverPersonName: maskNameSql(personDisplayNameSql, people.anonymous, people.ownerUserId, getViewer(req)),
           organizationPriority: organizations.priority,
           individualGiverPersonPriority: people.priority,
         })
@@ -739,11 +740,11 @@ router.get(
           projectedCloseDate: sql<string | null>`${effectiveCloseDateExpr}::text`,
           projectedCloseMonthsOut: opportunitiesAndPledges.projectedCloseMonthsOut,
           organizationId: opportunitiesAndPledges.organizationId,
-          organizationName: organizations.name,
+          organizationName: maskNameSql(organizations.name, organizations.anonymous, organizations.ownerUserId, getViewer(req)),
           householdId: opportunitiesAndPledges.householdId,
           householdName: households.name,
           individualGiverPersonId: opportunitiesAndPledges.individualGiverPersonId,
-          individualGiverPersonName: personDisplayNameSql,
+          individualGiverPersonName: maskNameSql(personDisplayNameSql, people.anonymous, people.ownerUserId, getViewer(req)),
           organizationPriority: organizations.priority,
           individualGiverPersonPriority: people.priority,
         })
@@ -934,6 +935,7 @@ router.get(
       Number(currentFiscalYear.id.slice(2)) + 1,
     );
     const forecastMatrix = await getForecastMatrix({
+      viewer: getViewer(req),
       entityIds,
       currentFiscalYearId: currentFiscalYear.id,
       nextFiscalYearId: nextFiscalYear.id,

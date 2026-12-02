@@ -1,4 +1,6 @@
-import { donorboxDonations } from "@workspace/db/schema";
+import { donorboxDonations, stripeStagedCharges } from "@workspace/db/schema";
+import { sql } from "drizzle-orm";
+import { maskDonorNameByIdsSql, type Viewer } from "./identityVisibility";
 
 /**
  * The read-only Donorbox columns surfaced as enrichment on a Stripe-sourced
@@ -9,7 +11,7 @@ import { donorboxDonations } from "@workspace/db/schema";
  * Used as a drizzle nested-select object so a single LEFT/INNER JOIN against
  * donorbox_donations (1:1 by stripe_charge_id) yields a `donorbox` sub-object.
  */
-export const donorboxEnrichmentSelect = {
+export const donorboxEnrichmentSelect = (viewer: Viewer) => ({
   id: donorboxDonations.id,
   donationType: donorboxDonations.donationType,
   amount: donorboxDonations.amount,
@@ -22,10 +24,15 @@ export const donorboxEnrichmentSelect = {
   recurring: donorboxDonations.recurring,
   refunded: donorboxDonations.refunded,
   anonymous: donorboxDonations.anonymous,
-  donorName: donorboxDonations.donorName,
+  donorName: maskDonorNameByIdsSql(
+    donorboxDonations.donorName,
+    sql`coalesce(${donorboxDonations.organizationId}, ${stripeStagedCharges.organizationId})`,
+    sql`coalesce(${donorboxDonations.individualGiverPersonId}, ${stripeStagedCharges.individualGiverPersonId})`,
+    viewer,
+  ),
   donorEmail: donorboxDonations.donorEmail,
   donorEmployer: donorboxDonations.donorEmployer,
-} as const;
+} as const);
 
 /** The shape produced by selecting {@link donorboxEnrichmentSelect} over a
  * (possibly missing) LEFT JOIN — every column is nullable. */

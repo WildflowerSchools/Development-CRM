@@ -64,7 +64,7 @@ import {
   peopleEntityRolesQuery,
   maskPeopleEntityRoles,
 } from "../lib/peopleRolesSelect";
-import { ANON_LABEL, canSeeIdentity, getViewer, maskName, type Viewer } from "../lib/identityVisibility";
+import { ANON_LABEL, canSeeIdentity, getViewer, maskName, maskNameSql, type Viewer } from "../lib/identityVisibility";
 import { ActivityMutationError, auditActivityMutation, guardConnectorEdit, requireMutationActor, requireVisibleReferences, type MutationOrigin } from "../lib/activityMutations";
 import { activityCommandResponse } from "../lib/chiefCommand";
 import { isFlaggedForResearch } from "../lib/flaggedForResearch";
@@ -108,16 +108,31 @@ function maskOrgNameList(
     .filter((n): n is string => n !== null);
 }
 
+function maskPersonIdentity<T extends {
+  firstName: string | null; lastName: string | null; fullName: string | null;
+  nickname: string | null; anonymous: boolean | null; ownerUserId: string | null;
+}>(row: T, viewer: Viewer): T {
+  return canSeeIdentity(row, viewer) ? row : {
+    ...row, fullName: ANON_LABEL, firstName: ANON_LABEL, lastName: null, nickname: null,
+  };
+}
+
 // Replace the active/past organization-name aggregates on a peopleListSelect
 // row with the masked string[] shape.
 function maskPersonRow<
   T extends {
+    firstName: string | null;
+    lastName: string | null;
+    fullName: string | null;
+    nickname: string | null;
+    anonymous: boolean | null;
+    ownerUserId: string | null;
     activeOrganizationNames: OrgNameAgg[] | null;
     pastOrganizationNames: OrgNameAgg[] | null;
   },
 >(row: T, viewer: Viewer) {
   return {
-    ...row,
+    ...maskPersonIdentity(row, viewer),
     activeOrganizationIds:
       row.activeOrganizationNames?.map((organization) => organization.id) ??
       null,
@@ -337,10 +352,7 @@ const peopleTableSelect = {
 };
 
 async function peopleListOrder(q: ReturnType<typeof ListPeopleQueryParams.parse>, viewer: Viewer) {
-  const name = (q.nameOrder || q.sortBy === "name" || q.projection === "list") && viewer.role !== "admin"
-    ? sql`case when ${people.anonymous} and ${people.ownerUserId} is distinct from ${viewer.id}
-        then ${ANON_LABEL.toLowerCase()} else ${peopleDisplayNameOrder} end`
-    : peopleDisplayNameOrder;
+  const name = sql`lower(${maskNameSql(peopleDisplayNameOrder, people.anonymous, people.ownerUserId, viewer)})`;
   let expression: SQL = name;
   const expressions: Record<string, SQL> = {
     name,
@@ -398,9 +410,9 @@ async function buildPeopleListWhere(
   if (q.search) {
     const term = `%${q.search}%`;
     const orClause = or(
-      ilike(people.fullName, term),
-      ilike(people.firstName, term),
-      ilike(people.lastName, term),
+      ilike(maskNameSql(people.fullName, people.anonymous, people.ownerUserId, getViewer(req)), term),
+      ilike(maskNameSql(people.firstName, people.anonymous, people.ownerUserId, getViewer(req)), term),
+      ilike(maskNameSql(people.lastName, people.anonymous, people.ownerUserId, getViewer(req)), term),
     );
     if (orClause) filters.push(orClause);
   }
@@ -609,8 +621,7 @@ router.get(
         .offset(offset);
       for (const raw of batch) {
         const row = maskPersonRow(raw, viewer) as Record<string, unknown>;
-        // The UI hides an anonymous person's own name from non-owner
-        // non-admins (client-side); the export must enforce the same rule.
+        // Keep selected-field exports aligned with the masked JSON/display name.
         const display = [
           row.fullName,
           [row.firstName, row.lastName].filter(Boolean).join(" "),
@@ -873,7 +884,7 @@ export async function createPersonCommand(req: Request, res: Response, origin: M
       // when Flodesk isn't configured or the person has no usable email).
       syncPersonToFlodeskInBackground(row.id);
     }
-    res.status(201).json(row);
+    res.status(201).json(row ? maskPersonIdentity(row, getViewer(req)) : row);
 }
 router.post("/people", asyncHandler((req, res) => activityCommandResponse(res, () => createPersonCommand(req, res))));
 
@@ -995,7 +1006,7 @@ export async function updatePersonCommand(req: Request, res: Response, origin: M
 
     // Propagate newsletter/unsubscribe changes out to Flodesk (fire-and-forget).
     syncPersonToFlodeskInBackground(row.id);
-    res.json(row);
+    res.json(maskPersonIdentity(row, getViewer(req)));
 }
 router.patch("/people/:id", asyncHandler((req, res) => activityCommandResponse(res, () => updatePersonCommand(req, res))));
 

@@ -61,7 +61,7 @@ import {
   peopleEntityRolesQuery,
   maskPeopleEntityRoles,
 } from "../lib/peopleRolesSelect";
-import { canSeeIdentity, getViewer, maskName, type Viewer } from "../lib/identityVisibility";
+import { canSeeIdentity, getViewer, maskName, maskNameSql, type Viewer } from "../lib/identityVisibility";
 import { ActivityMutationError, auditActivityMutation, guardConnectorEdit, requireMutationActor, requireVisibleReferences, type MutationOrigin } from "../lib/activityMutations";
 import { activityCommandResponse } from "../lib/chiefCommand";
 import { isFlaggedForResearch } from "../lib/flaggedForResearch";
@@ -114,11 +114,12 @@ function respondEinConflict(res: Response) {
 
 // Mask the denormalized primary-contact display name on an orgsListSelect row
 // and strip the anonymous/owner helper aliases so the JSON response shape is
-// unchanged. The org's own name carries anonymous + owner on the row, so the
-// client masks that itself; only the projected primaryContactPersonName needs
-// server-side masking here.
+// unchanged. Mask both the organization's own name and its linked contact.
 function maskOrgRow<
   T extends {
+    name: string;
+    anonymous: boolean | null;
+    ownerUserId: string | null;
     primaryContactPersonName: string | null;
     primaryContactAnonymous: boolean | null;
     primaryContactOwnerUserId: string | null;
@@ -127,6 +128,7 @@ function maskOrgRow<
   const { primaryContactAnonymous, primaryContactOwnerUserId, ...rest } = row;
   return {
     ...rest,
+    name: maskName(row.name, row, viewer)!,
     primaryContactPersonName: maskName(
       rest.primaryContactPersonName,
       {
@@ -251,7 +253,7 @@ async function buildOrganizationsListWhere(
     if (!q) return null;
     const filters: SQL[] = [];
 
-    if (q.search) filters.push(ilike(organizations.name, `%${q.search}%`));
+    if (q.search) filters.push(ilike(maskNameSql(organizations.name, organizations.anonymous, organizations.ownerUserId, getViewer(req)), `%${q.search}%`));
     if (q.parentOrganizationId)
       filters.push(
         eq(organizations.parentOrganizationId, q.parentOrganizationId),
@@ -458,7 +460,7 @@ router.get(
         .select(orgsListSelect)
         .from(organizations)
         .where(where)
-        .orderBy(asc(organizations.name))
+        .orderBy(asc(maskNameSql(organizations.name, organizations.anonymous, organizations.ownerUserId, getViewer(req))))
         .limit(limit)
         .offset(offset),
       db.select({ value: count() }).from(organizations).where(where),
@@ -504,8 +506,7 @@ router.get(
         .offset(offset);
       for (const raw of batch) {
         const row = maskOrgRow(raw, viewer) as Record<string, unknown>;
-        // The UI hides an anonymous org's own name from non-owner
-        // non-admins (client-side); the export must enforce the same rule.
+        // Keep selected-field exports aligned with the masked JSON/display name.
         row.name = maskName(
           (row.name as string | null) ?? null,
           {
@@ -707,7 +708,7 @@ export async function createOrganizationCommand(req: Request, res: Response, ori
     });
     if (!insertedRows) return;
     const [row] = insertedRows;
-    res.status(201).json(row);
+    res.status(201).json({ ...row, name: maskName(row.name, row, getViewer(req)) });
 }
 router.post("/organizations", asyncHandler((req,res)=>activityCommandResponse(res,()=>createOrganizationCommand(req,res))));
 
@@ -799,7 +800,7 @@ export async function updateOrganizationCommand(req: Request, res: Response, ori
       return row;
     });
     if(!row) { if(!res.headersSent) notFound(res,"organization"); return; }
-    res.json(row);
+    res.json({ ...row, name: maskName(row.name, row, getViewer(req)) });
 }
 router.patch("/organizations/:id", asyncHandler((req,res)=>activityCommandResponse(res,()=>updateOrganizationCommand(req,res))));
 

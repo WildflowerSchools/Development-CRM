@@ -819,7 +819,7 @@ async function buildGiftDetail(id: string, viewer: Viewer) {
   // stripe_staged_charges.id). 1:1 by the partial-unique stripe_charge_id index.
   // Enrichment only — never affects the gift's money.
   const donorboxRow = await db
-    .select(donorboxEnrichmentSelect)
+    .select(donorboxEnrichmentSelect(viewer))
     .from(donorboxDonations)
     .innerJoin(
       stripeStagedCharges,

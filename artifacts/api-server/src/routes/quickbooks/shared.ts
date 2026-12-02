@@ -1,3 +1,4 @@
+import { maskNameSql, type Viewer } from "../../lib/identityVisibility";
 import { type Request, type Response } from "express";
 import { db } from "@workspace/db";
 import {
@@ -155,15 +156,16 @@ export function stagedRowWithStatus(
     status: deriveStagedPaymentStatus({ ...row, hasCountedApplication }),
   };
 }
-export const stagedSelect = {
+export const stagedSelect = (viewer: Viewer) => ({
   ...stagedColumns,
+  payerName: maskNameSql(maskNameSql(stagedPayments.payerName, people.anonymous, people.ownerUserId, viewer), organizations.anonymous, organizations.ownerUserId, viewer),
   // The DERIVED reconciliation status (no stored column exists) — see
   // lib/derivedStatus.ts for the precedence rules.
   status: stagedStatusSql.as("status"),
   queue: queueExpr,
-  organizationName: organizations.name,
+  organizationName: maskNameSql(organizations.name, organizations.anonymous, organizations.ownerUserId, viewer),
   householdName: households.name,
-  individualGiverPersonName: personDisplayNameSql(people).as(
+  individualGiverPersonName: maskNameSql(personDisplayNameSql(people), people.anonymous, people.ownerUserId, viewer).as(
     "individual_giver_person_name",
   ),
   intermediaryName: paymentIntermediaries.name,
@@ -313,7 +315,7 @@ export const stagedSelect = {
       AND NOT ${qbLedgerExistsForGift(sql.raw("g2.id"))}
     )
   )`.as("gift_already_linked_elsewhere"),
-};
+});
 
 export function withJoins<T extends PgSelect>(q: T) {
   return q
@@ -450,13 +452,15 @@ export function queueWhere(queue: Queue) {
   }
 }
 
-// Shared candidate-gift select (donor names + already-linked flag).
-export function giftCandidateSelect(excludeStagedId: string) {
+// null is reserved for reconciliationGraph's internal read, which carries
+// identity metadata and masks at its own response boundary. HTTP readers must
+// pass their viewer explicitly.
+export function giftCandidateSelect(excludeStagedId: string, viewer: Viewer | null) {
   return {
     ...getTableColumns(giftsAndPayments),
-    organizationName: organizations.name,
+    organizationName: viewer ? maskNameSql(organizations.name, organizations.anonymous, organizations.ownerUserId, viewer) : organizations.name,
     householdName: households.name,
-    individualGiverPersonName: people.fullName,
+    individualGiverPersonName: viewer ? maskNameSql(people.fullName, people.anonymous, people.ownerUserId, viewer) : people.fullName,
     alreadyLinkedStagedPaymentId: qbLedgerPaymentIdForGiftExcludingPayment(
       DEFAULT_GIFT_ID_SQL,
       sql`${excludeStagedId}`,

@@ -21,15 +21,9 @@ It never touches shared source, so running it concurrently with any other check
 (including the mark_task_complete all-checks-at-once storm) is safe — verified
 by running all 7 checks simultaneously, all green.
 
-**The regen SCRIPT is now atomic too (2026-07).** `pnpm --filter
-@workspace/api-spec run codegen` (lib/api-spec/codegen.sh) generates into a
-same-filesystem temp mirror, then swaps each generated dir in with a single
-`mv --exchange -T` (renameat2 RENAME_EXCHANGE). The dirs are never absent or
-half-written, so running codegen concurrently with tests/typechecks/builds is
-safe — verified with a full check storm during a live regen, all green. If
-output is byte-identical, no swap happens (keeps tsc cache warm). An
-`EADDRINUSE:8080` in a check storm is an orphaned server process — restart the
-workflow.
+**The regen SCRIPT mutates generated directories.** Even when directory swaps
+are atomic, run regeneration alone as required by `replit.md`. Only the
+non-mutating codegen CHECK is safe to run alongside the other checks.
 
 **Lib declaration emit is flock-serialized (2026-07).** A second race: when
 generated sources get fresh mtimes, concurrent `tsc --build` runs re-emit lib
@@ -53,6 +47,15 @@ deadlocks. test:unit shares the same global setup, so it takes the lock too.
 Keep the flock if editing any api-server test script.
 
 ## Passing focused Vitest filters
+
+If unrelated full-suite tests stall on dynamic imports or app-import hooks,
+reduce API test worker concurrency before weakening timeout assertions.
+
+**Why:** six-worker runs can exceed otherwise-passing unit/import deadlines
+under workspace load; a full two-worker run completed without those failures.
+**How to apply:** keep the test-DB flock and run the full suite with
+`--maxWorkers=2` when distinguishing startup pressure from a behavior regression.
+Do not run another DB-backed suite alongside it.
 
 Run explicit file filters with `cd artifacts/api-server && flock /tmp/wf-test-db.lock pnpm exec vitest run <files>`.
 Avoid inserting a bare `--` between `vitest run` and the file filters through

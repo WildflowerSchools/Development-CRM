@@ -74,16 +74,6 @@ import { Skeleton, SkeletonRows } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import { CreateOrganizationDialog } from "@/components/create-funder-dialog";
 import { PriorityStar } from "@/components/priority-star";
 import { PriorityTooltip } from "@/components/priority-tooltip";
@@ -94,7 +84,7 @@ import { INTERESTS_THEMATIC_SUGGESTIONS } from "@/components/multi-select-picker
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
 import { useUserNameMap } from "@/components/user-picker";
-import { canSeeIdentity, ANONYMOUS_LABEL, sharedListOrganizationName, type Viewer } from "@/lib/visibility";
+import { canSeeIdentity, ANONYMOUS_LABEL, displayOrganizationName, type Viewer } from "@/lib/visibility";
 import { useRegionNameMap } from "@/components/region-picker";
 import {
   Pagination,
@@ -235,7 +225,7 @@ type ColCtx = {
   onUnarchive: (f: Organization) => void;
 };
 
-function buildColumns(ctx: ColCtx): ColumnDef<Organization>[] {
+export function buildColumns(ctx: ColCtx): ColumnDef<Organization>[] {
   return [
     {
       key: "priority",
@@ -259,7 +249,7 @@ function buildColumns(ctx: ColCtx): ColumnDef<Organization>[] {
             ctx.onOpen(f);
           }}
         >
-          {sharedListOrganizationName(f)}
+          {displayOrganizationName(f, ctx.viewer)}
         </Link>
       ),
     },
@@ -501,7 +491,7 @@ function buildColumns(ctx: ColCtx): ColumnDef<Organization>[] {
       cell: (f) =>
         !f.primaryContactPersonId ? (
           "—"
-        ) : f.anonymous ? (
+        ) : !canSeeIdentity(f, ctx.viewer) ? (
           ANONYMOUS_LABEL
         ) : (
           <Link
@@ -610,7 +600,7 @@ function buildColumns(ctx: ColCtx): ColumnDef<Organization>[] {
           />
         ) : (
           <RowActionIcons
-            entityLabel={sharedListOrganizationName(f)}
+            entityLabel={displayOrganizationName(f, ctx.viewer)}
             testIdPrefix={`org-${f.id}`}
             flagForResearch={{ targetType: "organization", targetId: f.id }}
             disabled={ctx.inline.editingId !== null}
@@ -632,7 +622,6 @@ function buildColumns(ctx: ColCtx): ColumnDef<Organization>[] {
 
 export default function Organizations() {
   const [, navigate] = useLocation();
-  const [revealTarget, setRevealTarget] = useState<Organization | null>(null);
   // Filter state persists per-tab so back-navigation from a funder
   // detail restores the same filtered view.
   const [search, setSearch] = usePersistedState<string>("wf.list.funders.search", "");
@@ -787,7 +776,7 @@ export default function Organizations() {
 
   const mergeLabel = (r: MergeRecord): string => {
     const f = r as unknown as Organization;
-    return sharedListOrganizationName(f);
+    return displayOrganizationName(f, viewer);
   };
 
   const viewer = useGetCurrentUser().data ?? null;
@@ -873,8 +862,7 @@ export default function Organizations() {
           saving: inlineEdit.saving,
         },
         onOpen: (f) => {
-          if (f.anonymous && canSeeIdentity(f, viewer)) setRevealTarget(f);
-          else navigate(`/organizations/${f.id}`);
+          navigate(`/organizations/${f.id}`);
         },
         onStartEdit: (f) => inlineEdit.start(f),
         onArchive: archiveOrg,
@@ -1222,7 +1210,7 @@ export default function Organizations() {
         rows,
         {
           priority: (r) => (r.priority === "top" ? 1 : 0),
-          name: (r) => sharedListOrganizationName(r).toLowerCase(),
+          name: (r) => displayOrganizationName(r, viewer).toLowerCase(),
           entityType: (r) => r.entityType ?? null,
           active: (r) => r.activeStatus ?? null,
           connection: (r) => r.connectionStatus ?? null,
@@ -1584,12 +1572,11 @@ export default function Organizations() {
                 onClick={(e) => {
                   e.preventDefault();
                   e.stopPropagation();
-                  if (org.anonymous && canSeeIdentity(org, viewer)) setRevealTarget(org);
-                  else navigate(`/organizations/${org.id}`);
+                  navigate(`/organizations/${org.id}`);
                 }}
                 onPointerDown={(e) => e.stopPropagation()}
               >
-                {sharedListOrganizationName(org)}
+                {displayOrganizationName(org, viewer)}
               </Link>
               <div className="mt-1 text-xs text-muted-foreground">
                 {formatEnum(org.entityType)}
@@ -1653,7 +1640,7 @@ export default function Organizations() {
                     <Checkbox
                       checked={selection.isSelected(f.id)}
                       onCheckedChange={() => selection.toggle(f.id)}
-                      aria-label={`Select ${sharedListOrganizationName(f)}`}
+                      aria-label={`Select ${displayOrganizationName(f, viewer)}`}
                       data-testid={`checkbox-select-${f.id}`}
                     />
                   </TableCell>
@@ -1770,27 +1757,6 @@ export default function Organizations() {
           </PaginationContent>
         </Pagination>
       )}
-      <AlertDialog open={revealTarget !== null} onOpenChange={(open) => { if (!open) setRevealTarget(null); }}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Open anonymous donor?</AlertDialogTitle>
-            <AlertDialogDescription>
-              This organization is displayed as Anonymous in the shared list. Opening its record will reveal the donor's real name to you.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={() => {
-                if (revealTarget) navigate(`/organizations/${revealTarget.id}`);
-                setRevealTarget(null);
-              }}
-            >
-              Open and reveal
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
     </div>
   );
 }

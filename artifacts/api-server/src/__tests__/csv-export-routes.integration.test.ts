@@ -163,10 +163,14 @@ describe.skipIf(!HAS_DB)("organizations CSV export", () => {
     expect(names).not.toContain(ARCHIVED_ORG_NAME);
   }, 30_000);
 
-  it("masks anonymous org names for non-owner non-admin viewers (UI parity)", async () => {
+  it("masks anonymous org names and cannot search their hidden names (UI parity)", async () => {
     auth.current = { id: OTHER_ID, role: "team_member" };
+    const { text: hiddenSearch } = await getCsv(
+      `/api/organizations/export.csv?search=${encodeURIComponent(REAL_ORG_NAME)}&fields=name`,
+    );
+    expect(parseCsv(hiddenSearch)).toHaveLength(1); // Header only: no name oracle.
     const { text } = await getCsv(
-      `/api/organizations/export.csv?search=${encodeURIComponent(RUN)}&fields=name`,
+      "/api/organizations/export.csv?search=Anonymous&fields=name",
     );
     const names = parseCsv(text)
       .slice(1)

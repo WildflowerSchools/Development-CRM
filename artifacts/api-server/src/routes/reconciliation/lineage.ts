@@ -1,3 +1,4 @@
+import { getViewer, maskNameSql, maskDonorNameByIdsSql } from "../../lib/identityVisibility";
 import { Router, type IRouter } from "express";
 import { db } from "@workspace/db";
 import {
@@ -36,7 +37,7 @@ router.get(
         id: stagedPayments.id,
         amount: stagedPayments.amount,
         dateReceived: stagedPayments.dateReceived,
-        payerName: stagedPayments.payerName,
+        payerName: maskDonorNameByIdsSql(stagedPayments.payerName, stagedPayments.organizationId, stagedPayments.individualGiverPersonId, getViewer(req)),
         qbPaymentMethod: stagedPayments.qbPaymentMethod,
         qbDocNumber: stagedPayments.qbDocNumber,
         qbDepositId: stagedPayments.qbDepositId,
@@ -105,7 +106,7 @@ router.get(
         feeAmount: stripeStagedCharges.feeAmount,
         netAmount: stripeStagedCharges.netAmount,
         dateReceived: stripeStagedCharges.dateReceived,
-        payerName: stripeStagedCharges.payerName,
+        payerName: maskNameSql(maskNameSql(stripeStagedCharges.payerName, people.anonymous, people.ownerUserId, getViewer(req)), organizations.anonymous, organizations.ownerUserId, getViewer(req)),
         payerEmail: stripeStagedCharges.payerEmail,
         description: stripeStagedCharges.description,
         refunded: stripeStagedCharges.refunded,
@@ -121,9 +122,9 @@ router.get(
         hasLedgerGift: sql<boolean>`${stripeLedgerCountedExistsForCharge()}`,
         resolvedDonorName: sql<string | null>`
           COALESCE(
-            ${organizations.name},
+            ${maskNameSql(organizations.name, organizations.anonymous, organizations.ownerUserId, getViewer(req))},
             ${households.name},
-            ${personDisplayNameSql(people)}
+            ${maskNameSql(personDisplayNameSql(people), people.anonymous, people.ownerUserId, getViewer(req))}
           )
         `,
       })
@@ -200,7 +201,7 @@ router.get(
         donationType: donorboxDonations.donationType,
         amount: donorboxDonations.amount,
         dateReceived: donorboxDonations.dateReceived,
-        donorName: donorboxDonations.donorName,
+        donorName: maskDonorNameByIdsSql(donorboxDonations.donorName, donorboxDonations.organizationId, donorboxDonations.individualGiverPersonId, getViewer(req)),
         donorEmail: donorboxDonations.donorEmail,
         campaignName: donorboxDonations.campaignName,
         designation: donorboxDonations.designation,

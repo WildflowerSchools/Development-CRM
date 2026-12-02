@@ -1,3 +1,4 @@
+import { getViewer } from "../../lib/identityVisibility";
 import { Router, type IRouter } from "express";
 import { db } from "@workspace/db";
 import { stagedPayments } from "@workspace/db/schema";
@@ -52,7 +53,7 @@ router.get(
     );
 
     const [rows, totalRow] = await Promise.all([
-      withJoins(db.select(stagedSelect).from(stagedPayments).$dynamic())
+      withJoins(db.select(stagedSelect(getViewer(req))).from(stagedPayments).$dynamic())
         .where(where)
         .orderBy(...stagedOrderBy(sort))
         .limit(limit)

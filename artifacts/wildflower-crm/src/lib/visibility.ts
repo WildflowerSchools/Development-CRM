@@ -1,6 +1,5 @@
 import type { Organization, Person } from "@workspace/api-client-react";
 import { personDisplayName } from "@/lib/person";
-import { formatOrganizationNameShort } from "@/lib/format";
 
 /**
  * The current viewer, as returned by `useGetCurrentUser()` (`GET /users/me`).
@@ -10,20 +9,11 @@ export type Viewer = { id?: string | null; role?: string | null } | null | undef
 
 export const ANONYMOUS_LABEL = "Anonymous";
 
-/** Shared list rows mask anonymous identities even for admins and owners;
- * an authorized user may choose to open the named detail record afterward. */
-export function sharedListOrganizationName(
-  org: Pick<Organization, "name" | "anonymous">,
-): string {
-  return org.anonymous ? ANONYMOUS_LABEL : formatOrganizationNameShort(org.name);
-}
-
 /**
  * Whether `viewer` is allowed to see the real name of an anonymous record.
  *
- * This is a UI-only courtesy: anonymity is NOT enforced server-side, so the
- * real name is still present in API responses. We hide it in the UI from
- * everyone except the record's owner and admins.
+ * Mirrors server-side identity masking; only the record owner and admins
+ * may see anonymous identities.
  */
 export function canSeeIdentity(
   entity: { anonymous?: boolean | null; ownerUserId?: string | null },

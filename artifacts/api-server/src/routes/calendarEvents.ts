@@ -1,3 +1,4 @@
+import { getViewer, maskName } from "../lib/identityVisibility";
 import { Router, type IRouter, type Request, type Response } from "express";
 import { db } from "@workspace/db";
 import {
@@ -131,7 +132,7 @@ router.patch(
       });
     });
     const [updated] = await db
-      .select(calendarEventSelection())
+      .select(calendarEventSelection(getViewer(req)))
       .from(calendarEvents)
       .where(where);
     res.json(updated);
@@ -224,7 +225,7 @@ router.get(
     // legacy row whose Google id is blank; calendarUserId is the tiebreak.
     const physicalKey = calendarEventPhysicalKeySql();
     const deduped = db
-      .selectDistinctOn([physicalKey], calendarEventSelection())
+      .selectDistinctOn([physicalKey], calendarEventSelection(getViewer(req)))
       .from(calendarEvents)
       .where(where)
       .orderBy(physicalKey, calendarEvents.calendarUserId)
@@ -259,7 +260,7 @@ router.get(
       return;
     }
     const row = await db
-      .select(calendarEventSelection())
+      .select(calendarEventSelection(getViewer(req)))
       .from(calendarEvents)
       .where(
         and(
@@ -298,6 +299,8 @@ router.get(
       db.select({
         email: personEmail,
         name: sql<string>`coalesce(nullif(${people.fullName}, ''), concat_ws(' ', ${people.firstName}, ${people.lastName}))`,
+        anonymous: people.anonymous,
+        ownerUserId: people.ownerUserId,
       }).from(emails).innerJoin(people, eq(people.id, emails.personId))
         .where(and(inArray(personEmail, invitees), isNull(people.archivedAt))),
       db.select({
@@ -307,12 +310,16 @@ router.get(
     ]) : [[], []];
     const namesByEmail = new Map<string, string[]>();
     for (const { email, name } of [...contacts, ...staff]) {
-      namesByEmail.set(email, [...(namesByEmail.get(email) ?? []), name]);
+      namesByEmail.set(email, [...(namesByEmail.get(email) ?? []), name ?? ""]);
     }
     res.json({
       ...row,
       transcriptAttendees: matchTranscriptAttendance(speakers,
-        invitees.map((email) => ({ email, names: namesByEmail.get(email) }))),
+        invitees.map((email) => ({ email, names: namesByEmail.get(email) })))
+        .map((attendee) => {
+          const person = contacts.find((contact) => contact.email === attendee.email);
+          return person ? { ...attendee, name: maskName(attendee.name, person, getViewer(req))! } : attendee;
+        }),
     });
   }),
 );

@@ -3,7 +3,6 @@ import {
   canSeeIdentity,
   canManageIdentity,
   displayOrganizationName,
-  sharedListOrganizationName,
   displayPersonName,
   ANONYMOUS_LABEL,
 } from "./visibility";
@@ -53,10 +52,11 @@ describe("canManageIdentity", () => {
 });
 
 describe("display helpers", () => {
-  it("masks an anonymous organization in the shared list even for an admin", () => {
-    const funder = { name: "Acme Foundation", anonymous: true };
-    expect(sharedListOrganizationName(funder)).toBe(ANONYMOUS_LABEL);
-    expect(sharedListOrganizationName({ ...funder, anonymous: false })).toBe("Acme Fnd");
+  it("shows an anonymous organization directly to its admin and owner", () => {
+    const funder = { name: "Acme Foundation", anonymous: true, ownerUserId: "u1" };
+    expect(displayOrganizationName(funder, admin)).toBe("Acme Foundation");
+    expect(displayOrganizationName(funder, owner)).toBe("Acme Foundation");
+    expect(displayOrganizationName(funder, otherUser)).toBe(ANONYMOUS_LABEL);
   });
   it("masks organization name for unauthorized viewers", () => {
     const funder = { name: "Acme Foundation", anonymous: true, ownerUserId: "u1" };

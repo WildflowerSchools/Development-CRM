@@ -482,6 +482,7 @@ function ReceivedTable({
         rows,
         {
           dateReceived: (r) => r.dateReceived ?? null,
+          // Sort the API's viewer-masked display name, not a separate donor lookup.
           donor: (r) =>
             (
               r.organizationName ??

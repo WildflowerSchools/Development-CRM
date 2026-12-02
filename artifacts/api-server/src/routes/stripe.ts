@@ -1,3 +1,4 @@
+import { getViewer, maskNameSql, maskDonorNameByIdsSql, type Viewer } from "../lib/identityVisibility";
 import { Router, type IRouter, type Response } from "express";
 import { requireFinance } from "../lib/financeGuard";
 import { db } from "@workspace/db";
@@ -188,15 +189,16 @@ const queueExpr = sql<string>`
 const { rawCharge: _rawCharge, ...stagedColumns } =
   getTableColumns(stripeStagedCharges);
 
-const stagedSelect = {
+const stagedSelect = (viewer: Viewer) => ({
   ...stagedColumns,
+  payerName: maskNameSql(maskNameSql(stripeStagedCharges.payerName, people.anonymous, people.ownerUserId, viewer), organizations.anonymous, organizations.ownerUserId, viewer),
   // Derived lifecycle status — pending | match_proposed | match_confirmed |
   // excluded (lib/derivedStatus.ts).
   status: chargeStatusSql,
   queue: queueExpr,
-  organizationName: organizations.name,
+  organizationName: maskNameSql(organizations.name, organizations.anonymous, organizations.ownerUserId, viewer),
   householdName: households.name,
-  individualGiverPersonName: personDisplayNameSql(people).as(
+  individualGiverPersonName: maskNameSql(personDisplayNameSql(people), people.anonymous, people.ownerUserId, viewer).as(
     "individual_giver_person_name",
   ),
   intermediaryName: paymentIntermediaries.name,
@@ -213,7 +215,16 @@ const stagedSelect = {
   payoutNetTotal: stripePayouts.netTotal,
   payoutArrivalDate: stripePayouts.arrivalDate,
   payoutStatus: stripePayouts.status,
-};
+});
+
+async function stagedResponse(id: string, viewer: Viewer) {
+  // Mutation replies use the same masked public projection as list/detail;
+  // never echo the stored raw processor payload.
+  const [row] = await withJoins(
+    db.select(stagedSelect(viewer)).from(stripeStagedCharges).$dynamic(),
+  ).where(eq(stripeStagedCharges.id, id)).limit(1);
+  return row;
+}
 
 function withJoins<T extends PgSelect>(q: T) {
   return q
@@ -368,7 +379,7 @@ router.get(
     const [rows, totalRow] = await Promise.all([
       withJoins(
         db
-          .select({ ...stagedSelect, donorbox: donorboxEnrichmentSelect })
+          .select({ ...stagedSelect(getViewer(req)), donorbox: donorboxEnrichmentSelect(getViewer(req)) })
           .from(stripeStagedCharges)
           .$dynamic(),
       )
@@ -572,7 +583,7 @@ router.post(
       summary: `Set the donor on the Stripe charge from ${payerLabel(row.payerName)} (${fmtMoney(row.grossAmount)})`,
       undo: null,
     });
-    res.json(row);
+    res.json(await stagedResponse(id, getViewer(req)));
   }),
 );
 
@@ -822,7 +833,7 @@ router.post(
         extra: { giftId },
       });
     }
-    res.json(row);
+    res.json(await stagedResponse(id, getViewer(req)));
   }),
 );
 
@@ -1162,7 +1173,7 @@ router.post(
       undo: { kind: "reinclude_stripe_charge", targetId: id },
       extra: { exclusionReason },
     });
-    res.json(row);
+    res.json(await stagedResponse(id, getViewer(req)));
   }),
 );
 
@@ -1211,7 +1222,7 @@ router.post(
       summary: `Re-included the Stripe charge from ${payerLabel(row.payerName)} (${fmtMoney(row.grossAmount)}) back into the queue`,
       undo: null,
     });
-    res.json(row);
+    res.json(await stagedResponse(id, getViewer(req)));
   }),
 );
 
@@ -1453,7 +1464,7 @@ router.post(
       summary: `Reverted the Stripe charge from ${payerLabel(reverted?.payerName)} (${fmtMoney(reverted?.grossAmount)}) back to the queue`,
       undo: null,
     });
-    res.json(reverted);
+    res.json(await stagedResponse(id, getViewer(req)));
   }),
 );
 
@@ -1512,11 +1523,11 @@ router.post(
       undo: null,
     });
     const row = await withJoins(
-      db.select(stagedSelect).from(stripeStagedCharges).$dynamic(),
+      db.select(stagedSelect(getViewer(req))).from(stripeStagedCharges).$dynamic(),
     )
       .where(eq(stripeStagedCharges.id, id))
       .then((r) => r[0]);
-    res.json(row ?? { id });
+    res.json((await stagedResponse(id, getViewer(req))) ?? { id });
   }),
 );
 
@@ -1563,11 +1574,11 @@ router.post(
       undo: null,
     });
     const row = await withJoins(
-      db.select(stagedSelect).from(stripeStagedCharges).$dynamic(),
+      db.select(stagedSelect(getViewer(req))).from(stripeStagedCharges).$dynamic(),
     )
       .where(eq(stripeStagedCharges.id, id))
       .then((r) => r[0]);
-    res.json(row ?? { id });
+    res.json((await stagedResponse(id, getViewer(req))) ?? { id });
   }),
 );
 
@@ -1788,12 +1799,12 @@ function reconQueueWhere(queue: ReconQueue) {
 
 const payoutResponseColumns = getTableColumns(stripePayouts);
 
-const reconSelect = {
+const reconSelect = (viewer: Viewer) => ({
   ...payoutResponseColumns,
   depositId: settledDeposit.id,
   depositAmount: settledDeposit.amount,
   depositDateReceived: settledDeposit.dateReceived,
-  depositPayerName: settledDeposit.payerName,
+  depositPayerName: maskDonorNameByIdsSql(settledDeposit.payerName, settledDeposit.organizationId, settledDeposit.individualGiverPersonId, viewer),
   // Derived status for the ALIASED deposit row. The shared base-table
   // fragment can't be interpolated here (drizzle renders alias columns
   // unqualified inside sql``), so the SAME derivation comes from the
@@ -1802,7 +1813,7 @@ const reconSelect = {
     sql<string>`${sql.raw(qbStatusCaseText("settled_deposit"))}`.as(
       "deposit_status",
     ),
-};
+});
 
 // ─── GET /stripe-payouts/reconciliation ────────────────────────────────────
 router.get(
@@ -1818,7 +1829,7 @@ router.get(
 
     const [rows, totalRow] = await Promise.all([
       db
-        .select(reconSelect)
+        .select(reconSelect(getViewer(req)))
         .from(stripePayouts)
         .leftJoin(
           settlementPairing,

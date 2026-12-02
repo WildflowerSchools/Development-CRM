@@ -1,4 +1,5 @@
 import { calendarEvents } from "@workspace/db/schema";
+import type { Viewer } from "./identityVisibility";
 import { getTableColumns, or, eq, sql, type SQL } from "drizzle-orm";
 import { crmMeetingEligibleSql, meetingAttendeesSql, meetingInclusionReviewSql } from "./crmMeeting";
 import { calendarEventPhysicalKeySql } from "./calendarEventIdentity";
@@ -29,7 +30,7 @@ export function calendarEventDismissalKey(event: {
 }
 
 /** Shared calendar-event response projection, including note-derived facts. */
-export function calendarEventSelection() {
+export function calendarEventSelection(viewer?: Viewer) {
   // `linked_ce.id = current.id` preserves an exact CRM link. Cross-mailbox
   // copies match only when BOTH sides have the same non-empty Google id.
   // This predicate is intentionally shared by all four note-derived fields.
@@ -45,7 +46,7 @@ export function calendarEventSelection() {
     ...getTableColumns(calendarEvents),
     crmMeetingEligible: crmMeetingEligibleSql().as("crmMeetingEligible"),
     inclusionReviewPending: meetingInclusionReviewSql().as("inclusionReviewPending"),
-    meetingAttendees: meetingAttendeesSql().as("meetingAttendees"),
+    meetingAttendees: meetingAttendeesSql(undefined, undefined, undefined, viewer).as("meetingAttendees"),
     absentAttendeeEmails: sql<string[]>`ARRAY(
       SELECT a.email_address FROM calendar_event_attendance a
       WHERE a.physical_event_key = ${calendarEventPhysicalKeySql()} AND a.absent

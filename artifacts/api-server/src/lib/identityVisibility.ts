@@ -48,6 +48,35 @@ export function identityVisibleSql(anonymous: SQLWrapper, owner: SQLWrapper, vie
   return sql`(NOT ${anonymous} OR ${owner}=${viewer.id})`;
 }
 
+/** Mask a joined name before projection, filtering or sorting. Missing joins stay null. */
+export function maskNameSql(
+  name: SQLWrapper,
+  anonymous: SQLWrapper,
+  owner: SQLWrapper,
+  viewer: Viewer,
+): SQL<string | null> {
+  return sql<string | null>`CASE WHEN ${anonymous} IS NOT TRUE OR ${identityVisibleSql(anonymous, owner, viewer)}
+    THEN ${name} ELSE ${ANON_LABEL} END`;
+}
+
+/** For evidence names whose donor FKs are available without joined CRM rows. */
+export function maskDonorNameByIdsSql(
+  name: SQLWrapper,
+  organizationId: SQLWrapper,
+  personId: SQLWrapper,
+  viewer: Viewer,
+): SQL<string | null> {
+  return maskNameSql(
+    maskNameSql(name,
+      sql`(SELECT visibility_person.anonymous FROM people visibility_person WHERE visibility_person.id = ${personId})`,
+      sql`(SELECT visibility_person.owner_user_id FROM people visibility_person WHERE visibility_person.id = ${personId})`,
+      viewer),
+    sql`(SELECT visibility_org.anonymous FROM organizations visibility_org WHERE visibility_org.id = ${organizationId})`,
+    sql`(SELECT visibility_org.owner_user_id FROM organizations visibility_org WHERE visibility_org.id = ${organizationId})`,
+    viewer,
+  );
+}
+
 /**
  * Replace a display name with ANON_LABEL when the viewer can't see the entity's
  * identity. Returns the name unchanged when visible (may be null); returns

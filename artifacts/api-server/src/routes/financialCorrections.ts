@@ -1,3 +1,4 @@
+import { getViewer, maskNameSql, maskDonorNameByIdsSql, type Viewer } from "../lib/identityVisibility";
 import { Router, type IRouter } from "express";
 import { db } from "@workspace/db";
 import {
@@ -97,7 +98,7 @@ interface GiftRow {
 // "counted-linked" flag (true when the gift is already the book-once source of
 // some QB/Stripe evidence — those are excluded from merge proposals so a
 // correction never severs a reconciliation pointer).
-async function loadActiveGifts(): Promise<GiftRow[]> {
+async function loadActiveGifts(viewer: Viewer): Promise<GiftRow[]> {
   const g = giftsAndPayments;
   const donorKey = sql<string | null>`CASE
     WHEN ${g.organizationId} IS NOT NULL THEN 'o:' || ${g.organizationId}
@@ -106,7 +107,7 @@ async function loadActiveGifts(): Promise<GiftRow[]> {
     ELSE NULL END`;
   const donorName = sql<
     string | null
-  >`COALESCE(${organizations.name}, ${people.fullName}, ${households.name})`;
+  >`COALESCE(${maskNameSql(organizations.name, organizations.anonymous, organizations.ownerUserId, viewer)}, ${maskNameSql(people.fullName, people.anonymous, people.ownerUserId, viewer)}, ${households.name})`;
   const allocationCount = sql<number>`(
     SELECT COUNT(*)::int FROM ${giftAllocations} ga WHERE ga.gift_id = ${g.id}
   )`;
@@ -166,14 +167,14 @@ interface EvidenceRow {
 // Unlinked QuickBooks staged rows (not the counted source of any gift, not
 // excluded). These are the candidate bulk deposits for link_evidence and the
 // optional tying evidence for a merge proposal.
-async function loadUnlinkedQbStaged(): Promise<EvidenceRow[]> {
+async function loadUnlinkedQbStaged(viewer: Viewer): Promise<EvidenceRow[]> {
   const sp = stagedPayments;
   const rows = await db
     .select({
       id: sp.id,
       amount: sp.amount,
       date: sp.dateReceived,
-      payerName: sp.payerName,
+      payerName: maskDonorNameByIdsSql(sp.payerName, sp.organizationId, sp.individualGiverPersonId, viewer),
       entityName: entities.name,
     })
     .from(sp)
@@ -244,10 +245,11 @@ const evidenceView = (e: EvidenceRow) => ({
 
 export async function detectFinancialCorrections(
   limit: number,
+  viewer: Viewer = { id: "", role: "" },
 ): Promise<Correction[]> {
   const [gifts, qbStaged] = await Promise.all([
-    loadActiveGifts(),
-    loadUnlinkedQbStaged(),
+    loadActiveGifts(viewer),
+    loadUnlinkedQbStaged(viewer),
   ]);
 
   // Index unlinked QB evidence by date for quick lookups.
@@ -388,7 +390,7 @@ router.get(
       Number.isFinite(limitRaw) && limitRaw > 0
         ? Math.min(Math.floor(limitRaw), 500)
         : DEFAULT_LIMIT;
-    const corrections = await detectFinancialCorrections(limit);
+    const corrections = await detectFinancialCorrections(limit, getViewer(req));
     res.json({ corrections });
   }),
 );

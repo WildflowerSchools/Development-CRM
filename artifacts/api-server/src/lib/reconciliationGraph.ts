@@ -400,7 +400,7 @@ type GiftLinkAnchor =
 
 function recGiftSelect(link: GiftLinkAnchor) {
   return {
-    ...giftCandidateSelect(link.kind === "staged" ? link.excludeStagedId : ""),
+    ...giftCandidateSelect(link.kind === "staged" ? link.excludeStagedId : "", null),
     // For a Stripe-charge anchor, the QB-ledger disable is wrong (QB + Stripe
     // are parallel evidence for one gift). Override it with the charge-ownership
     // guard: only another charge already tied to the gift disqualifies it.

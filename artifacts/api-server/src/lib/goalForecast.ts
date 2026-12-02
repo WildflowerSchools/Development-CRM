@@ -1,3 +1,4 @@
+import { maskNameSql, type Viewer } from "./identityVisibility";
 import { db } from "@workspace/db";
 import {
   fiscalYearEntityGoals,
@@ -90,6 +91,7 @@ export type FundingArrivalItem = {
 };
 export type ForecastBucket = "received" | "committed" | "open";
 export type ForecastScope = {
+  viewer?: Viewer;
   fiscalYearId: string | null;
   entityIds?: string[];
   unknownEntityOnly?: boolean;
@@ -146,6 +148,7 @@ export type GoalForecast = {
 };
 
 export type ForecastMatrixScope = {
+  viewer?: Viewer;
   entityIds?: string[];
   currentFiscalYearId: string;
   nextFiscalYearId: string;
@@ -223,6 +226,7 @@ function emptyMetrics(): ForecastMetrics {
 export async function getGoalForecast(
   scope: ForecastScope,
 ): Promise<GoalForecast> {
+  const viewer = scope.viewer ?? { id: "", role: "" };
   const entityIds = scope.entityIds ?? [];
   const categoryGift = sql<string>`CASE WHEN ${giftsAndPayments.loanOrGrant} = 'loan' THEN 'loan_capital' ELSE 'revenue' END`;
   const categoryOpp = sql<string>`CASE WHEN ${opportunitiesAndPledges.loanOrGrant} = 'loan' THEN 'loan_capital' ELSE 'revenue' END`;
@@ -263,11 +267,11 @@ export async function getGoalForecast(
           string | null
         >`${giftsAndPayments.dateReceived}::text`,
         organizationId: giftsAndPayments.organizationId,
-        organizationName: organizations.name,
+        organizationName: maskNameSql(organizations.name, organizations.anonymous, organizations.ownerUserId, viewer),
         householdId: giftsAndPayments.householdId,
         householdName: households.name,
         individualGiverPersonId: giftsAndPayments.individualGiverPersonId,
-        individualGiverPersonName: personDisplayNameSql,
+        individualGiverPersonName: maskNameSql(personDisplayNameSql, people.anonymous, people.ownerUserId, viewer),
         organizationPriority: organizations.priority,
         individualGiverPersonPriority: people.priority,
         category: categoryGift,
@@ -314,12 +318,12 @@ export async function getGoalForecast(
         projectedCloseMonthsOut:
           opportunitiesAndPledges.projectedCloseMonthsOut,
         organizationId: opportunitiesAndPledges.organizationId,
-        organizationName: organizations.name,
+        organizationName: maskNameSql(organizations.name, organizations.anonymous, organizations.ownerUserId, viewer),
         householdId: opportunitiesAndPledges.householdId,
         householdName: households.name,
         individualGiverPersonId:
           opportunitiesAndPledges.individualGiverPersonId,
-        individualGiverPersonName: personDisplayNameSql,
+        individualGiverPersonName: maskNameSql(personDisplayNameSql, people.anonymous, people.ownerUserId, viewer),
         organizationPriority: organizations.priority,
         individualGiverPersonPriority: people.priority,
         category: categoryOpp,
@@ -1162,7 +1166,7 @@ export async function getForecastMatrix(
     Promise.all(
       fiscalYearAxis.map(async (fiscalYearId) => ({
         fiscalYearId,
-        forecast: await getGoalForecast({ fiscalYearId, entityIds }),
+        forecast: await getGoalForecast({ fiscalYearId, entityIds, viewer: scope.viewer }),
       })),
     ),
     Promise.all(
@@ -1173,11 +1177,13 @@ export async function getForecastMatrix(
           forecast:
             entityId == null
               ? await getGoalForecast({
+                  viewer: scope.viewer,
                   fiscalYearId,
                   entityIds: [],
                   unknownEntityOnly: true,
                 })
               : await getGoalForecast({
+                  viewer: scope.viewer,
                   fiscalYearId,
                   entityIds: [entityId],
                 }),

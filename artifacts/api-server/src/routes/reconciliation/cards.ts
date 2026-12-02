@@ -18,7 +18,7 @@ import {
   stripeLedgerGiftIdForCharge,
 } from "../../lib/paymentApplications";
 import { asyncHandler, notFound } from "../../lib/helpers";
-import { getViewer } from "../../lib/identityVisibility";
+import { getViewer, maskNameSql, maskDonorNameByIdsSql } from "../../lib/identityVisibility";
 import { buildReconciliationGraph } from "../../lib/reconciliationGraph";
 import {
   giftMatchAmountBounds,
@@ -401,16 +401,16 @@ router.get(
         organizationId: stripeStagedCharges.organizationId,
         individualGiverPersonId: stripeStagedCharges.individualGiverPersonId,
         householdId: stripeStagedCharges.householdId,
-        payerName: stripeStagedCharges.payerName,
+        payerName: maskDonorNameByIdsSql(stripeStagedCharges.payerName, stripeStagedCharges.organizationId, stripeStagedCharges.individualGiverPersonId, getViewer(req)).as("charge_payer_name"),
         donorName: sql<string | null>`COALESCE(
-          (SELECT o.name FROM organizations o WHERE o.id = ${stripeStagedCharges.organizationId}),
+          (SELECT ${maskNameSql(sql.raw("o.name"), sql.raw("o.anonymous"), sql.raw("o.owner_user_id"), getViewer(req))} FROM organizations o WHERE o.id = ${stripeStagedCharges.organizationId}),
           (SELECT h.name FROM households h WHERE h.id = ${stripeStagedCharges.householdId}),
-          (SELECT COALESCE(
+          (SELECT ${maskNameSql(sql`COALESCE(
                     CASE WHEN NULLIF(TRIM(pp.nickname), '') IS NOT NULL
                          THEN NULLIF(TRIM(CONCAT_WS(' ', pp.nickname, pp.last_name)), '') END,
                     NULLIF(TRIM(pp.full_name), ''),
                     NULLIF(TRIM(CONCAT_WS(' ', pp.first_name, pp.last_name)), '')
-                  )
+                  )`, sql.raw("pp.anonymous"), sql.raw("pp.owner_user_id"), getViewer(req))}
              FROM people pp WHERE pp.id = ${stripeStagedCharges.individualGiverPersonId})
         )`.as("charge_donor_name"),
         resolvedGiftId:
@@ -423,14 +423,14 @@ router.get(
         )`.as("charge_resolved_gift_name"),
         resolvedGiftDonorName: sql<string | null>`(
           SELECT COALESCE(
-            (SELECT o.name FROM organizations o WHERE o.id = g.organization_id),
+            (SELECT ${maskNameSql(sql.raw("o.name"), sql.raw("o.anonymous"), sql.raw("o.owner_user_id"), getViewer(req))} FROM organizations o WHERE o.id = g.organization_id),
             (SELECT h.name FROM households h WHERE h.id = g.household_id),
-            (SELECT COALESCE(
+            (SELECT ${maskNameSql(sql`COALESCE(
                       CASE WHEN NULLIF(TRIM(pp.nickname), '') IS NOT NULL
                            THEN NULLIF(TRIM(CONCAT_WS(' ', pp.nickname, pp.last_name)), '') END,
                       NULLIF(TRIM(pp.full_name), ''),
                       NULLIF(TRIM(CONCAT_WS(' ', pp.first_name, pp.last_name)), '')
-                    )
+                    )`, sql.raw("pp.anonymous"), sql.raw("pp.owner_user_id"), getViewer(req))}
                FROM people pp WHERE pp.id = g.individual_giver_person_id)
           )
           FROM gifts_and_payments g
@@ -536,7 +536,7 @@ router.get(
     const rows = await withJoins(
       db
         .select({
-          ...stagedSelect,
+          ...stagedSelect(getViewer(req)),
           // Donor the LINKED gift is recorded under. Correlated on the staged
           // row's ledger-resolved gift (the legacy gift-link columns are
           // @deprecated and no longer written) — NOT the resolvedGift alias —
@@ -545,14 +545,14 @@ router.get(
           // donor) so the card can surface a payer-vs-gift-donor difference.
           resolvedGiftDonorName: sql<string | null>`(
             SELECT COALESCE(
-              (SELECT o.name FROM organizations o WHERE o.id = g.organization_id),
+              (SELECT ${maskNameSql(sql.raw("o.name"), sql.raw("o.anonymous"), sql.raw("o.owner_user_id"), getViewer(req))} FROM organizations o WHERE o.id = g.organization_id),
               (SELECT h.name FROM households h WHERE h.id = g.household_id),
-              (SELECT COALESCE(
+              (SELECT ${maskNameSql(sql`COALESCE(
                         CASE WHEN NULLIF(TRIM(pp.nickname), '') IS NOT NULL
                              THEN NULLIF(TRIM(CONCAT_WS(' ', pp.nickname, pp.last_name)), '') END,
                         NULLIF(TRIM(pp.full_name), ''),
                         NULLIF(TRIM(CONCAT_WS(' ', pp.first_name, pp.last_name)), '')
-                      )
+                      )`, sql.raw("pp.anonymous"), sql.raw("pp.owner_user_id"), getViewer(req))}
                  FROM people pp WHERE pp.id = g.individual_giver_person_id)
             )
             FROM gifts_and_payments g

@@ -1,9 +1,12 @@
+import { getViewer, identityVisibleSql, maskDonorNameByIdsSql } from "../../lib/identityVisibility";
 import { Router, type IRouter } from "express";
 import { db } from "@workspace/db";
 import {
   stagedPayments,
   giftsAndPayments,
   stripeStagedCharges,
+  organizations,
+  people,
 } from "@workspace/db/schema";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { asyncHandler, notFound, paramId } from "../../lib/helpers";
@@ -48,7 +51,7 @@ router.get(
     }
 
     const rows = await giftCandidateJoins(
-      db.select(giftCandidateSelect(id)).from(giftsAndPayments).$dynamic(),
+      db.select(giftCandidateSelect(id, getViewer(req))).from(giftsAndPayments).$dynamic(),
     )
       .where(
         and(
@@ -100,11 +103,11 @@ router.get(
     );
 
     const dateClause = staged.dateReceived
-      ? sql`AND (${giftsAndPayments.dateReceived} IS NULL OR ABS(${giftsAndPayments.dateReceived} - ${staged.dateReceived}::date) <= ${days})`
-      : sql``;
+      ? sql`(${giftsAndPayments.dateReceived} IS NULL OR ABS(${giftsAndPayments.dateReceived} - ${staged.dateReceived}::date) <= ${days})`
+      : undefined;
 
     const rows = await giftCandidateJoins(
-      db.select(giftCandidateSelect(id)).from(giftsAndPayments).$dynamic(),
+      db.select(giftCandidateSelect(id, getViewer(req))).from(giftsAndPayments).$dynamic(),
     )
       .where(
         and(
@@ -144,10 +147,12 @@ router.get(
           SELECT id, 'organization' AS kind, name AS name,
                  similarity(name, ${q}) AS sim
             FROM organizations WHERE name % ${q}
+              AND ${identityVisibleSql(organizations.anonymous, organizations.ownerUserId, getViewer(req))}
           UNION ALL
           SELECT id, 'person' AS kind, full_name AS name,
                  similarity(full_name, ${q}) AS sim
             FROM people WHERE full_name IS NOT NULL AND full_name % ${q}
+              AND ${identityVisibleSql(people.anonymous, people.ownerUserId, getViewer(req))}
           UNION ALL
           SELECT id, 'household' AS kind, name AS name,
                  similarity(name, ${q}) AS sim
@@ -208,7 +213,7 @@ router.get(
           id: stagedPayments.id,
           amount: stagedPayments.amount,
           dateReceived: stagedPayments.dateReceived,
-          payerName: stagedPayments.payerName,
+          payerName: maskDonorNameByIdsSql(stagedPayments.payerName, stagedPayments.organizationId, stagedPayments.individualGiverPersonId, getViewer(req)),
           description: stagedPayments.lineDescription,
           paymentIntermediaryId: stagedPayments.matchedPaymentIntermediaryId,
         })
@@ -221,7 +226,7 @@ router.get(
           id: stripeStagedCharges.id,
           amount: stripeStagedCharges.grossAmount,
           chargeCreated: stripeStagedCharges.chargeCreated,
-          payerName: stripeStagedCharges.payerName,
+          payerName: maskDonorNameByIdsSql(stripeStagedCharges.payerName, stripeStagedCharges.organizationId, stripeStagedCharges.individualGiverPersonId, getViewer(req)),
           description: stripeStagedCharges.description,
           paymentIntermediaryId:
             stripeStagedCharges.matchedPaymentIntermediaryId,

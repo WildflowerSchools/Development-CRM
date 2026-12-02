@@ -343,9 +343,9 @@ async function loadTrip(req: Parameters<typeof getAppUser>[0], id: string) {
     .then((rows) => rows[0]);
 }
 
-async function loadTripEvents(trip: TripPlan, callerId: string) {
+async function loadTripEvents(trip: TripPlan, callerId: string, viewer?: ReturnType<typeof getViewer>) {
   return db
-    .select(calendarEventSelection())
+    .select(calendarEventSelection(viewer))
     .from(calendarEvents)
     .where(
       and(
@@ -592,7 +592,7 @@ export async function loadTripDetail(
 ) {
   const caller = getAppUser(req)!;
   const viewer = getViewer(req);
-  const events = await loadTripEvents(trip, caller.id);
+  const events = await loadTripEvents(trip, caller.id, viewer);
   const { messages: travelMessages, gmailEvidence } = await loadTripTravelMessages(trip, caller.id, options.readOnly);
   const travelBookings = deriveTripTravelBookings(trip, [
     ...events.map((event) => ({
@@ -1420,7 +1420,7 @@ router.post(
     const reviewMessages = [...messagesByGmailId.values()]
       .sort((a, b) => a.sentAt.getTime() - b.sentAt.getTime())
       .slice(-30);
-    const matchingEvents = (await loadTripEvents(trip, caller.id))
+    const matchingEvents = (await loadTripEvents(trip, caller.id, getViewer(req)))
       .filter(
         (event) =>
           event.status !== "cancelled" &&

@@ -354,6 +354,7 @@ function ReceivedTable({
         rows,
         {
           dateReceived: (r) => r.dateReceived ?? null,
+          // Names are viewer-masked by the API; never substitute a raw donor lookup here.
           donor: (r) =>
             (r.organizationName ?? r.householdName ?? r.individualGiverPersonName ?? "").toLowerCase(),
           usage: (r) => r.displayUsage?.toLowerCase() ?? null,
