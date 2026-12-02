@@ -45,7 +45,7 @@ export const ListCalendarEventsResponse = zod.object({
   "description": zod.string().nullish(),
   "location": zod.string().nullish(),
   "attendeeEmails": zod.array(zod.string()).nullish(),
-  "crmMeetingEligible": zod.boolean().optional().describe('At least one actual external invitee has an exact email link to an active CRM person. Titles, organization domains and attendee counts do not qualify a meeting.'),
+  "crmMeetingEligible": zod.boolean().optional().describe('At least one actual external invitee has an exact email link to an active CRM person without a current affiliation to a school-type organization. Titles, organization domains and attendee counts do not qualify a meeting.'),
   "inclusionReviewPending": zod.boolean().optional().describe('Automatically archived by the shared inclusion rule and available in Review inclusion for persistent staff restore. Derived live; no notes or tasks are deleted.'),
   "meetingAttendees": zod.array(zod.object({
   "email": zod.string(),
@@ -55,7 +55,7 @@ export const ListCalendarEventsResponse = zod.object({
   "id": zod.string(),
   "name": zod.string()
 }))
-})).optional().describe('Linked external CRM people first, then other external invitees. Staff and the calendar owner are excluded.'),
+})).optional().describe('Linked external CRM people first, including school-affiliated people who do not qualify the meeting, then other external invitees. Staff and the calendar owner are excluded.'),
   "absentAttendeeEmails": zod.array(zod.string()).optional().describe('Invitees marked absent in the CRM for this physical meeting. Separate from calendar invitations; preserved across syncs.'),
   "transcriptAttendees": zod.array(zod.object({
   "name": zod.string(),
@@ -100,7 +100,7 @@ export const GetCalendarEventResponse = zod.object({
   "description": zod.string().nullish(),
   "location": zod.string().nullish(),
   "attendeeEmails": zod.array(zod.string()).nullish(),
-  "crmMeetingEligible": zod.boolean().optional().describe('At least one actual external invitee has an exact email link to an active CRM person. Titles, organization domains and attendee counts do not qualify a meeting.'),
+  "crmMeetingEligible": zod.boolean().optional().describe('At least one actual external invitee has an exact email link to an active CRM person without a current affiliation to a school-type organization. Titles, organization domains and attendee counts do not qualify a meeting.'),
   "inclusionReviewPending": zod.boolean().optional().describe('Automatically archived by the shared inclusion rule and available in Review inclusion for persistent staff restore. Derived live; no notes or tasks are deleted.'),
   "meetingAttendees": zod.array(zod.object({
   "email": zod.string(),
@@ -110,7 +110,7 @@ export const GetCalendarEventResponse = zod.object({
   "id": zod.string(),
   "name": zod.string()
 }))
-})).optional().describe('Linked external CRM people first, then other external invitees. Staff and the calendar owner are excluded.'),
+})).optional().describe('Linked external CRM people first, including school-affiliated people who do not qualify the meeting, then other external invitees. Staff and the calendar owner are excluded.'),
   "absentAttendeeEmails": zod.array(zod.string()).optional().describe('Invitees marked absent in the CRM for this physical meeting. Separate from calendar invitations; preserved across syncs.'),
   "transcriptAttendees": zod.array(zod.object({
   "name": zod.string(),
@@ -154,7 +154,7 @@ export const UpdateCalendarEventAttendanceResponse = zod.object({
   "description": zod.string().nullish(),
   "location": zod.string().nullish(),
   "attendeeEmails": zod.array(zod.string()).nullish(),
-  "crmMeetingEligible": zod.boolean().optional().describe('At least one actual external invitee has an exact email link to an active CRM person. Titles, organization domains and attendee counts do not qualify a meeting.'),
+  "crmMeetingEligible": zod.boolean().optional().describe('At least one actual external invitee has an exact email link to an active CRM person without a current affiliation to a school-type organization. Titles, organization domains and attendee counts do not qualify a meeting.'),
   "inclusionReviewPending": zod.boolean().optional().describe('Automatically archived by the shared inclusion rule and available in Review inclusion for persistent staff restore. Derived live; no notes or tasks are deleted.'),
   "meetingAttendees": zod.array(zod.object({
   "email": zod.string(),
@@ -164,7 +164,7 @@ export const UpdateCalendarEventAttendanceResponse = zod.object({
   "id": zod.string(),
   "name": zod.string()
 }))
-})).optional().describe('Linked external CRM people first, then other external invitees. Staff and the calendar owner are excluded.'),
+})).optional().describe('Linked external CRM people first, including school-affiliated people who do not qualify the meeting, then other external invitees. Staff and the calendar owner are excluded.'),
   "absentAttendeeEmails": zod.array(zod.string()).optional().describe('Invitees marked absent in the CRM for this physical meeting. Separate from calendar invitations; preserved across syncs.'),
   "transcriptAttendees": zod.array(zod.object({
   "name": zod.string(),
@@ -207,7 +207,7 @@ export const UpdateCalendarEventPrivacyResponse = zod.object({
   "description": zod.string().nullish(),
   "location": zod.string().nullish(),
   "attendeeEmails": zod.array(zod.string()).nullish(),
-  "crmMeetingEligible": zod.boolean().optional().describe('At least one actual external invitee has an exact email link to an active CRM person. Titles, organization domains and attendee counts do not qualify a meeting.'),
+  "crmMeetingEligible": zod.boolean().optional().describe('At least one actual external invitee has an exact email link to an active CRM person without a current affiliation to a school-type organization. Titles, organization domains and attendee counts do not qualify a meeting.'),
   "inclusionReviewPending": zod.boolean().optional().describe('Automatically archived by the shared inclusion rule and available in Review inclusion for persistent staff restore. Derived live; no notes or tasks are deleted.'),
   "meetingAttendees": zod.array(zod.object({
   "email": zod.string(),
@@ -217,7 +217,7 @@ export const UpdateCalendarEventPrivacyResponse = zod.object({
   "id": zod.string(),
   "name": zod.string()
 }))
-})).optional().describe('Linked external CRM people first, then other external invitees. Staff and the calendar owner are excluded.'),
+})).optional().describe('Linked external CRM people first, including school-affiliated people who do not qualify the meeting, then other external invitees. Staff and the calendar owner are excluded.'),
   "absentAttendeeEmails": zod.array(zod.string()).optional().describe('Invitees marked absent in the CRM for this physical meeting. Separate from calendar invitations; preserved across syncs.'),
   "transcriptAttendees": zod.array(zod.object({
   "name": zod.string(),

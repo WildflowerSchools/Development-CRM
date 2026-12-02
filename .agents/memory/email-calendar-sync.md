@@ -5,6 +5,13 @@ description: Grouped index of email/calendar-sync lessons — Gmail/Calendar syn
 
 ## Gmail/Calendar sync & storage
 
+- **CRM versus Field Guide school contacts:** Matt explicitly treats current
+  Wildflower-school affiliates as internal for CRM meeting qualification, while
+  Field Guide has different matching rules.
+  **Why:** the user stated these products intentionally differ.
+  **How to apply:** keep this exclusion scoped to CRM meeting eligibility; never
+  generalize it into shared mailbox suppression or Field Guide behavior.
+
 - [Automatic meeting archive policy](../../docs/meeting-notes.md) — replaces the earlier confirm-before-hiding policy.
   **Why:** on 2026-12-01 the user decided “meetings that fail the inclusion rule should be archived automatically.”
   **How to apply:** keep it reversible, preserve meeting evidence/tasks and persistent manual restores; count historical impact before publishing. Never reinstate confirm-first behavior.

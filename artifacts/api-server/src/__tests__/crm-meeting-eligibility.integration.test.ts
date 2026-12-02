@@ -10,8 +10,12 @@ const owner = `${run}@wildflowerschools.org`;
 const guest = `${run}@funder.example`;
 const personId = `${run}_person`;
 const orgId = `${run}_org`;
+const schoolPersonId = `${run}_school_person`;
+const schoolOrgId = `${run}_school_org`;
+const schoolGuest = `${run}_school@personal.example`;
+const schoolMeetingId = `${run}_school_meeting`;
 const date = new Date("2099-12-01T12:00:00Z");
-const ids = [run, `${run}_new`, `${run}_old`];
+const ids = [run, `${run}_new`, `${run}_old`, schoolMeetingId];
 
 describe("one CRM meeting authority", () => {
   beforeAll(async () => {
@@ -20,10 +24,16 @@ describe("one CRM meeting authority", () => {
     await db.insert(organizations).values({ id: orgId, name: "Example Funder", emailDomain: "funder.example" });
     await db.insert(emails).values({ id: run, personId, email: guest });
     await db.insert(peopleEntityRoles).values({ id: run, personId, organizationId: orgId, entityType: "organization", current: "current" });
+    await db.insert(people).values({ id: schoolPersonId, firstName: "School", lastName: "Contact" });
+    // Deliberately no school-like name or email; classification is structured.
+    await db.insert(organizations).values({ id: schoolOrgId, name: "Example Prospect", entityType: "school" });
+    await db.insert(emails).values({ id: `${run}_school_email`, personId: schoolPersonId, email: schoolGuest });
+    await db.insert(peopleEntityRoles).values({ id: `${run}_school_role`, personId: schoolPersonId, organizationId: schoolOrgId, entityType: "organization", current: "current" });
     await db.insert(calendarEvents).values([
       { id: run, calendarUserId: run, gcalCalendarId: "primary", gcalEventId: run, startAt: date, attendeeEmails: [owner, guest, "unlinked@outside.example"] },
       { id: `${run}_old`, calendarUserId: run, gcalCalendarId: "primary", gcalEventId: `${run}_old`, startAt: date, crmAdmittedAt: new Date("2000-01-01"), attendeeEmails: [owner] },
       { id: `${run}_new`, calendarUserId: run, gcalCalendarId: "primary", gcalEventId: `${run}_new`, startAt: date, crmAdmittedAt: null, attendeeEmails: [owner] },
+      { id: schoolMeetingId, calendarUserId: run, gcalCalendarId: "primary", gcalEventId: schoolMeetingId, startAt: date, crmAdmittedAt: new Date("2000-01-01"), attendeeEmails: [owner, schoolGuest] },
     ]);
   }, 30_000);
   afterAll(async () => {
@@ -31,6 +41,10 @@ describe("one CRM meeting authority", () => {
     await db.delete(emails).where(eq(emails.id, `${run}_late_email`));
     await db.delete(people).where(eq(people.id, `${run}_late_person`));
     await db.delete(calendarEvents).where(inArray(calendarEvents.id, ids));
+    await db.delete(peopleEntityRoles).where(eq(peopleEntityRoles.personId, schoolPersonId));
+    await db.delete(emails).where(eq(emails.personId, schoolPersonId));
+    await db.delete(people).where(eq(people.id, schoolPersonId));
+    await db.delete(organizations).where(eq(organizations.id, schoolOrgId));
     await db.delete(personSuppressionWindows).where(eq(personSuppressionWindows.personId, personId));
     await db.delete(peopleEntityRoles).where(eq(peopleEntityRoles.id, run));
     await db.delete(emails).where(inArray(emails.id, [run, `${run}_internal`]));
@@ -52,6 +66,56 @@ describe("one CRM meeting authority", () => {
       { personId, email: guest, name: "External Guest", organizations: [{ id: orgId, name: "Example Funder" }] },
       { personId: null, email: "unlinked@outside.example", name: "unlinked@outside.example", organizations: [] },
     ]);
+  });
+  it("does not qualify a current school person alone, but preserves their linked attendee name and organization", async () => {
+    expect(await isCrmMeeting([schoolGuest], owner, date)).toBe(false);
+    const [event] = await db.select({
+      eligible: crmMeetingEligibleSql(), attendees: meetingAttendeesSql(),
+      archived: meetingInclusionReviewSql(), visible: crmMeetingVisibleSql(),
+    }).from(calendarEvents).where(eq(calendarEvents.id, schoolMeetingId));
+    expect(event).toMatchObject({ eligible: false, archived: true, visible: false });
+    expect(event.attendees).toEqual([
+      { personId: schoolPersonId, email: schoolGuest, name: "School Contact", organizations: [{ id: schoolOrgId, name: "Example Prospect" }] },
+    ]);
+  });
+  it("qualifies a school person plus an external CRM person, including across physical meeting copies", async () => {
+    expect(await isCrmMeeting([schoolGuest, guest], owner, date)).toBe(true);
+    await db.update(calendarEvents).set({ gcalEventId: run, gcalCalendarId: "secondary" }).where(eq(calendarEvents.id, schoolMeetingId));
+    try {
+      const [event] = await db.select({ eligible: crmMeetingEligibleSql(), visible: crmMeetingVisibleSql() })
+        .from(calendarEvents).where(eq(calendarEvents.id, schoolMeetingId));
+      expect(event).toMatchObject({ eligible: true, visible: true });
+    } finally {
+      await db.update(calendarEvents).set({ gcalEventId: schoolMeetingId, gcalCalendarId: "primary" }).where(eq(calendarEvents.id, schoolMeetingId));
+    }
+  });
+  it("uses current school affiliations only, not organization names, and returns meetings when the affiliation ends", async () => {
+    await db.update(peopleEntityRoles).set({ current: "past" }).where(eq(peopleEntityRoles.id, `${run}_school_role`));
+    try {
+      expect(await isCrmMeeting([schoolGuest], owner, date)).toBe(true);
+      const [event] = await db.select({ archived: meetingInclusionReviewSql(), visible: crmMeetingVisibleSql() })
+        .from(calendarEvents).where(eq(calendarEvents.id, schoolMeetingId));
+      expect(event).toMatchObject({ archived: false, visible: true });
+    } finally {
+      await db.update(peopleEntityRoles).set({ current: "current" }).where(eq(peopleEntityRoles.id, `${run}_school_role`));
+    }
+    await db.update(organizations).set({ entityType: "nonprofit", name: "School Named External Funder" }).where(eq(organizations.id, schoolOrgId));
+    try {
+      expect(await isCrmMeeting([schoolGuest], owner, date)).toBe(true);
+    } finally {
+      await db.update(organizations).set({ entityType: "school", name: "Example Prospect" }).where(eq(organizations.id, schoolOrgId));
+    }
+  });
+  it("keeps a staff-restored school-only meeting visible through subsequent sync updates", async () => {
+    await db.insert(calendarEventInclusionRestores).values({ physicalEventKey: schoolMeetingId, restoredByUserId: run });
+    await db.update(calendarEvents).set({ attendeeEmails: [owner, schoolGuest, "unlinked@outside.example"] })
+      .where(eq(calendarEvents.id, schoolMeetingId));
+    const [event] = await db.select({
+      eligible: crmMeetingEligibleSql(), archived: meetingInclusionReviewSql(), visible: crmMeetingVisibleSql(),
+    }).from(calendarEvents).where(eq(calendarEvents.id, schoolMeetingId));
+    expect(event).toMatchObject({ eligible: false, archived: false, visible: true });
+    expect((await db.select().from(calendarEvents).where(eq(calendarEvents.id, schoolMeetingId)))[0].attendeeEmails)
+      .toEqual([owner, schoolGuest, "unlinked@outside.example"]);
   });
   it("does not qualify archived people or staff personal addresses; explicit suppression is respected", async () => {
     await db.update(people).set({ archivedAt: new Date() }).where(eq(people.id, personId));

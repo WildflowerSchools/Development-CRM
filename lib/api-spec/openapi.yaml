@@ -26773,7 +26773,7 @@ components:
         crmMeetingEligible:
           type: boolean
           readOnly: true
-          description: "At least one actual external invitee has an exact email link to an active CRM person. Titles, organization domains and attendee counts do not qualify a meeting."
+          description: "At least one actual external invitee has an exact email link to an active CRM person without a current affiliation to a school-type organization. Titles, organization domains and attendee counts do not qualify a meeting."
         inclusionReviewPending:
           type: boolean
           readOnly: true
@@ -26782,7 +26782,7 @@ components:
           type: array
           readOnly: true
           items: { $ref: "#/components/schemas/MeetingAttendee" }
-          description: "Linked external CRM people first, then other external invitees. Staff and the calendar owner are excluded."
+          description: "Linked external CRM people first, including school-affiliated people who do not qualify the meeting, then other external invitees. Staff and the calendar owner are excluded."
         absentAttendeeEmails:
           type: array
           items: { type: string }

@@ -60,7 +60,20 @@ export function meetingAttendeesSql(
 }
 
 export function crmMeetingEligibleSql(attendees?: SQL): SQL<boolean> {
-  if (attendees) return sql<boolean>`jsonb_path_exists(${attendees}, '$[*] ? (@.personId != null)')`;
+  // Keep school contacts linked in the attendee line, but do not let a current
+  // school affiliation qualify a CRM meeting. This is CRM-only, not a mailbox
+  // suppression or Field Guide rule. Use structured CRM data, never text guesses.
+  if (attendees) return sql<boolean>`EXISTS (
+    SELECT 1 FROM jsonb_array_elements(${attendees}) qualifying_attendee
+    WHERE qualifying_attendee->>'personId' IS NOT NULL
+      AND NOT EXISTS (
+        SELECT 1 FROM people_entity_roles school_role
+        JOIN organizations school_org ON school_org.id=school_role.organization_id
+        WHERE school_role.person_id=qualifying_attendee->>'personId'
+          AND school_role.current='current'
+          AND school_org.entity_type='school'
+      )
+  )`;
   // A physical meeting may have several staff-calendar copies, including an
   // older copy with incomplete invitees. One qualifying copy qualifies it.
   const copyAttendees = meetingAttendeesSql(sql`eligibility_copy.attendee_emails`,

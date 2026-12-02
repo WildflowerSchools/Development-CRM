@@ -10,7 +10,14 @@ last_verified: 2026-12-01
 The shared `crmMeeting` service owns eligibility for calendar ingestion, meeting
 lists, dashboard meeting cards and donor-meeting transcript imports. A meeting
 needs at least one actual external invitee whose exact email address belongs to
-an active CRM person. The calendar owner, team-user addresses, internal domains
+an active CRM person without a current school affiliation. A current affiliation
+is `people_entity_roles.current = 'current'`; a school organization is identified
+by `organizations.entity_type = 'school'`. This schema has no direct
+organization-to-Wildflower-school link. School affiliation is determined only
+from these structured CRM fields, never names, titles or email text. Any current
+school affiliation disqualifies that person as a qualifying attendee, even if
+they also have another affiliation; past school affiliations do not.
+The calendar owner, team-user addresses, internal domains
 and person suppression windows do not qualify. A known organization domain,
 organization-only match, unknown external invitee, title or attendee count is
 not sufficient. An external CRM person qualifies regardless of the meeting
@@ -48,6 +55,11 @@ rules for automatic transcript capture.
 
 The shared attendee line lists linked CRM people first with record links and
 current organizations, followed by remaining external invitees by name/email.
+School-affiliated CRM people retain their links and organization labels in this
+line, but do not qualify a meeting on their own. Another qualifying external CRM
+person can still qualify the same meeting. Existing suppression-window and
+internal-domain exclusions are unchanged. This refinement is CRM-only and does
+not alter Field Guide or general email matching/suppression.
 An unmatched external invitee may be displayed but cannot qualify the meeting.
 Team attendees remain separately available. Calendar event visibility and
 private-note rules are unchanged.
@@ -102,6 +114,12 @@ After Publish, review **Archived by rule** and restore any exceptions. Repeated
 Publish or sync does not duplicate archives or erase restore decisions. Removing
 or changing a person link can change the count dynamically, by design. The
 restore-exception table has no retention job and never rewrites meeting evidence.
+
+The current-school-affiliation refinement is a code-only rollout on the existing
+schema: no migration or human-run data backfill is required. The same derived
+archive applies immediately after Publish, while existing staff restores remain
+visible. Preview the impact before publishing; counts can change with current
+affiliations, invitees and restore decisions. Do not use a bulk archive script.
 
 A meeting note is one record, optionally anchored to one synced calendar event, and can be explicitly linked to any number of people, organizations, and households. None of those CRM links is "primary." A calendar-anchored note may have no CRM match yet; a standalone note needs a CRM link or a weekly development agenda.
 

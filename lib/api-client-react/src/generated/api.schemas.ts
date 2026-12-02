@@ -9486,11 +9486,11 @@ export interface CalendarEvent {
   description?: string | null;
   location?: string | null;
   attendeeEmails?: string[] | null;
-  /** At least one actual external invitee has an exact email link to an active CRM person. Titles, organization domains and attendee counts do not qualify a meeting. */
+  /** At least one actual external invitee has an exact email link to an active CRM person without a current affiliation to a school-type organization. Titles, organization domains and attendee counts do not qualify a meeting. */
   readonly crmMeetingEligible?: boolean;
   /** Automatically archived by the shared inclusion rule and available in Review inclusion for persistent staff restore. Derived live; no notes or tasks are deleted. */
   readonly inclusionReviewPending?: boolean;
-  /** Linked external CRM people first, then other external invitees. Staff and the calendar owner are excluded. */
+  /** Linked external CRM people first, including school-affiliated people who do not qualify the meeting, then other external invitees. Staff and the calendar owner are excluded. */
   readonly meetingAttendees?: readonly MeetingAttendee[];
   /** Invitees marked absent in the CRM for this physical meeting. Separate from calendar invitations; preserved across syncs. */
   readonly absentAttendeeEmails?: readonly string[];
