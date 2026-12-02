@@ -54,6 +54,7 @@ tags:
   - { name: suppression-windows }
   - { name: calendar-meeting-filters }
   - { name: internal-email-domains }
+  - { name: network-school-email-domains }
   - { name: top-priorities }
   - { name: quickbooks-oauth }
   - { name: quickbooks-sync }
@@ -11774,6 +11775,36 @@ paths:
                   },
               },
           }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /network-school-email-domains:
+    get:
+      operationId: getNetworkSchoolEmailDomains
+      tags: [network-school-email-domains]
+      summary: Get CRM-only network school domains (admin only)
+      responses:
+        "200":
+          description: Domains that prevent a person qualifying a CRM meeting, without hiding their attendee name
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/NetworkSchoolEmailDomainsConfig" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    put:
+      operationId: updateNetworkSchoolEmailDomains
+      tags: [network-school-email-domains]
+      summary: Replace CRM-only network school domains (admin only, audited)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/NetworkSchoolEmailDomainsInput" }
+      responses:
+        "200":
+          description: Saved
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/NetworkSchoolEmailDomainsConfig" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "403": { $ref: "#/components/responses/Forbidden" }
 
@@ -26773,7 +26804,7 @@ components:
         crmMeetingEligible:
           type: boolean
           readOnly: true
-          description: "At least one actual external invitee has an exact email link to an active CRM person without a current affiliation to a school-type organization. Titles, organization domains and attendee counts do not qualify a meeting."
+          description: "At least one actual external invitee has an exact email link to an active CRM person with neither a current school affiliation nor any email on an admin-listed network school domain. Titles, organization domains and attendee counts do not qualify a meeting."
         inclusionReviewPending:
           type: boolean
           readOnly: true
@@ -26782,7 +26813,7 @@ components:
           type: array
           readOnly: true
           items: { $ref: "#/components/schemas/MeetingAttendee" }
-          description: "Linked external CRM people first, including school-affiliated people who do not qualify the meeting, then other external invitees. Staff and the calendar owner are excluded."
+          description: "Linked external CRM people first, including school-affiliated and school-domain people who do not qualify the meeting, then other external invitees. Staff and the calendar owner are excluded."
         absentAttendeeEmails:
           type: array
           items: { type: string }
@@ -29345,6 +29376,26 @@ components:
       required: [domains]
       properties:
         domains: { type: array, items: { type: string } }
+
+    NetworkSchoolEmailDomainsConfig:
+      type: object
+      required: [domains, updatedAt]
+      properties:
+        domains: { type: array, items: { type: string } }
+        updatedAt: { type: ["string", "null"], format: date-time }
+    NetworkSchoolEmailDomainsInput:
+      type: object
+      additionalProperties: false
+      required: [domains]
+      properties:
+        domains:
+          type: array
+          maxItems: 1000
+          items:
+            type: string
+            minLength: 1
+            maxLength: 253
+            pattern: '^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$'
 
     # ─── Audit log ────────────────────────────────────────────────────────────
     AuditChange:

@@ -128,6 +128,7 @@ import { partitionFiscalYears } from "@/lib/dropdownVisibility";
 import { formatEnum } from "@/lib/format";
 import AdminUsers from "@/pages/admin-users";
 import { MeetingNextStepSetting } from "@/components/meeting-next-step-setting";
+import { NetworkSchoolDomainsSetting } from "@/components/network-school-domains-setting";
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -222,6 +223,7 @@ export default function Admin() {
         {isAdmin && (
           <TabsContent value="users" className="space-y-8">
             <MeetingNextStepSetting />
+            <NetworkSchoolDomainsSetting />
             <AdminUsers embedded />
             <div id="reassign-owner">
               <ReassignOwnerSection />

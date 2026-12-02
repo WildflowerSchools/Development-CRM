@@ -60,9 +60,9 @@ export function meetingAttendeesSql(
 }
 
 export function crmMeetingEligibleSql(attendees?: SQL): SQL<boolean> {
-  // Keep school contacts linked in the attendee line, but do not let a current
-  // school affiliation qualify a CRM meeting. This is CRM-only, not a mailbox
-  // suppression or Field Guide rule. Use structured CRM data, never text guesses.
+  // Keep school contacts linked in the attendee line. Either a current school
+  // affiliation or ANY email on the separate network-school list prevents that
+  // person qualifying. This is CRM-only, never staff/mailbox suppression.
   if (attendees) return sql<boolean>`EXISTS (
     SELECT 1 FROM jsonb_array_elements(${attendees}) qualifying_attendee
     WHERE qualifying_attendee->>'personId' IS NOT NULL
@@ -72,6 +72,13 @@ export function crmMeetingEligibleSql(attendees?: SQL): SQL<boolean> {
         WHERE school_role.person_id=qualifying_attendee->>'personId'
           AND school_role.current='current'
           AND school_org.entity_type='school'
+      )
+      AND NOT EXISTS (
+        SELECT 1 FROM emails school_email
+        WHERE school_email.person_id=qualifying_attendee->>'personId'
+          AND lower(split_part(btrim(school_email.email),'@',2)) = ANY(
+            coalesce((SELECT domains FROM network_school_email_domains WHERE id='singleton'), '{}'::text[])
+          )
       )
   )`;
   // A physical meeting may have several staff-calendar copies, including an

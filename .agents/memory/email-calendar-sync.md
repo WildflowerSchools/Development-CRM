@@ -11,6 +11,8 @@ description: Grouped index of email/calendar-sync lessons — Gmail/Calendar syn
   **Why:** the user stated these products intentionally differ.
   **How to apply:** keep this exclusion scoped to CRM meeting eligibility; never
   generalize it into shared mailbox suppression or Field Guide behavior.
+  Matt also requires the school-domain list to remain separate from internal
+  staff domains because that staff list affects other email/suppression features.
 
 - [Automatic meeting archive policy](../../docs/meeting-notes.md) — replaces the earlier confirm-before-hiding policy.
   **Why:** on 2026-12-01 the user decided “meetings that fail the inclusion rule should be archived automatically.”

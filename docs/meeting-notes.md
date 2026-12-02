@@ -10,13 +10,18 @@ last_verified: 2026-12-01
 The shared `crmMeeting` service owns eligibility for calendar ingestion, meeting
 lists, dashboard meeting cards and donor-meeting transcript imports. A meeting
 needs at least one actual external invitee whose exact email address belongs to
-an active CRM person without a current school affiliation. A current affiliation
+an active CRM person with neither a current school affiliation nor any email
+on the admin-managed **Network school email domains** list. A current affiliation
 is `people_entity_roles.current = 'current'`; a school organization is identified
 by `organizations.entity_type = 'school'`. This schema has no direct
 organization-to-Wildflower-school link. School affiliation is determined only
 from these structured CRM fields, never names, titles or email text. Any current
 school affiliation disqualifies that person as a qualifying attendee, even if
 they also have another affiliation; past school affiliations do not.
+The independent school-domain signal checks **all emails on that person**, not
+just the invited address: exact domain after `@`, case-insensitive, without
+subdomain or suffix matching. Either signal disqualifies the person; another
+external CRM attendee can still qualify the meeting.
 The calendar owner, team-user addresses, internal domains
 and person suppression windows do not qualify. A known organization domain,
 organization-only match, unknown external invitee, title or attendee count is
@@ -55,7 +60,7 @@ rules for automatic transcript capture.
 
 The shared attendee line lists linked CRM people first with record links and
 current organizations, followed by remaining external invitees by name/email.
-School-affiliated CRM people retain their links and organization labels in this
+School-affiliated and school-domain CRM people retain their links and organization labels in this
 line, but do not qualify a meeting on their own. Another qualifying external CRM
 person can still qualify the same meeting. Existing suppression-window and
 internal-domain exclusions are unchanged. This refinement is CRM-only and does
@@ -115,11 +120,62 @@ Publish or sync does not duplicate archives or erase restore decisions. Removing
 or changing a person link can change the count dynamically, by design. The
 restore-exception table has no retention job and never rewrites meeting evidence.
 
-The current-school-affiliation refinement is a code-only rollout on the existing
+The earlier current-school-affiliation refinement is a code-only rollout on the existing
 schema: no migration or human-run data backfill is required. The same derived
 archive applies immediately after Publish, while existing staff restores remain
 visible. Preview the impact before publishing; counts can change with current
 affiliations, invitees and restore decisions. Do not use a bulk archive script.
+
+#### Network school domains: admin control and release
+
+An admin opens **`/admin?tab=users` → Users → Network school email domains**
+(next to Meeting next steps). **Edit school domains** accepts one bare domain
+per line. Add/remove lines and click **Save school domains**. Empty lists are
+allowed. Invalid domains, URLs, `@` prefixes and wildcards are rejected.
+Both GET and PUT `/api/network-school-email-domains` are admin-only. A save
+normalizes/deduplicates the list and records field-level audit history in the
+same transaction. GET never seeds or writes.
+
+The separate singleton `network_school_email_domains` is **CRM meeting
+qualification only**. It must never feed `internal_email_domains`,
+`DEFAULT_INTERNAL_DOMAINS`, mailbox sync suppression or Field Guide behavior.
+The internal staff list is still used for:
+
+- Gmail/Calendar matching and permanent staff-person suppression (and its
+  suppression-window UI/backfill).
+- Meeting attendee staff exclusion.
+- Email-message internal-sender labels.
+- Correspondent/discovery filtering.
+- Sent-email tracking staff-only outreach filtering and awaiting-response
+  external-sender filtering.
+- Email-intelligence reply-address-change suggestions.
+
+**Publish sequence:** migration
+`0292_network_school_email_domains.sql` is additive and applied in development.
+Managed Publish creates the table in production, but does **not** run its
+128-domain data seed. After Publish, Matt runs the whole reviewed file once
+from the repository root, before editing the new list:
+
+```sh
+psql "$PROD_DATABASE_URL" -X -1 -v ON_ERROR_STOP=1 -f lib/db/migrations/0292_network_school_email_domains.sql
+```
+
+The seed is initial-only (`ON CONFLICT DO NOTHING`): replay preserves subsequent
+admin additions/removals and an intentionally empty list. If the admin has
+already saved any list, the seed leaves that list alone rather than overwriting
+it. No automatic startup seed, production write by an agent, or bulk archive
+step is involved. Before the seed, an empty/missing setting adds no domain-based
+exclusion; the existing school-affiliation rule still applies. After the seed or
+an admin save, the shared predicate takes effect immediately, preserving all
+evidence and staff restores. Removing a domain can requalify meetings unless the
+person still has a current school affiliation or another exclusion.
+
+Read-only pre-release impact must compare the previous school-affiliation rule
+with this same compiled shared predicate using the 128 proposed domains as a
+CTE in place of the not-yet-seeded table. Count newly archived physical meetings
+only (exclude already rule-archived, manually archived/restored, and unadmitted
+trip-only rows). Use small batches on the managed production read replica if
+recovery conflicts cancel a large query; never seed production to preview it.
 
 A meeting note is one record, optionally anchored to one synced calendar event, and can be explicitly linked to any number of people, organizations, and households. None of those CRM links is "primary." A calendar-anchored note may have no CRM match yet; a standalone note needs a CRM link or a weekly development agenda.
 

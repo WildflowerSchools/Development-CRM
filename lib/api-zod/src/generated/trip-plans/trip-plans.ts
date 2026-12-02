@@ -253,7 +253,7 @@ export const GetTripPlanResponse = zod
               .boolean()
               .optional()
               .describe(
-                "At least one actual external invitee has an exact email link to an active CRM person without a current affiliation to a school-type organization. Titles, organization domains and attendee counts do not qualify a meeting.",
+                "At least one actual external invitee has an exact email link to an active CRM person with neither a current school affiliation nor any email on an admin-listed network school domain. Titles, organization domains and attendee counts do not qualify a meeting.",
               ),
             inclusionReviewPending: zod
               .boolean()
@@ -277,7 +277,7 @@ export const GetTripPlanResponse = zod
               )
               .optional()
               .describe(
-                "Linked external CRM people first, including school-affiliated people who do not qualify the meeting, then other external invitees. Staff and the calendar owner are excluded.",
+                "Linked external CRM people first, including school-affiliated and school-domain people who do not qualify the meeting, then other external invitees. Staff and the calendar owner are excluded.",
               ),
             absentAttendeeEmails: zod
               .array(zod.string())
@@ -715,7 +715,7 @@ export const DraftTripVisitsResponse = zod
               .boolean()
               .optional()
               .describe(
-                "At least one actual external invitee has an exact email link to an active CRM person without a current affiliation to a school-type organization. Titles, organization domains and attendee counts do not qualify a meeting.",
+                "At least one actual external invitee has an exact email link to an active CRM person with neither a current school affiliation nor any email on an admin-listed network school domain. Titles, organization domains and attendee counts do not qualify a meeting.",
               ),
             inclusionReviewPending: zod
               .boolean()
@@ -739,7 +739,7 @@ export const DraftTripVisitsResponse = zod
               )
               .optional()
               .describe(
-                "Linked external CRM people first, including school-affiliated people who do not qualify the meeting, then other external invitees. Staff and the calendar owner are excluded.",
+                "Linked external CRM people first, including school-affiliated and school-domain people who do not qualify the meeting, then other external invitees. Staff and the calendar owner are excluded.",
               ),
             absentAttendeeEmails: zod
               .array(zod.string())

@@ -40,6 +40,12 @@ Sync ownership and operational resync commands:
 
 ## Domain index
 
+CRM meeting configuration: `network_school_email_domains` is an admin-managed
+singleton with a bare-domain array, isolated from internal staff domains.
+It affects only shared CRM meeting qualification, not attendee display or mail
+suppression. The reviewed initial seed is migration 0292; it never overwrites
+later admin edits. See [meeting notes](../../docs/meeting-notes.md).
+
 | Domain                       | Primary tables                                                                                                                                                                    | Purpose                                                   |
 | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
 | Donors & contacts            | `organizations`, `people`, `households`, `people_entity_roles`, `payment_intermediaries`, `emails`/`phone_numbers`/`addresses`                                                    | External parties and contact info                         |

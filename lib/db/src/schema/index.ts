@@ -56,6 +56,7 @@ export * from "./trackedEmails";
 export * from "./personSuppressionWindows";
 export * from "./calendarMeetingFilters";
 export * from "./internalEmailDomains";
+export * from "./networkSchoolEmailDomains";
 export * from "./quickbooksConnections";
 export * from "./quickbooksHandlingRules";
 export * from "./quickbooksDepositAttachments";
