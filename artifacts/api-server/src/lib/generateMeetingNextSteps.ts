@@ -1,6 +1,7 @@
 import { anthropic } from "@workspace/integrations-anthropic-ai";
-import { MEETING_AI_TIMEOUT_MS, withMeetingAI } from "./meetingAI";
-import { logger } from "./logger";
+import { MEETING_AI_TIMEOUT_MS } from "./meetingAI";
+import { parseAIJSON, validatedAIReply } from "./aiStructuredOutput";
+import { z } from "zod";
 import { boundMeetingSource, FOLLOW_UP_RULES } from "./meetingAnalysis";
 import type { MeetingActionItem } from "@workspace/db/schema";
 import { ApplyMeetingNextStepsBody } from "@workspace/api-zod";
@@ -49,6 +50,30 @@ Return at most 40 deduplicated proposals as strict JSON {"proposals":[...]}.
 Each proposal has title (max160), kind (task/person_update/organization_update/answer/email), evidence (exact meeting quote), assigneeUserId (team ID or null), dueDate (explicit YYYY-MM-DD or null), description.
 Profile proposals also have targetId, field, currentValue (string or null), newValue.
 Answers also have answer and answerEvidence. Email also has subject and body. Tasks may have requiresInformation.`;
+
+// Reuse the public proposal field contract, but do not accept model-controlled
+// receipts, IDs, recipients or assignment bookkeeping. No coercion or silent
+// dropping of schema-invalid proposals at this boundary.
+const modelProposal = ApplyMeetingNextStepsBody.shape.proposals.element.omit({
+  id: true, assigneeName: true, assignmentNeedsReview: true, assignmentDate: true,
+  promotedTaskId: true, appliedAt: true, staffEdited: true, recipients: true,
+}).strict().superRefine((proposal, ctx) => {
+  const required = proposal.kind === "person_update" || proposal.kind === "organization_update"
+    ? ["targetId", "field", "newValue"] as const :
+    proposal.kind === "email" ? ["subject", "body"] as const :
+    proposal.kind === "answer" ? ["answer", "answerEvidence"] as const : [];
+  for (const field of required) {
+    if (!(proposal as Record<string, unknown>)[field])
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: [field], message: "Required proposal field." });
+  }
+});
+const processingOutput = z.object({ proposals: z.array(modelProposal).max(40) }).strict();
+const taskOutput = z.object({ proposals: z.array(z.object({
+  title: z.string().trim().min(1).max(160),
+  evidence: z.string().min(1).max(1500),
+  dueDate: z.string().date().nullable().optional(),
+  description: z.string().max(4000).nullable().optional(),
+}).strict()).max(6) }).strict();
 
 export function groundedProcessedMeetingProposals(raw: unknown, source: string, relationship: string, context: MeetingProcessingContext): MeetingNextStep[] {
   if (!raw || typeof raw !== "object" || !Array.isArray((raw as { proposals?: unknown }).proposals))
@@ -159,18 +184,17 @@ export async function generateMeetingNextSteps(
   noteText: string,
   relationship = "",
   processing?: MeetingProcessingContext,
+  requestId?: string | number,
 ): Promise<MeetingNextStep[]> {
   if (!noteText.trim()) return [];
   const source = boundMeetingSource(noteText);
-  let stage = "provider";
-  let stopReason: string | null | undefined;
-  const startedAt = Date.now();
-  try {
-    const response = await withMeetingAI("meeting-proposals", signal =>
+    const parsed = await validatedAIReply("meeting-proposals", (signal, attempt) =>
         anthropic.messages.create({
           model: "claude-sonnet-4-6",
-          max_tokens: processing ? 12000 : 3000,
-          system: processing ? PROCESS_SYSTEM : SYSTEM,
+          max_tokens: processing ? 12000 : 8192,
+          system: (processing ? PROCESS_SYSTEM : SYSTEM) +
+            "\nReturn only the strict JSON object. Omit fields that do not apply. Do not return IDs, recipients, assigneeName, assignment bookkeeping or receipts." +
+            (attempt > 1 ? "\nThe previous response was invalid JSON or failed the schema. Return a complete, schema-valid JSON object now." : ""),
           messages: [
             {
               role: "user",
@@ -178,29 +202,7 @@ export async function generateMeetingNextSteps(
             },
           ],
         }, { signal, timeout: MEETING_AI_TIMEOUT_MS, maxRetries: 0 }),
-    );
-    stage = "parse";
-    stopReason = response.stop_reason;
-    if (stopReason === "max_tokens") throw new Error("Meeting proposals exceeded the response limit.");
-    const raw = response.content
-      .filter((block) => block.type === "text")
-      .map((block) => (block.type === "text" ? block.text : ""))
-      .join("")
-      .trim()
-      .replace(/^```(?:json)?\s*/i, "")
-      .replace(/\s*```$/i, "");
-    return processing ? groundedProcessedMeetingProposals(JSON.parse(raw), source, relationship, processing) : groundedMeetingProposals(JSON.parse(raw), source);
-  } catch (error) {
-    logger.warn(
-      {
-        stage, stopReason, durationMs: Date.now() - startedAt,
-        errClass:
-          error instanceof Error ? error.constructor.name : typeof error,
-      },
-      "meeting next-step generation failed",
-    );
-    throw new Error(
-      "Unable to generate next steps from this saved meeting note. Your notes are saved; please try again.",
-    );
-  }
+      text => processing ? parseAIJSON(text, processingOutput) : parseAIJSON(text, taskOutput),
+      requestId);
+    return processing ? groundedProcessedMeetingProposals(parsed, source, relationship, processing) : groundedMeetingProposals(parsed, source);
 }

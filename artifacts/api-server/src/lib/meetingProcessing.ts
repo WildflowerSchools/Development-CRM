@@ -24,7 +24,7 @@ export async function requireProcessableMeeting(note: Pick<MeetingNote, "calenda
 
 export async function buildMeetingProposals(
   note: MeetingLinks & { id?: string; creatorUserId: string; meetingDate: Date; calendarEventId?: string | null },
-  source: string, actor: Actor,
+  source: string, actor: Actor, requestId?: string | number,
 ): Promise<MeetingActionItem[]> {
   const startedAt = Date.now();
   await requireProcessableMeeting({ calendarEventId: note.calendarEventId ?? null });
@@ -55,13 +55,14 @@ export async function buildMeetingProposals(
     organizationIds: profiles.filter(p => p.kind === "organization_update").map(p => p.id), householdIds: note.householdIds };
   const relationship = await meetingRelationshipContext(visibleLinks, note.meetingDate, note.id, true);
   logger.info({
+    requestId,
     durationMs: Date.now() - startedAt,
     poolTotal: pool.totalCount, poolIdle: pool.idleCount, poolWaiting: pool.waitingCount,
   }, "meeting processing context ready; starting AI");
   const generated = await generateMeetingNextSteps(source, relationship, {
     profiles, team: team.map(u => ({ id: u.id, name: u.displayName || [u.firstName, u.lastName].filter(Boolean).join(" ") || u.email })),
     meetingOwnerId: owner.user.id, recipients: recipients.map(r => r.email), afterMeeting: note.meetingDate <= new Date(),
-  });
+  }, requestId);
   // Resolve each distinct owner once, sequentially, rather than starting up to
   // forty simultaneous reads on the same pool after a large AI response.
   const owners = new Map<string | null, Awaited<ReturnType<typeof resolveMeetingOwner>>>();

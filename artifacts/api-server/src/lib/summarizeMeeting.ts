@@ -2,7 +2,24 @@ import { anthropic } from "@workspace/integrations-anthropic-ai";
 import type { MeetingActionItem, MeetingFollowUpSuggestion } from "@workspace/db/schema";
 import { logger } from "./logger";
 import { boundMeetingSource, FOLLOW_UP_RULES } from "./meetingAnalysis";
-import { MEETING_AI_TIMEOUT_MS, withMeetingAI } from "./meetingAI";
+import { MEETING_AI_TIMEOUT_MS } from "./meetingAI";
+import { parseAIJSON, validatedAIReply } from "./aiStructuredOutput";
+import { z } from "zod";
+
+const optionalText = z.string().nullable().optional();
+const meetingSummaryOutput = z.object({
+  summary: z.string().min(1),
+  actionItems: z.array(z.object({
+    title: z.string().optional(), assigneeName: optionalText, dueDate: optionalText,
+    ownerSide: z.enum(["internal", "external"]).optional(), evidence: optionalText, supersededBy: optionalText,
+  })).max(80),
+  followUps: z.array(z.object({
+    kind: z.enum(["waiting", "shared"]), title: z.string(), ownerName: optionalText,
+    evidence: z.string(), evidenceEmailId: optionalText, readStatus: optionalText,
+    externalDueDate: optionalText, dependsOnTitle: optionalText,
+    supersedesTitles: z.array(z.string()).optional(),
+  })).max(40).optional(),
+});
 
 const MODEL = "claude-sonnet-4-6";
 
@@ -144,7 +161,7 @@ export async function summarizeMeeting(
   }
   const source = boundMeetingSource(trimmed);
   try {
-    const response = await withMeetingAI("meeting-summary", signal => anthropic.messages.create({
+    return await validatedAIReply("meeting-summary", signal => anthropic.messages.create({
       model: MODEL,
       max_tokens: 8192,
       system: SYSTEM,
@@ -159,12 +176,8 @@ export async function summarizeMeeting(
           }),
         },
       ],
-    }, { signal, timeout: MEETING_AI_TIMEOUT_MS, maxRetries: 0 }));
-    let text = "";
-    for (const block of response.content) {
-      if (block.type === "text") text += block.text;
-    }
-    return parseModelOutput(text, source, context.relationship);
+    }, { signal, timeout: MEETING_AI_TIMEOUT_MS, maxRetries: 0 }),
+    text => parseModelOutput(parseAIJSON(text, meetingSummaryOutput), source, context.relationship));
   } catch (err) {
     // Privacy: never log the err payload directly — Anthropic SDK errors
     // can echo the prompt back, and the prompt contains the transcript.
@@ -182,42 +195,7 @@ function errClass(err: unknown): string {
     ? err.constructor.name
     : typeof err;
 }
-function parseModelOutput(raw: string, source: string, relationship?: string): MeetingSummaryResult {
-  const text = raw.trim();
-  // Strip ``` fences in case the model ignored the no-markdown instruction.
-  const stripped = text
-    .replace(/^```(?:json)?\s*/i, "")
-    .replace(/\s*```$/i, "")
-    .trim();
-  // Find the first balanced JSON object — defensive against the model
-  // emitting a leading sentence before the JSON.
-  const firstBrace = stripped.indexOf("{");
-  const lastBrace = stripped.lastIndexOf("}");
-  if (firstBrace === -1 || lastBrace === -1 || lastBrace < firstBrace) {
-    // Privacy: do NOT log `raw` — the model can echo transcript content
-    // verbatim on a confused refusal, and transcripts may be private.
-    // Log only the length so we can spot systemic parse failures.
-    logger.warn(
-      { rawLen: raw.length },
-      "summarizeMeeting: no JSON object found in output",
-    );
-    return { summary: "(summary unavailable)", actionItems: [] };
-  }
-  const jsonSlice = stripped.slice(firstBrace, lastBrace + 1);
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(jsonSlice);
-  } catch (err) {
-    logger.warn(
-      { errClass: errClass(err), rawLen: raw.length },
-      "summarizeMeeting: JSON parse failed",
-    );
-    return { summary: "(summary unavailable)", actionItems: [] };
-  }
-  if (!parsed || typeof parsed !== "object") {
-    return { summary: "(summary unavailable)", actionItems: [] };
-  }
-  const obj = parsed as Record<string, unknown>;
+function parseModelOutput(obj: z.infer<typeof meetingSummaryOutput>, source: string, relationship?: string): MeetingSummaryResult {
   const summary = typeof obj.summary === "string" && obj.summary.trim()
     ? obj.summary.trim()
     : "(no summary available)";

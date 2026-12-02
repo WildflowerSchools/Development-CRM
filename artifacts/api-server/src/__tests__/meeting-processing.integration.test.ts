@@ -10,7 +10,7 @@ import { readFileSync } from "node:fs";
 
 const state = vi.hoisted(() => ({
   actor: "", role: "admin", proposals: [] as Record<string, unknown>[],
-  provider: undefined as undefined | (() => Promise<unknown>),
+  provider: undefined as undefined | ((signal: AbortSignal) => Promise<unknown>),
 }));
 vi.mock("../middlewares/requireAuth", () => ({
   requireAuth: (req: { appUser?: unknown }, _res: unknown, next: () => void) => {
@@ -18,8 +18,8 @@ vi.mock("../middlewares/requireAuth", () => ({
   },
 }));
 vi.mock("@workspace/integrations-anthropic-ai", () => ({
-  anthropic: { messages: { create: vi.fn(async () => {
-    if (state.provider) return state.provider();
+  anthropic: { messages: { create: vi.fn(async (_body, options: { signal: AbortSignal }) => {
+    if (state.provider) return state.provider(options.signal);
     return { content: [{ type: "text", text: JSON.stringify({ proposals: state.proposals }) }] };
   }) } },
   withRateLimitRetry: (fn: () => unknown) => fn(),
@@ -106,6 +106,50 @@ describe("meeting proposal application and ownership", () => {
       state.provider = undefined;
     }
   });
+  it.each(["malformed-then-success", "malformed-twice", "invalid-schema", "stalled", "auth-401"] as const)(
+    "keeps independent data requests responsive during %s, preserving stored notes",
+    async scenario => {
+      let entered!: () => void, release!: () => void;
+      const waiting = new Promise<void>(resolve => { entered = resolve; });
+      const gate = new Promise<void>(resolve => { release = resolve; });
+      let calls = 0;
+      state.provider = async signal => {
+        calls++;
+        expect(pool.waitingCount).toBe(0);
+        expect(pool.idleCount).toBe(pool.totalCount);
+        entered();
+        await gate;
+        if (scenario === "stalled") return new Promise((_, reject) => {
+          if (signal.aborted) return reject(new Error("aborted"));
+          signal.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
+        });
+        if (scenario === "auth-401") throw Object.assign(new Error("private SDK error payload"), { status: 401 });
+        const text = scenario === "invalid-schema" ? '{"proposals":[{"title":42}]}' :
+          scenario === "malformed-then-success" && calls === 2 ? '{"proposals":[]}' : '{"proposals":[';
+        return { content: [{ type: "text", text }] };
+      };
+      try {
+        const startedAt = Date.now();
+        const processing = request("/meeting-notes/process", { meetingNoteId: noteId, manualNotes: "Unsaved notes never persisted." });
+        await waiting;
+        for (let i = 0; i < 3; i++) {
+          const probe = await fetch(`${base}/probe`, { signal: AbortSignal.timeout(2_000) });
+          expect(probe.status).toBe(200);
+        }
+        release();
+        const response = await processing;
+        expect(response.status).toBe(scenario === "malformed-then-success" ? 200 : 503);
+        if (response.status === 503) expect(response.body.error).toBe("Meeting processing is unavailable. Your unsaved notes are unchanged; try again.");
+        expect(calls).toBe(scenario === "auth-401" || scenario === "stalled" ? 1 : 2);
+        if (scenario === "stalled") expect(Date.now() - startedAt).toBeLessThan(29_000);
+        expect((await db.select().from(meetingNotes).where(eq(meetingNotes.id, noteId)))[0].manualNotes).toBe("Original notes");
+        expect((await fetch(`${base}/probe`, { signal: AbortSignal.timeout(2_000) })).status).toBe(200);
+      } finally {
+        release?.();
+        state.provider = undefined;
+      }
+    }, 35_000,
+  );
   it("previews unsaved notes without saving notes, tasks, profiles or drafts", async () => {
     state.proposals = [{ kind: "task", title: "Research enrollment", evidence: "Please research enrollment", requiresInformation: true }];
     const result = await request("/meeting-notes/process", { meetingNoteId: noteId, manualNotes: "Please research enrollment.", personIds: [personId] });

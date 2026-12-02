@@ -210,6 +210,23 @@ request; an expired queued job never starts a later generation. Malformed or
 truncated proposal JSON is an explicit retryable failure, not an empty success.
 An invalid follow-up draft is not replaced with an invented generic email.
 
+Anthropic JSON replies pass through the shared `validatedAIReply` /
+`parseAIJSON` boundary. Process notes and task extraction require strict JSON
+and validate the entire proposal array with Zod **before grounding or owner
+resolution**. Unsupported fields, wrong types, invalid dates and incomplete
+profile/email/answer proposals fail validation rather than being silently
+dropped. Grounding still rejects invented evidence and stale profile values.
+Malformed JSON, SDK JSON-decoding failures and schema-invalid output get one
+fresh generation attempt inside the **same** 25-second deadline (not 25 seconds
+per attempt). Authentication failures are not retried. Exhaustion returns
+`Meeting processing is unavailable. Your unsaved notes are unchanged; try again.`
+Meeting summaries, relationship summaries and opportunity follow-up assessments
+use this same safe JSON boundary, retaining their existing no-write/placeholder
+failure behavior. Existing task/email-intelligence and trip-evidence tool calls
+already consume structured tool input; plain-text headline/email summaries
+and the separately validated OpenAI public-web research path do not parse
+Anthropic model JSON.
+
 Relationship history uses one read-only database transaction with local
 three-second statement / one-second lock limits, released before AI begins.
 Profile/reference reads also finish before AI; no DB transaction spans provider
@@ -222,7 +239,23 @@ resets. Unsaved sources and existing proposals remain intact. Optional dictation
 cleanup failure preserves the raw transcript and displays a warning, rather
 than discarding a successful transcription or silently claiming cleanup worked.
 No content or SDK error payloads are logged: diagnostics contain only stage,
-duration, stop reason/error class and pool counts.
+HTTP status (when known), attempt, duration, request ID (when available), error
+class and pool counts. Stages distinguish provider/SDK-response parsing, model
+JSON parsing, schema validation, authentication and deadline failures. Zod
+issues and exception messages are not logged because they can echo sources.
+
+For an explicitly authorized **development-only** real-provider smoke preview:
+
+```bash
+NODE_ENV=development pnpm --filter @workspace/api-server exec tsx src/scripts/smoke-meeting-processing-dev.ts --development-only
+```
+
+This runs `buildMeetingProposals` (the Process notes core) with synthetic saved
+meeting/person fixtures on the configured development database and the real
+Anthropic integration. It does not apply proposals, send email or change the
+fallback owner. It verifies saved notes remain identical and removes its own
+fixtures. It reports only counts/timing, never source text or model output.
+Do not run this command in a published environment.
 
 These are code/runtime safeguards only: **no SQL migration, production data
 step, secret change or settings change is required**. Matt publishes normally.

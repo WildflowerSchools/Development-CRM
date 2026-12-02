@@ -52,6 +52,17 @@ run's global setup truncates all tables mid-first-run → flaky assertions and
 deadlocks. test:unit shares the same global setup, so it takes the lock too.
 Keep the flock if editing any api-server test script.
 
+## Passing focused Vitest filters
+
+Run explicit file filters with `cd artifacts/api-server && flock /tmp/wf-test-db.lock pnpm exec vitest run <files>`.
+Avoid inserting a bare `--` between `vitest run` and the file filters through
+the package test script.
+
+**Why:** that separator caused Vitest to ignore the intended file selection
+and run the entire suite, making a focused check unexpectedly expensive.
+**How to apply:** use direct `pnpm exec vitest` under the same test-DB lock for
+focused files; use the normal package test script for the full suite.
+
 ## Incremental typecheck can false-green pre-existing errors
 
 `.tsbuildinfo` caches per-file diagnostics, so a scoped or even full typecheck

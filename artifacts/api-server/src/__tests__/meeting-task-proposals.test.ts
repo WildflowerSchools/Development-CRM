@@ -64,10 +64,10 @@ describe("explicit meeting task proposals", () => {
     ).toHaveLength(1);
     expect(create.mock.calls[0][1]).toMatchObject({ timeout: 25_000, maxRetries: 0, signal: expect.any(AbortSignal) });
   });
-  it("rejects truncated JSON as an explicit failure, without a second generation", async () => {
+  it("retries truncated JSON once and then returns the clear failure", async () => {
     create.mockResolvedValue({ stop_reason: "max_tokens", content: [{ type: "text", text: '{"proposals":[' }] });
-    await expect(generateMeetingNextSteps("I need to send the budget.")).rejects.toThrow("Unable to generate");
-    expect(create).toHaveBeenCalledOnce();
+    await expect(generateMeetingNextSteps("I need to send the budget.")).rejects.toThrow("Meeting processing is unavailable");
+    expect(create).toHaveBeenCalledTimes(2);
   });
   it("reports malformed provider output as a retryable failure", async () => {
     create.mockResolvedValue({
@@ -75,6 +75,17 @@ describe("explicit meeting task proposals", () => {
     });
     await expect(
       generateMeetingNextSteps("I need to send the budget."),
-    ).rejects.toThrow("Your notes are saved");
+    ).rejects.toThrow("Your unsaved notes are unchanged");
+  });
+  it("retries malformed JSON once, then accepts only validated fields", async () => {
+    create.mockResolvedValueOnce({ content: [{ type: "text", text: '{"proposals":[' }] })
+      .mockResolvedValueOnce({ content: [{ type: "text", text: '{"proposals":[{"title":"Send budget","evidence":"I need to send the budget"}]}' }] });
+    expect(await generateMeetingNextSteps("I need to send the budget.")).toHaveLength(1);
+    expect(create).toHaveBeenCalledTimes(2);
+  });
+  it("does not silently turn schema-invalid proposals into empty success", async () => {
+    create.mockResolvedValue({ content: [{ type: "text", text: '{"proposals":[{"title":42,"evidence":"I need to send the budget"}]}' }] });
+    await expect(generateMeetingNextSteps("I need to send the budget.")).rejects.toThrow("Meeting processing is unavailable");
+    expect(create).toHaveBeenCalledTimes(2);
   });
 });

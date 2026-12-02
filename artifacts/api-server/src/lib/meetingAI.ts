@@ -1,6 +1,7 @@
 import { withRateLimitRetry } from "@workspace/integrations-anthropic-ai";
 import { aiProposalLimit } from "./aiConcurrency";
 import { logger } from "./logger";
+import { aiFailureFields } from "./aiDiagnostics";
 
 // Includes queueing, retry delays and reading the provider response body.
 // Two sequential voice transcription/cleanup calls still fit under the proxy limit.
@@ -19,6 +20,7 @@ export class MeetingAIError extends Error {
 export async function withMeetingAI<T>(
   operation: string,
   run: (signal: AbortSignal) => Promise<T>,
+  diagnostics: { requestId?: string | number; attempt?: number } = {},
 ): Promise<T> {
   const controller = new AbortController();
   const startedAt = Date.now();
@@ -40,7 +42,9 @@ export async function withMeetingAI<T>(
   } catch (error) {
     // Never log an SDK error payload: it may contain notes, prompts or credentials.
     logger.warn({
-      operation, durationMs: Date.now() - startedAt,
+      operation, ...diagnostics, ...aiFailureFields(error),
+      stage: controller.signal.aborted ? "timeout" : aiFailureFields(error).stage,
+      durationMs: Date.now() - startedAt,
       timedOut: controller.signal.aborted,
       errClass: error instanceof Error ? error.constructor.name : typeof error,
     }, "meeting AI request failed");

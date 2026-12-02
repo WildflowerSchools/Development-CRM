@@ -103,7 +103,7 @@ router.post("/meeting-notes/process", asyncHandler(async (req, res) => {
         ...links, id: prior?.id, creatorUserId: prior?.creatorUserId ?? actor.id,
         calendarEventId: prior?.calendarEventId ?? body.calendarEventId,
         meetingDate: body.meetingDate ? new Date(body.meetingDate) : prior?.meetingDate ?? new Date(),
-      }, source, actor);
+      }, source, actor, typeof req.id === "string" || typeof req.id === "number" ? req.id : undefined);
       res.json({ proposals });
     } catch (error) {
       if (error instanceof ActivityMutationError) throw error;

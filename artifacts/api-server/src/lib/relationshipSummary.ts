@@ -1,5 +1,7 @@
-import { anthropic, withRateLimitRetry } from "@workspace/integrations-anthropic-ai";
-import { aiProposalLimit } from "./aiConcurrency";
+import { anthropic } from "@workspace/integrations-anthropic-ai";
+import { MEETING_AI_TIMEOUT_MS } from "./meetingAI";
+import { parseAIJSON, validatedAIReply } from "./aiStructuredOutput";
+import { z } from "zod";
 import { gatherMeetingPreparationSignals, gatherTaskSignals, type TaskSignals } from "./gatherTaskSignals";
 import { logger } from "./logger";
 
@@ -130,37 +132,10 @@ function fmtSignals(signals: TaskSignals): string {
   return lines.join("\n");
 }
 
-function parseModelOutput(text: string): { summary: string; nextSteps: string[] } {
-  // The model is instructed to return strict JSON, but be tolerant of
-  // accidental code fences.
-  const cleaned = text
-    .trim()
-    .replace(/^```(?:json)?\s*/i, "")
-    .replace(/```\s*$/, "");
-  try {
-    const parsed: unknown = JSON.parse(cleaned);
-    if (
-      parsed &&
-      typeof parsed === "object" &&
-      typeof (parsed as { summary?: unknown }).summary === "string"
-    ) {
-      const s = (parsed as { summary: string }).summary.trim();
-       if (s) {
-         const nextSteps = Array.isArray((parsed as { nextSteps?: unknown }).nextSteps)
-           ? (parsed as { nextSteps: unknown[] }).nextSteps
-               .filter((step): step is string => typeof step === "string")
-               .map((step) => step.trim())
-               .filter(Boolean)
-               .slice(0, 3)
-           : [];
-         return { summary: s, nextSteps };
-       }
-    }
-  } catch {
-    // fall through to placeholder
-  }
-  return { summary: PLACEHOLDER, nextSteps: [] };
-}
+const relationshipOutput = z.object({
+  summary: z.string().trim().min(1),
+  nextSteps: z.array(z.string().trim()).default([]),
+});
 
 const errClass = (err: unknown): string =>
   err instanceof Error ? err.constructor.name : typeof err;
@@ -186,37 +161,24 @@ export async function generateRelationshipSummary(args: {
   try {
     const { loadRelationshipFollowUps } = await import("./opportunityFollowUps");
     const followUps = await loadRelationshipFollowUps(signals.entity.kind, signals.entity.id);
-    const response = await aiProposalLimit(() =>
-      withRateLimitRetry(
-        () =>
+    const parsed = await validatedAIReply("relationship-summary",
+        signal =>
           anthropic.messages.create(
             {
               model: MODEL,
-              max_tokens: 1024,
+              max_tokens: 8192,
               system: args.meetingPreparation
                 ? `${SYSTEM}${MEETING_PREPARATION_RULES}`
                 : `${SYSTEM}${RECORD_PAGE_RULES}`,
               messages: [{ role: "user", content: fmtSignals(signals) +
                 (followUps.length ? `\nTRACKED OPPORTUNITY FOLLOW-UPS:\n${JSON.stringify(followUps)}` : "") }],
             },
-            { timeout: 60000, maxRetries: 0 },
+            { signal, timeout: MEETING_AI_TIMEOUT_MS, maxRetries: 0 },
           ),
-        {
-          onRetry: ({ attempt, delayMs }) =>
-            logger.info(
-              { entityId: signals.entity.id, attempt, delayMs },
-              "generateRelationshipSummary: rate-limited, backing off",
-            ),
-        },
-      ),
+      text => parseAIJSON(text, relationshipOutput),
     );
-    let text = "";
-    for (const block of response.content) {
-      if (block.type === "text") text += block.text;
-    }
-      const parsed = parseModelOutput(text);
       return {
-        ...parsed,
+        ...parsed, nextSteps: parsed.nextSteps.filter(Boolean).slice(0, 3),
         summary: args.meetingPreparation && signals.schoolGeographySection
           ? `${parsed.summary}\n\n${signals.schoolGeographySection}`
           : parsed.summary,
