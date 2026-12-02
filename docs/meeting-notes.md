@@ -60,6 +60,11 @@ rules for automatic transcript capture.
 
 The shared attendee line lists linked CRM people first with record links and
 current organizations, followed by remaining external invitees by name/email.
+The Meetings page, both dashboard meeting cards and the meeting workspace header
+initially show at most four entries, in the server-provided order. **+N more**
+expands the full list in place; **Show fewer** collapses it. Each meeting has
+independent expansion state, and long email addresses wrap within the row.
+This is display-only: all attendees remain available and eligibility is unchanged.
 School-affiliated and school-domain CRM people retain their links and organization labels in this
 line, but do not qualify a meeting on their own. Another qualifying external CRM
 person can still qualify the same meeting. Existing suppression-window and

@@ -64,6 +64,30 @@ describe("shared meeting attendee line", () => {
     expect(button().getAttribute("aria-expanded")).toBe("false");
     await act(async () => root.unmount());
   });
+  it("keeps expansion independent for each meeting and assigns unique accessible targets", async () => {
+    const attendees = Array.from({ length: 6 }, (_, index) => ({
+      personId: null, name: `Guest ${index}`, email: `${index}@example.org`, organizations: [],
+    }));
+    const first = { id: "first", meetingAttendees: attendees } as unknown as CalendarEvent;
+    const second = { ...first, id: "second" };
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    await act(async () => root.render(<>
+      <MeetingAttendeeLine event={first} />
+      <MeetingAttendeeLine event={second} />
+    </>));
+    const buttons = host.querySelectorAll("button");
+    expect(buttons).toHaveLength(2);
+    expect(buttons[0].getAttribute("aria-controls")).not.toBe(buttons[1].getAttribute("aria-controls"));
+    await act(async () => buttons[0].click());
+    expect(buttons[0].getAttribute("aria-expanded")).toBe("true");
+    expect(buttons[1].getAttribute("aria-expanded")).toBe("false");
+    expect(host.querySelector('[data-testid="meeting-attendees-first"]')?.textContent).toContain("Guest 5");
+    expect(host.querySelector('[data-testid="meeting-attendees-second"]')?.textContent).not.toContain("Guest 5");
+    await act(async () => buttons[0].click());
+    expect(buttons[0].getAttribute("aria-expanded")).toBe("false");
+    await act(async () => root.unmount());
+  });
   it("shows all four invitees without a toggle and preserves the empty fallback", async () => {
     const host = document.createElement("div");
     const root = createRoot(host);

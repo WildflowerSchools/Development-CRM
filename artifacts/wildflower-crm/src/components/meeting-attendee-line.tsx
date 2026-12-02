@@ -10,7 +10,7 @@ export function MeetingAttendeeLine({ event }: { event: CalendarEvent }) {
   const expanded = expandedMeetingId === event.id;
   const visibleAttendees = expanded ? attendees : attendees.slice(0, 4);
   return (
-    <div className="mt-1 text-sm font-normal text-muted-foreground" data-testid={`meeting-attendees-${event.id}`}>
+    <div className="mt-1 text-sm font-normal text-muted-foreground [overflow-wrap:anywhere]" data-testid={`meeting-attendees-${event.id}`}>
       <span id={attendeeListId}>
       {attendees.length === 0 ? "No linked external CRM attendee" : visibleAttendees.map((attendee, index) => (
         <Fragment key={attendee.personId ?? attendee.email}>
