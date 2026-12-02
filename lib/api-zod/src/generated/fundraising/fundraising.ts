@@ -7,6 +7,8 @@
  */
 import * as zod from "zod";
 
+export const getFundraisingBriefQueryMinimumOpportunityAmountDefault = 50000;
+
 export const GetFundraisingBriefQueryParams = zod.object({
   all: zod.coerce.boolean().optional(),
   minimumOpportunityAmount: zod
@@ -17,7 +19,7 @@ export const GetFundraisingBriefQueryParams = zod.object({
       zod.literal(50000),
       zod.literal(100000),
     ])
-    .optional()
+    .default(getFundraisingBriefQueryMinimumOpportunityAmountDefault)
     .describe(
       "Minimum known funding opportunity amount; other findings are unaffected.",
     ),

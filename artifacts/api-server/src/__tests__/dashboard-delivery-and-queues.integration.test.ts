@@ -11,6 +11,12 @@ import { eq, inArray, sql } from "drizzle-orm";
 import { recentEmailThreadsExpr, gmailIsDraft } from "../lib/emailDeliveryState";
 import { personLastContactedExpr } from "../lib/contactLastContact";
 import { opportunityFindingAmount, meetsOpportunityThreshold } from "../lib/fundraisingOpportunityAmount";
+import { loadFundraisingBrief } from "../lib/fundraisingBrief";
+
+vi.mock("../lib/fundraisingBrief", async importOriginal => ({
+  ...await importOriginal<typeof import("../lib/fundraisingBrief")>(),
+  loadFundraisingBrief: vi.fn(async () => ({ findings: [], coverage: [] })),
+}));
 
 const auth = vi.hoisted(() => ({ id: `dashboard_delivery_${Date.now()}`, role: "team_member" }));
 vi.mock("../middlewares/requireAuth", () => ({
@@ -149,8 +155,21 @@ describe.skipIf(!hasDatabase)("dashboard metadata and queue routes", () => {
     expect((await update(false)).status).toBe(200);
     expect(await queue()).toEqual([giftIds[1]]);
   });
-  it("validates threshold choices rather than accepting arbitrary values", async () => {
-    expect((await fetch(`${base}/fundraising/brief?minimumOpportunityAmount=123`)).status).toBe(400);
+  it.each([5000, 10000, 25000, 50000, 100000])("accepts the real query-string threshold %i as a number", async threshold => {
+    vi.mocked(loadFundraisingBrief).mockClear();
+    const response = await fetch(`${base}/fundraising/brief?minimumOpportunityAmount=${threshold}`);
+    expect(response.status).toBe(200);
+    expect(loadFundraisingBrief).toHaveBeenCalledWith(false, expect.any(Date), threshold);
+  });
+  it("defaults the absent threshold to 50000", async () => {
+    vi.mocked(loadFundraisingBrief).mockClear();
+    expect((await fetch(`${base}/fundraising/brief`)).status).toBe(200);
+    expect(loadFundraisingBrief).toHaveBeenCalledWith(false, expect.any(Date), 50000);
+  });
+  it.each(["7000", "123", "", "abc", "50000.5", "50000&minimumOpportunityAmount=5000"])("rejects invalid query-string threshold %s", async threshold => {
+    vi.mocked(loadFundraisingBrief).mockClear();
+    expect((await fetch(`${base}/fundraising/brief?minimumOpportunityAmount=${threshold}`)).status).toBe(400);
+    expect(loadFundraisingBrief).not.toHaveBeenCalled();
   });
   it("keeps the reviewed legacy-draft repair idempotent and fails closed on ambiguous matches", async () => {
     const repair = readFileSync(new URL("../../../../lib/db/migrations/0291_reviewed_nancy_draft_correction.sql", import.meta.url), "utf8");

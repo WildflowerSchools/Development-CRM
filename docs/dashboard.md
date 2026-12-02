@@ -94,6 +94,12 @@ at a threshold, but remain available in the full findings view. News and other
 non-opportunity findings are unaffected. No weekly development agenda behavior
 or records were changed.
 
+The brief API coerces the `minimumOpportunityAmount` URL string to a number
+before validating against the generated five-value allowlist. Omitting it uses
+$50,000 (also declared in OpenAPI); invalid or repeated threshold parameters
+return 400. HTTP regression tests cover every allowed value, the default, and
+invalid inputs. No schema migration or data backfill is needed for this parsing fix.
+
 Accounting Data, FY Report, Reporting Deadlines and Projections are under
 Team Operations; their existing URLs and access controls are unchanged.
 

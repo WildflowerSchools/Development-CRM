@@ -25,6 +25,7 @@ import {
   UpdateDevelopmentAgendaItemBody,
 } from "@workspace/api-zod";
 import { and, asc, eq, isNotNull, isNull, sql } from "drizzle-orm";
+import { z } from "zod";
 import { requireAuth } from "../middlewares/requireAuth";
 import { getAppUser } from "../lib/appRequest";
 import {
@@ -51,6 +52,14 @@ import { hasUsableMeetingSummary, mergeTranscriptActionItems, summarizeMeeting }
 import { meetingRelationshipContext, savedMeetingSource } from "../lib/meetingAnalysis";
 
 const router: IRouter = Router();
+// Orval emits numeric enums as literal unions, which do not coerce URL strings.
+// Keep the generated allowlist/default as the authority after boundary parsing.
+const briefQueryParams = GetFundraisingBriefQueryParams.extend({
+  minimumOpportunityAmount: z.preprocess(
+    value => typeof value === "string" ? Number(value) : value,
+    GetFundraisingBriefQueryParams.shape.minimumOpportunityAmount,
+  ),
+});
 router.use(requireAuth);
 router.use(["/fundraising", "/development-meetings"], (req, res, next) => {
   const user = getAppUser(req);
@@ -89,7 +98,7 @@ async function respondMeeting(res: Response, id: string) {
 router.get(
   "/fundraising/brief",
   asyncHandler(async (req, res) => {
-    const query = parseOrBadRequest(GetFundraisingBriefQueryParams, req.query, res);
+    const query = parseOrBadRequest(briefQueryParams, req.query, res);
     if (!query) return;
     res.json(await loadFundraisingBrief(parseBoolQuery(req, "all") === true, new Date(), query.minimumOpportunityAmount));
   }),

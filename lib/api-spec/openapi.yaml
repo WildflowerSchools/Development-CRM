@@ -144,7 +144,7 @@ paths:
         - name: minimumOpportunityAmount
           in: query
           description: Minimum known funding opportunity amount; other findings are unaffected.
-          schema: { type: integer, enum: [5000, 10000, 25000, 50000, 100000] }
+          schema: { type: integer, enum: [5000, 10000, 25000, 50000, 100000], default: 50000 }
       responses:
         "200":
           description: Success
