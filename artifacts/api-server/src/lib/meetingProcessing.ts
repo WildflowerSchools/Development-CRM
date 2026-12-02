@@ -1,5 +1,6 @@
 import type { Request, Response } from "express";
-import { db } from "@workspace/db";
+import { db, pool } from "@workspace/db";
+import { logger } from "./logger";
 import { calendarEvents, emails, meetingNotes, organizations, people, users, type MeetingActionItem, type MeetingNote } from "@workspace/db/schema";
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import { getAppUser } from "./appRequest";
@@ -25,6 +26,7 @@ export async function buildMeetingProposals(
   note: MeetingLinks & { id?: string; creatorUserId: string; meetingDate: Date; calendarEventId?: string | null },
   source: string, actor: Actor,
 ): Promise<MeetingActionItem[]> {
+  const startedAt = Date.now();
   await requireProcessableMeeting({ calendarEventId: note.calendarEventId ?? null });
   const profiles: MeetingProcessingContext["profiles"] = [];
   for (const [table, ids, kind] of [
@@ -52,15 +54,29 @@ export async function buildMeetingProposals(
   const visibleLinks = { personIds,
     organizationIds: profiles.filter(p => p.kind === "organization_update").map(p => p.id), householdIds: note.householdIds };
   const relationship = await meetingRelationshipContext(visibleLinks, note.meetingDate, note.id, true);
+  logger.info({
+    durationMs: Date.now() - startedAt,
+    poolTotal: pool.totalCount, poolIdle: pool.idleCount, poolWaiting: pool.waitingCount,
+  }, "meeting processing context ready; starting AI");
   const generated = await generateMeetingNextSteps(source, relationship, {
     profiles, team: team.map(u => ({ id: u.id, name: u.displayName || [u.firstName, u.lastName].filter(Boolean).join(" ") || u.email })),
     meetingOwnerId: owner.user.id, recipients: recipients.map(r => r.email), afterMeeting: note.meetingDate <= new Date(),
   });
-  return Promise.all(generated.map(async p => {
-    const ownership = await resolveMeetingOwner(db, p.assigneeUserId);
-    return { ...p, assigneeUserId: ownership.user.id, assigneeName: ownership.user.displayName ?? ownership.user.email,
-      assignmentDate: new Date().toISOString().slice(0, 10), assignmentNeedsReview: ownership.assignmentNeedsReview };
-  }));
+  // Resolve each distinct owner once, sequentially, rather than starting up to
+  // forty simultaneous reads on the same pool after a large AI response.
+  const owners = new Map<string | null, Awaited<ReturnType<typeof resolveMeetingOwner>>>();
+  const proposals: MeetingActionItem[] = [];
+  for (const p of generated) {
+    const key = p.assigneeUserId ?? null;
+    let ownership = owners.get(key);
+    if (!ownership) {
+      ownership = await resolveMeetingOwner(db, key);
+      owners.set(key, ownership);
+    }
+    proposals.push({ ...p, assigneeUserId: ownership.user.id, assigneeName: ownership.user.displayName ?? ownership.user.email,
+      assignmentDate: new Date().toISOString().slice(0, 10), assignmentNeedsReview: ownership.assignmentNeedsReview });
+  }
+  return proposals;
 }
 
 /** Same domain commands as profile editing, with an expected-value check under

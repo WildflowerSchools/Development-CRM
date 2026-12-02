@@ -2,20 +2,26 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import express from "express";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { db } from "@workspace/db";
+import { db, pool } from "@workspace/db";
 import { auditLog, calendarEvents, developmentAgenda, developmentAgendaTasks, meetingNextStepSettings, meetingNotes, people, tasks, users } from "@workspace/db/schema";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { createDevelopmentMeeting } from "../lib/developmentMeetings";
 import { readFileSync } from "node:fs";
 
-const state = vi.hoisted(() => ({ actor: "", role: "admin", proposals: [] as Record<string, unknown>[] }));
+const state = vi.hoisted(() => ({
+  actor: "", role: "admin", proposals: [] as Record<string, unknown>[],
+  provider: undefined as undefined | (() => Promise<unknown>),
+}));
 vi.mock("../middlewares/requireAuth", () => ({
   requireAuth: (req: { appUser?: unknown }, _res: unknown, next: () => void) => {
     req.appUser = { id: state.actor, role: state.role, email: "meeting-process@example.test" }; next();
   },
 }));
 vi.mock("@workspace/integrations-anthropic-ai", () => ({
-  anthropic: { messages: { create: vi.fn(async () => ({ content: [{ type: "text", text: JSON.stringify({ proposals: state.proposals }) }] })) } },
+  anthropic: { messages: { create: vi.fn(async () => {
+    if (state.provider) return state.provider();
+    return { content: [{ type: "text", text: JSON.stringify({ proposals: state.proposals }) }] };
+  }) } },
   withRateLimitRetry: (fn: () => unknown) => fn(),
 }));
 const prefix = `meeting-process-${process.pid}`;
@@ -45,6 +51,10 @@ describe("meeting proposal application and ownership", () => {
     const router = (await import("../routes/meetingNotes")).default;
     const taskRouter = (await import("../routes/tasks")).default;
     const app = express(); app.use(express.json()); app.use(router); app.use(taskRouter);
+    app.get("/probe", async (_req, res) => {
+      await db.execute(sql`SELECT 1`);
+      res.json({ ok: true });
+    });
     app.use((err: { status?: number; message: string }, _req: unknown, res: express.Response, _next: unknown) => res.status(err.status ?? 500).json({ error: err.message }));
     server = app.listen(0); await new Promise<void>(resolve => server.once("listening", resolve));
     base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -64,6 +74,38 @@ describe("meeting proposal application and ownership", () => {
     await db.delete(users).where(inArray(users.id, [ownerId, otherId]));
   });
   let proposed: Record<string, unknown>[];
+  it("releases all DB connections before waiting on AI, keeping other data requests responsive", async () => {
+    let started!: () => void, finish!: (value: unknown) => void;
+    const entered = new Promise<void>(resolve => { started = resolve; });
+    state.provider = () => {
+      expect(pool.waitingCount).toBe(0);
+      expect(pool.idleCount).toBe(pool.totalCount);
+      started();
+      return new Promise(resolve => { finish = resolve; });
+    };
+    try {
+      const processing = request("/meeting-notes/process", { meetingNoteId: noteId, manualNotes: "Please research enrollment." });
+      await entered;
+      const probe = await fetch(`${base}/probe`, { signal: AbortSignal.timeout(2_000) });
+      expect(probe.status).toBe(200);
+      finish({ content: [{ type: "text", text: '{"proposals":[]}' }] });
+      expect((await processing).status).toBe(200);
+    } finally {
+      finish?.({ content: [{ type: "text", text: '{"proposals":[]}' }] });
+      state.provider = undefined;
+    }
+  });
+  it("returns a visible retryable error on malformed AI output without changing unsaved notes", async () => {
+    state.provider = async () => ({ content: [{ type: "text", text: '{"proposals":[' }] });
+    try {
+      const result = await request("/meeting-notes/process", { meetingNoteId: noteId, manualNotes: "Unsaved edit, never persist this." });
+      expect(result.status).toBe(503);
+      expect(result.body.error).toBe("Meeting processing is unavailable. Your unsaved notes are unchanged; try again.");
+      expect((await db.select().from(meetingNotes).where(eq(meetingNotes.id, noteId)))[0].manualNotes).toBe("Original notes");
+    } finally {
+      state.provider = undefined;
+    }
+  });
   it("previews unsaved notes without saving notes, tasks, profiles or drafts", async () => {
     state.proposals = [{ kind: "task", title: "Research enrollment", evidence: "Please research enrollment", requiresInformation: true }];
     const result = await request("/meeting-notes/process", { meetingNoteId: noteId, manualNotes: "Please research enrollment.", personIds: [personId] });

@@ -2,6 +2,7 @@ import { anthropic } from "@workspace/integrations-anthropic-ai";
 import type { MeetingActionItem, MeetingFollowUpSuggestion } from "@workspace/db/schema";
 import { logger } from "./logger";
 import { boundMeetingSource, FOLLOW_UP_RULES } from "./meetingAnalysis";
+import { MEETING_AI_TIMEOUT_MS, withMeetingAI } from "./meetingAI";
 
 const MODEL = "claude-sonnet-4-6";
 
@@ -143,7 +144,7 @@ export async function summarizeMeeting(
   }
   const source = boundMeetingSource(trimmed);
   try {
-    const response = await anthropic.messages.create({
+    const response = await withMeetingAI("meeting-summary", signal => anthropic.messages.create({
       model: MODEL,
       max_tokens: 8192,
       system: SYSTEM,
@@ -158,7 +159,7 @@ export async function summarizeMeeting(
           }),
         },
       ],
-    });
+    }, { signal, timeout: MEETING_AI_TIMEOUT_MS, maxRetries: 0 }));
     let text = "";
     for (const block of response.content) {
       if (block.type === "text") text += block.text;

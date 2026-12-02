@@ -59,8 +59,12 @@ export async function meetingRelationshipContext(
       ...organizations.map((id) => organizationActivityArrayScope(id, organization, person)),
       ...households.map((id) => sql`${household} @> ARRAY[${id}]::text[]`),
     );
-  const [emails, meetings, loggedInteractions, staffNotes, recordedSharedItems] = await Promise.all([
-    db.select({
+  // One bounded read connection, released before any caller invokes AI.
+  // The five history reads must not fan out across the shared app pool.
+  return db.transaction(async db => {
+  await db.execute(sql`SET LOCAL statement_timeout = '3s'`);
+  await db.execute(sql`SET LOCAL lock_timeout = '1s'`);
+  const emails = await db.select({
       date: emailMessages.sentAt,
       id: emailMessages.id,
       mailbox: emailMessages.mailboxUserId,
@@ -73,8 +77,8 @@ export async function meetingRelationshipContext(
       eq(emailMessages.isPrivate, false),
       lt(emailMessages.sentAt, before),
       scope(sql`${emailMessages.matchedPersonIds}`, sql`${emailMessages.matchedOrganizationIds}`, sql`${emailMessages.matchedHouseholdIds}`),
-    )).orderBy(desc(emailMessages.sentAt), emailMessages.id).limit(36),
-    db.select({
+    )).orderBy(desc(emailMessages.sentAt), emailMessages.id).limit(36);
+  const meetings = await db.select({
       date: meetingNotes.meetingDate,
       title: meetingNotes.title,
       excerpt: sql<string | null>`left(concat_ws(E'\\n', ${meetingNotes.manualNotes}, ${meetingNotes.aiSummary}), 1500)`,
@@ -85,8 +89,8 @@ export async function meetingRelationshipContext(
       sql`not exists (select 1 from calendar_events ce
         where ce.id = ${meetingNotes.calendarEventId} and ce.is_private)`,
       scope(sql`${meetingNotes.personIds}`, sql`${meetingNotes.organizationIds}`, sql`${meetingNotes.householdIds}`),
-    )).orderBy(desc(meetingNotes.meetingDate), meetingNotes.id).limit(5),
-    db.select({
+    )).orderBy(desc(meetingNotes.meetingDate), meetingNotes.id).limit(5);
+  const loggedInteractions = await db.select({
       date: interactions.occurredAt,
       title: interactions.summary,
       excerpt: sql<string | null>`left(${interactions.notes}, 1000)`,
@@ -94,8 +98,8 @@ export async function meetingRelationshipContext(
       isNull(interactions.archivedAt),
       lt(interactions.occurredAt, before),
       scope(sql`${interactions.personIds}`, sql`${interactions.organizationIds}`, sql`${interactions.householdIds}`),
-    )).orderBy(desc(interactions.occurredAt), interactions.id).limit(5),
-    db.select({
+    )).orderBy(desc(interactions.occurredAt), interactions.id).limit(5);
+  const staffNotes = await db.select({
       date: notes.createdAt,
       excerpt: sql<string>`left(${notes.body}, 1000)`,
     }).from(notes).where(and(
@@ -104,8 +108,8 @@ export async function meetingRelationshipContext(
       sql`not exists (select 1 from calendar_events ce
         where ce.id = ${notes.calendarEventId} and ce.is_private)`,
       scope(sql`${notes.personIds}`, sql`${notes.organizationIds}`, sql`${notes.householdIds}`),
-    )).orderBy(desc(notes.createdAt), notes.id).limit(5),
-    db.select({
+    )).orderBy(desc(notes.createdAt), notes.id).limit(5);
+  const recordedSharedItems = await db.select({
       title: opportunityFollowUps.title,
       sentOn: opportunityFollowUps.sentOn,
       readStatus: opportunityFollowUps.readStatus,
@@ -114,8 +118,7 @@ export async function meetingRelationshipContext(
         or(...people.map((id) => eq(opportunitiesAndPledges.individualGiverPersonId, id)),
           ...organizations.map((id) => eq(opportunitiesAndPledges.organizationId, id)),
           ...households.map((id) => eq(opportunitiesAndPledges.householdId, id)))))
-      .orderBy(desc(opportunityFollowUps.updatedAt)).limit(12),
-  ]);
+      .orderBy(desc(opportunityFollowUps.updatedAt)).limit(12);
   const seen = new Set<string>();
   const dedupe = (email: typeof emails[number]) => {
     const key = JSON.stringify([email.date.toISOString(), email.from, email.subject]);
@@ -147,4 +150,5 @@ export async function meetingRelationshipContext(
   const withoutMailbox = ({ mailbox: _mailbox, ...rest }: typeof emails[number]) => rest;
   return JSON.stringify({ sharedEmails: sharedEmails.map(withoutMailbox), subsequentThreadEmails: subsequentThreadEmails.map(withoutMailbox),
     priorMeetings: meetings, loggedInteractions, staffNotes, recordedSharedItems });
+  }, { accessMode: "read only" });
 }

@@ -1,8 +1,5 @@
-import {
-  anthropic,
-  withRateLimitRetry,
-} from "@workspace/integrations-anthropic-ai";
-import { aiProposalLimit } from "./aiConcurrency";
+import { anthropic } from "@workspace/integrations-anthropic-ai";
+import { MEETING_AI_TIMEOUT_MS, withMeetingAI } from "./meetingAI";
 import { logger } from "./logger";
 import { boundMeetingSource, FOLLOW_UP_RULES } from "./meetingAnalysis";
 import type { MeetingActionItem } from "@workspace/db/schema";
@@ -165,9 +162,11 @@ export async function generateMeetingNextSteps(
 ): Promise<MeetingNextStep[]> {
   if (!noteText.trim()) return [];
   const source = boundMeetingSource(noteText);
+  let stage = "provider";
+  let stopReason: string | null | undefined;
+  const startedAt = Date.now();
   try {
-    const response = await aiProposalLimit(() =>
-      withRateLimitRetry(() =>
+    const response = await withMeetingAI("meeting-proposals", signal =>
         anthropic.messages.create({
           model: "claude-sonnet-4-6",
           max_tokens: processing ? 12000 : 3000,
@@ -178,9 +177,11 @@ export async function generateMeetingNextSteps(
               content: JSON.stringify({ meetingSources: source, sharedRelationshipHistory: relationship || undefined, processingContext: processing }),
             },
           ],
-        }),
-      ),
+        }, { signal, timeout: MEETING_AI_TIMEOUT_MS, maxRetries: 0 }),
     );
+    stage = "parse";
+    stopReason = response.stop_reason;
+    if (stopReason === "max_tokens") throw new Error("Meeting proposals exceeded the response limit.");
     const raw = response.content
       .filter((block) => block.type === "text")
       .map((block) => (block.type === "text" ? block.text : ""))
@@ -192,6 +193,7 @@ export async function generateMeetingNextSteps(
   } catch (error) {
     logger.warn(
       {
+        stage, stopReason, durationMs: Date.now() - startedAt,
         errClass:
           error instanceof Error ? error.constructor.name : typeof error,
       },

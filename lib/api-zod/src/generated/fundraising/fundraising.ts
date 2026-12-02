@@ -270,6 +270,12 @@ export const ListDevelopmentMeetingsResponseItem = zod.object({
           mimeType: zod.string(),
           sizeBytes: zod.number(),
           transcript: zod.string(),
+          processingWarning: zod
+            .string()
+            .optional()
+            .describe(
+              "Recoverable AI cleanup failure. The transcript contains the original uncleaned dictation.",
+            ),
           createdAt: zod.string().datetime({}),
           sourcePages: zod
             .array(
@@ -510,6 +516,12 @@ export const CreateDevelopmentMeetingResponse = zod.object({
           mimeType: zod.string(),
           sizeBytes: zod.number(),
           transcript: zod.string(),
+          processingWarning: zod
+            .string()
+            .optional()
+            .describe(
+              "Recoverable AI cleanup failure. The transcript contains the original uncleaned dictation.",
+            ),
           createdAt: zod.string().datetime({}),
           sourcePages: zod
             .array(
@@ -752,6 +764,12 @@ export const GetDevelopmentMeetingResponse = zod.object({
           mimeType: zod.string(),
           sizeBytes: zod.number(),
           transcript: zod.string(),
+          processingWarning: zod
+            .string()
+            .optional()
+            .describe(
+              "Recoverable AI cleanup failure. The transcript contains the original uncleaned dictation.",
+            ),
           createdAt: zod.string().datetime({}),
           sourcePages: zod
             .array(
@@ -1027,6 +1045,12 @@ export const AddDevelopmentAgendaItemResponse = zod.object({
           mimeType: zod.string(),
           sizeBytes: zod.number(),
           transcript: zod.string(),
+          processingWarning: zod
+            .string()
+            .optional()
+            .describe(
+              "Recoverable AI cleanup failure. The transcript contains the original uncleaned dictation.",
+            ),
           createdAt: zod.string().datetime({}),
           sourcePages: zod
             .array(
@@ -1298,6 +1322,12 @@ export const UpdateDevelopmentAgendaItemResponse = zod.object({
           mimeType: zod.string(),
           sizeBytes: zod.number(),
           transcript: zod.string(),
+          processingWarning: zod
+            .string()
+            .optional()
+            .describe(
+              "Recoverable AI cleanup failure. The transcript contains the original uncleaned dictation.",
+            ),
           createdAt: zod.string().datetime({}),
           sourcePages: zod
             .array(
@@ -1545,6 +1575,12 @@ export const RemoveDevelopmentAgendaItemResponse = zod.object({
           mimeType: zod.string(),
           sizeBytes: zod.number(),
           transcript: zod.string(),
+          processingWarning: zod
+            .string()
+            .optional()
+            .describe(
+              "Recoverable AI cleanup failure. The transcript contains the original uncleaned dictation.",
+            ),
           createdAt: zod.string().datetime({}),
           sourcePages: zod
             .array(
@@ -1836,6 +1872,12 @@ export const SummarizeDevelopmentTranscriptResponse = zod.object({
         mimeType: zod.string(),
         sizeBytes: zod.number(),
         transcript: zod.string(),
+        processingWarning: zod
+          .string()
+          .optional()
+          .describe(
+            "Recoverable AI cleanup failure. The transcript contains the original uncleaned dictation.",
+          ),
         createdAt: zod.string().datetime({}),
         sourcePages: zod
           .array(

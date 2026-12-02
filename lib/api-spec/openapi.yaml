@@ -28219,6 +28219,9 @@ components:
         mimeType: { type: string }
         sizeBytes: { type: integer }
         transcript: { type: string }
+        processingWarning:
+          type: string
+          description: "Recoverable AI cleanup failure. The transcript contains the original uncleaned dictation."
         createdAt: { type: string, format: date-time }
         sourcePages:
           type: array

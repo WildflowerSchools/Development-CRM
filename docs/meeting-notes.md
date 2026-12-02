@@ -114,7 +114,8 @@ The calendar event remains the meeting's identity anchor and is unique on `meeti
 ## Capture and follow-up tasks
 
 Voice dictation is cleaned for readability without summarizing distinct facts;
-if cleanup fails, the original transcription remains available. Next-step
+if cleanup fails, the original transcription remains available with a visible
+`processingWarning` (including after saving/reloading the artifact). Next-step
 proposals use the shared Anthropic integration, concurrency limit, and retry
 boundary. Only staff notes and source transcripts establish tasks: generated
 summaries and earlier generated action items are not evidence of a commitment.
@@ -123,6 +124,39 @@ task-only extraction action returns at most six explicit commitments; zero
 tasks is valid. **Process notes** extends this same extractor and review
 workflow to bounded sets of up to 40 tasks, profile additions/corrections,
 CRM-grounded answers and post-meeting follow-up proposals.
+
+### AI deadlines and failure isolation
+
+Meeting processing, next-step generation, summaries, voice-note cleanup,
+transcription/OCR and follow-up drafts share `withMeetingAI`: a **25-second**
+deadline includes the shared AI concurrency queue, at most one short rate-limit
+retry and response-body reading. Anthropic SDK retries are disabled for these
+calls (the shared retry boundary owns retries). The deadline aborts the provider
+request; an expired queued job never starts a later generation. Malformed or
+truncated proposal JSON is an explicit retryable failure, not an empty success.
+An invalid follow-up draft is not replaced with an invented generic email.
+
+Relationship history uses one read-only database transaction with local
+three-second statement / one-second lock limits, released before AI begins.
+Profile/reference reads also finish before AI; no DB transaction spans provider
+waiting. Owner resolution after generation is sequential and deduplicated.
+The shared database pool has a five-second acquisition limit, including waiting
+for a free connection, instead of unbounded waits under saturation.
+
+The workspace keeps server error text below the notes after the pending button
+resets. Unsaved sources and existing proposals remain intact. Optional dictation
+cleanup failure preserves the raw transcript and displays a warning, rather
+than discarding a successful transcription or silently claiming cleanup worked.
+No content or SDK error payloads are logged: diagnostics contain only stage,
+duration, stop reason/error class and pool counts.
+
+These are code/runtime safeguards only: **no SQL migration, production data
+step, secret change or settings change is required**. Matt publishes normally.
+The Dec 2 incident confirmed a 65.4-second request ending with `SyntaxError`;
+available logs did not establish whether the subsequent broad request stalls
+were primary-DB/pool contention or another dependency. Low CPU and responsive
+health checks do not establish a blocked event loop. Recovery coincided with a
+new build/process; this is correlation, not proof of a trigger or root cause.
 
 ### Process notes and review-only drafts
 

@@ -62,6 +62,12 @@ describe("explicit meeting task proposals", () => {
     expect(
       await generateMeetingNextSteps("I need to send the budget."),
     ).toHaveLength(1);
+    expect(create.mock.calls[0][1]).toMatchObject({ timeout: 25_000, maxRetries: 0, signal: expect.any(AbortSignal) });
+  });
+  it("rejects truncated JSON as an explicit failure, without a second generation", async () => {
+    create.mockResolvedValue({ stop_reason: "max_tokens", content: [{ type: "text", text: '{"proposals":[' }] });
+    await expect(generateMeetingNextSteps("I need to send the budget.")).rejects.toThrow("Unable to generate");
+    expect(create).toHaveBeenCalledOnce();
   });
   it("reports malformed provider output as a retryable failure", async () => {
     create.mockResolvedValue({

@@ -43,6 +43,7 @@ import {
   UsersRound,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { MeetingAIErrorNotice, MeetingProcessingAction, meetingAIErrorMessage } from "@/components/meeting-processing-action";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -465,6 +466,7 @@ export default function MeetingWorkspacePage() {
   const processMedia = useProcessMeetingMedia();
   const draftFollowUp = useDraftMeetingFollowUp();
   const processNotes = useProcessMeetingNotes();
+  const [meetingAIError, setMeetingAIError] = useState<string | null>(null);
   const applyNextSteps = useApplyMeetingNextSteps();
   const [processedProposals, setProcessedProposals] = useState<MeetingNextStepProposal[] | null>(null);
   const processedSource = useRef<string | null>(null);
@@ -473,7 +475,6 @@ export default function MeetingWorkspacePage() {
     .filter(p => !p.appliedAt && !p.promotedTaskId), [note.data?.actionItems, noteId]);
   const processingSource = () => JSON.stringify([manualNotes, transcriptDraft, artifacts, linkedContacts]);
   async function previewProcessing() {
-    try {
       const snapshot = processingSource();
       const result = await processNotes.mutateAsync({ data: {
         meetingNoteId: noteId || undefined, calendarEventId: event.data?.id,
@@ -483,9 +484,6 @@ export default function MeetingWorkspacePage() {
       } });
       processedSource.current = snapshot;
       setProcessedProposals(result.proposals);
-    } catch (error) {
-      toast({ title: "Notes could not be processed", description: error instanceof Error ? error.message : String(error), variant: "destructive" });
-    }
   }
 
   function changeTranscriptDraft(value: string) {
@@ -515,6 +513,7 @@ export default function MeetingWorkspacePage() {
     file: File,
     kind: "handwritten_notes" | "audio_recording" | "voice_dictation",
   ) {
+    setMeetingAIError(null);
     setProcessingLabel(
       kind === "handwritten_notes"
         ? "Reading handwritten notes…"
@@ -534,6 +533,7 @@ export default function MeetingWorkspacePage() {
         },
       });
       setArtifacts((current) => [...current, processed]);
+      if (processed.processingWarning) setMeetingAIError(processed.processingWarning);
       toast({
         title:
           kind === "handwritten_notes"
@@ -543,6 +543,7 @@ export default function MeetingWorkspacePage() {
               : "Recording transcribed",
       });
     } catch (error) {
+      setMeetingAIError(meetingAIErrorMessage(error));
       toast({
         title: "Source file could not be processed",
         description: error instanceof Error ? error.message : String(error),
@@ -796,6 +797,7 @@ export default function MeetingWorkspacePage() {
   }
 
   async function openFollowUpDraft() {
+    setMeetingAIError(null);
     try {
       const savedId = await saveMeeting();
       const draft = await draftFollowUp.mutateAsync({ id: savedId });
@@ -804,6 +806,7 @@ export default function MeetingWorkspacePage() {
       )}&body=${encodeURIComponent(draft.body)}`;
       window.location.href = href;
     } catch (error) {
+      setMeetingAIError(meetingAIErrorMessage(error));
       toast({
         title: "Follow-up draft could not be created",
         description: error instanceof Error ? error.message : String(error),
@@ -1184,6 +1187,7 @@ export default function MeetingWorkspacePage() {
                     }
                     rows={7}
                   />
+                  <MeetingAIErrorNotice message={artifact.processingWarning ?? null} />
                 </div>
               ))}
 
@@ -1210,10 +1214,8 @@ export default function MeetingWorkspacePage() {
             </div>
           </details>
           <div className="order-2 flex flex-wrap justify-end gap-2">
-            <Button type="button" size="sm" disabled={!hasNotes || processNotes.isPending || currentUser?.role === "read_only"}
-              onClick={() => void previewProcessing()} data-testid="button-process-notes">
-              {processNotes.isPending ? "Processing notes…" : "Process notes"}
-            </Button>
+            <MeetingProcessingAction disabled={!hasNotes || processNotes.isPending || currentUser?.role === "read_only"}
+              process={previewProcessing} onError={setMeetingAIError} />
             <AddTaskDialog ctx={taskContext} trigger={<Button variant="outline" size="sm">Add task</Button>} />
             <Button type="button" variant="outline" size="sm"
               disabled={!hasNotes || Boolean(processingLabel) || create.isPending || update.isPending || draftFollowUp.isPending}
@@ -1222,6 +1224,7 @@ export default function MeetingWorkspacePage() {
             </Button>
           </div>
           <div className="order-3 space-y-3">
+            <MeetingAIErrorNotice message={meetingAIError} />
             {(processedProposals !== null || pendingProposals.length > 0) && currentUser?.role !== "read_only" && <MeetingNextStepsProposalDialog
               inline open proposals={pendingProposals} onOpenChange={() => setProcessedProposals([])}
               onConfirm={async selected => {

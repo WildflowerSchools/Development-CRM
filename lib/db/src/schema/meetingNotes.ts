@@ -183,6 +183,8 @@ export interface MeetingArtifact {
   mimeType: string;
   sizeBytes: number;
   transcript: string;
+  /** Original dictation is retained when optional AI cleanup fails. */
+  processingWarning?: string;
   createdAt: string;
   /** Original images for a multi-page handwritten note, in reading order. */
   sourcePages?: Array<{

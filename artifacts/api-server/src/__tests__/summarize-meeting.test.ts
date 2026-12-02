@@ -9,6 +9,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 const { create } = vi.hoisted(() => ({ create: vi.fn() }));
 vi.mock("@workspace/integrations-anthropic-ai", () => ({
   anthropic: { messages: { create } },
+  withRateLimitRetry: (fn: () => unknown) => fn(),
 }));
 
 import { summarizeMeeting } from "../lib/summarizeMeeting";

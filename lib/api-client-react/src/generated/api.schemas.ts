@@ -10726,6 +10726,8 @@ export interface MeetingArtifact {
   mimeType: string;
   sizeBytes: number;
   transcript: string;
+  /** Recoverable AI cleanup failure. The transcript contains the original uncleaned dictation. */
+  processingWarning?: string;
   createdAt: string;
   /** For a combined handwritten-note artifact, every original page in capture order. objectPath above points to the first page for older clients. */
   sourcePages?: MeetingArtifactSourcePagesItem[];

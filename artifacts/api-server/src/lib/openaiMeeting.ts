@@ -1,5 +1,6 @@
 import type { File } from "@google-cloud/storage";
 import { logger } from "./logger";
+import { withMeetingAI } from "./meetingAI";
 
 const DEFAULT_TEXT_MODEL = "gpt-5-mini";
 const DEFAULT_TRANSCRIPTION_MODEL = "gpt-4o-mini-transcribe";
@@ -22,24 +23,28 @@ function config() {
 async function openAIRequest(
   path: string,
   init: RequestInit,
-): Promise<Response> {
+): Promise<unknown> {
   const { apiKey, baseURL } = config();
-  const response = await fetch(`${baseURL}${path}`, {
+  return withMeetingAI(`openai${path}`, async signal => {
+    const response = await fetch(`${baseURL}${path}`, {
     ...init,
     headers: {
       Authorization: `Bearer ${apiKey}`,
       ...(init.headers ?? {}),
     },
-    signal: AbortSignal.timeout(120_000),
+    signal,
   });
   if (!response.ok) {
     logger.warn(
       { status: response.status, path },
       "OpenAI meeting request failed",
     );
-    throw new Error("OpenAI could not process this meeting content.");
+    // Preserve only the numeric status for shared rate-limit retries; never the body.
+    throw new Error(`OpenAI could not process this meeting content (HTTP ${response.status}).`);
   }
-  return response;
+    // Reading/parsing the response is part of the same abortable deadline.
+    return response.json();
+  });
 }
 
 function outputText(payload: unknown): string {
@@ -96,7 +101,7 @@ export async function ocrHandwrittenNotes(args: {
       ],
     }),
   });
-  const text = outputText(await response.json());
+  const text = outputText(response);
   if (!text) throw new Error("OpenAI returned an empty transcription.");
   return text.slice(0, 100_000);
 }
@@ -132,7 +137,7 @@ export async function transcribeMeetingAudio(args: {
     method: "POST",
     body: form,
   });
-  const payload = (await response.json()) as { text?: unknown };
+  const payload = response as { text?: unknown };
   const text = typeof payload.text === "string" ? payload.text.trim() : "";
   if (!text) throw new Error("OpenAI returned an empty transcription.");
   return text.slice(0, 200_000);
@@ -150,16 +155,19 @@ export async function cleanDictatedMeetingNotes(
         input: `Edit this dictated meeting note for readability. Remove filler words, false starts, repeated statements, and speech-recognition noise. Keep every distinct fact, name, number, uncertainty, decision, and action item. Preserve the speaker's meaning and first-person perspective. Do not summarize, infer, add facts, or turn it into a different document. Return only the cleaned note.\n\n${transcript.slice(0, 100_000)}`,
       }),
     });
-    return outputText(await response.json()) || transcript;
+    const text = outputText(response);
+    if (!text) throw new Error("Empty dictated-note cleanup response.");
+    return text;
   } catch (error) {
     logger.warn(
       {
         errClass:
           error instanceof Error ? error.constructor.name : typeof error,
       },
-      "dictation cleanup failed; retaining original transcription",
+      "dictation cleanup failed; caller must retain original transcription",
     );
-    return transcript;
+    // The client still has the original recording; don't silently claim cleanup worked.
+    throw error;
   }
 }
 
@@ -198,7 +206,11 @@ export async function draftMeetingFollowUp(args: {
       input: `Draft a warm, concise fundraising follow-up email from the Wildflower staff member who attended this meeting. Use only the facts below. Mention concrete commitments or next steps only when supported. Do not invent names, dates, promises, or amounts. Return strict JSON: {"subject":"...","body":"..."}. Do not include a greeting name if the recipient name is uncertain, and do not add a signature.\n\nMeeting: ${args.meetingTitle}\nDate: ${args.meetingDate}\n\nSaved meeting content:\n${args.notes.slice(0, 80_000)}`,
     }),
   });
-  const parsed = parseJsonObject(outputText(await response.json()));
+  const parsed = parseJsonObject(outputText(response));
+  if (typeof parsed.subject !== "string" || !parsed.subject.trim() ||
+      typeof parsed.body !== "string" || !parsed.body.trim()) {
+    throw new Error("The follow-up draft could not be generated. Your saved notes are unchanged; try again.");
+  }
   const subject =
     typeof parsed.subject === "string" && parsed.subject.trim()
       ? parsed.subject.trim().slice(0, 180)

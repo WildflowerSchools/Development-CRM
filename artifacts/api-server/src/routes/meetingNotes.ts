@@ -1,5 +1,7 @@
 import { Router, type IRouter, type Request, type Response } from "express";
-import { db } from "@workspace/db";
+import { db, pool } from "@workspace/db";
+import { logger } from "../lib/logger";
+import { MeetingAIError, MEETING_AI_UNAVAILABLE } from "../lib/meetingAI";
 import {
   calendarEvents,
   developmentAgenda,
@@ -95,6 +97,7 @@ router.post("/meeting-notes/process", asyncHandler(async (req, res) => {
     await db.transaction(tx => requireVisibleReferences(tx, req, links));
     // A caller cannot remove a private event anchor by supplying different links.
     if (prior) await requireProcessableMeeting(prior);
+    const startedAt = Date.now();
     try {
       const proposals = await buildMeetingProposals({
         ...links, id: prior?.id, creatorUserId: prior?.creatorUserId ?? actor.id,
@@ -104,7 +107,12 @@ router.post("/meeting-notes/process", asyncHandler(async (req, res) => {
       res.json({ proposals });
     } catch (error) {
       if (error instanceof ActivityMutationError) throw error;
-      throw new ActivityMutationError(503, "Meeting processing is unavailable. Your unsaved notes are unchanged; try again.");
+      logger.warn({
+        errClass: error instanceof Error ? error.constructor.name : typeof error,
+        durationMs: Date.now() - startedAt,
+        poolTotal: pool.totalCount, poolIdle: pool.idleCount, poolWaiting: pool.waitingCount,
+      }, "meeting processing failed");
+      throw new ActivityMutationError(503, MEETING_AI_UNAVAILABLE);
     }
   });
 }));
@@ -823,10 +831,15 @@ router.post(
               mimeType: body.mimeType,
               sizeBytes: body.sizeBytes,
             });
-      const transcript =
-        body.kind === "voice_dictation"
-          ? await cleanDictatedMeetingNotes(rawTranscript)
-          : rawTranscript;
+      let transcript = rawTranscript;
+      let processingWarning: string | undefined;
+      if (body.kind === "voice_dictation") {
+        try {
+          transcript = await cleanDictatedMeetingNotes(rawTranscript);
+        } catch {
+          processingWarning = "Voice-note cleanup is unavailable. Your original transcription is retained below; review it before saving.";
+        }
+      }
       const artifact: MeetingArtifact = {
         id: newId(),
         kind: body.kind,
@@ -835,6 +848,7 @@ router.post(
         mimeType: body.mimeType,
         sizeBytes: body.sizeBytes,
         transcript,
+        ...(processingWarning ? { processingWarning } : {}),
         createdAt: new Date().toISOString(),
       };
       res.json(artifact);
@@ -843,7 +857,7 @@ router.post(
         error instanceof Error
           ? error.message
           : "The source file could not be processed.";
-      const status = message.startsWith("OpenAI") ? 503 : 400;
+      const status = error instanceof MeetingAIError || message.startsWith("OpenAI") ? 503 : 400;
       res.status(status).json({
         error: status === 503 ? "openai_unavailable" : "validation_error",
         message,

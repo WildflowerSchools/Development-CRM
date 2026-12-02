@@ -102,11 +102,30 @@ describe("OpenAI meeting helpers", () => {
     ).toContain("Do not summarize");
   });
 
-  it("retains the original dictation if cleanup is unavailable", async () => {
+  it("reports failed cleanup so the route can retain original dictation with a warning", async () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline")));
     await expect(
       cleanDictatedMeetingNotes("Original voice note."),
-    ).resolves.toBe("Original voice note.");
+    ).rejects.toThrow("Meeting processing is unavailable");
+  });
+  it("does not manufacture a successful follow-up when the provider returns malformed JSON", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ output_text: "not JSON" }))));
+    await expect(draftMeetingFollowUp({ meetingTitle: "Meeting", meetingDate: "2026-12-02", notes: "Saved notes" }))
+      .rejects.toThrow("could not be generated");
+  });
+  it("bounds response-body reading as well as the fetch, using the shared deadline", async () => {
+    vi.useFakeTimers();
+    let requestSignal: AbortSignal | undefined;
+    vi.stubGlobal("fetch", vi.fn(async (_url, request: RequestInit) => {
+      requestSignal = request.signal as AbortSignal;
+      return { ok: true, json: () => new Promise((_, reject) => requestSignal!.addEventListener("abort", () => reject(new Error("aborted")))) };
+    }));
+    const draft = draftMeetingFollowUp({ meetingTitle: "Meeting", meetingDate: "2026-12-02", notes: "Saved notes" });
+    const rejected = expect(draft).rejects.toThrow("Meeting processing is unavailable");
+    await vi.advanceTimersByTimeAsync(25_000);
+    await rejected;
+    expect(requestSignal?.aborted).toBe(true);
+    vi.useRealTimers();
   });
 
   it("parses a structured follow-up draft without inventing transport behavior", async () => {
