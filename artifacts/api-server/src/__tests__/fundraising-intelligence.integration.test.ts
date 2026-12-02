@@ -320,6 +320,17 @@ describe.skipIf(!hasDatabase)(
           expect.objectContaining({ kind: "organization", id: activeId }),
         ]),
       );
+      // `all` expands review/date scope, not the default $50,000 amount filter.
+      // Unknown-amount opportunities must still be excluded at the HTTP boundary.
+      const unknownAmountBrief = await json("/fundraising/brief?all=true");
+      expect(
+        unknownAmountBrief.findings.some(
+          (finding: { id: string }) => finding.id === grantId,
+        ),
+      ).toBe(false);
+      // Keep the provenance/coverage assertions below meaningful with a lead
+      // exactly at the default threshold.
+      await db.update(grantLeads).set({ amount: "$50,000" }).where(eq(grantLeads.id, grantId));
       const brief = await json("/fundraising/brief?all=true");
       expect(
         brief.findings.filter(

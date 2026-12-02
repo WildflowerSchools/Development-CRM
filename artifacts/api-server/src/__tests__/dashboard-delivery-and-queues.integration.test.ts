@@ -166,6 +166,13 @@ describe.skipIf(!hasDatabase)("dashboard metadata and queue routes", () => {
     expect((await fetch(`${base}/fundraising/brief`)).status).toBe(200);
     expect(loadFundraisingBrief).toHaveBeenCalledWith(false, expect.any(Date), 50000);
   });
+  it("keeps the numeric threshold default and explicit filter in the full findings view", async () => {
+    vi.mocked(loadFundraisingBrief).mockClear();
+    expect((await fetch(`${base}/fundraising/brief?all=true`)).status).toBe(200);
+    expect(loadFundraisingBrief).toHaveBeenLastCalledWith(true, expect.any(Date), 50000);
+    expect((await fetch(`${base}/fundraising/brief?all=true&minimumOpportunityAmount=10000`)).status).toBe(200);
+    expect(loadFundraisingBrief).toHaveBeenLastCalledWith(true, expect.any(Date), 10000);
+  });
   it.each(["7000", "123", "", "abc", "50000.5", "50000&minimumOpportunityAmount=5000"])("rejects invalid query-string threshold %s", async threshold => {
     vi.mocked(loadFundraisingBrief).mockClear();
     expect((await fetch(`${base}/fundraising/brief?minimumOpportunityAmount=${threshold}`)).status).toBe(400);

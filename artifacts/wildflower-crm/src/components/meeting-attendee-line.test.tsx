@@ -1,6 +1,6 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { CalendarEvent } from "@workspace/api-client-react";
 import { MeetingAttendeeLine } from "./meeting-attendee-line";
 
@@ -20,9 +20,65 @@ describe("shared meeting attendee line", () => {
     await act(async () => root.render(<MeetingAttendeeLine event={event} />));
     expect(host.querySelector("a")?.getAttribute("href")).toBe("/people/crm-person");
     expect(host.textContent).toContain("Foundation Guest (Example Foundation); new@example.org");
+    expect(host.querySelector("button")).toBeNull();
     expect(host.textContent).not.toContain("Inclusion review");
     await act(async () => root.render(<MeetingAttendeeLine event={{ ...event, meetingAttendees: [], inclusionReviewPending: true }} />));
     expect(host.textContent).toContain("Kept visible until you confirm archive");
+    await act(async () => root.unmount());
+  });
+  it("caps 105 invitees at four, preserves CRM links and order, and expands/collapses without navigating the row", async () => {
+    const attendees = Array.from({ length: 105 }, (_, index) => ({
+      personId: index < 2 ? `person-${index}` : null,
+      name: index < 2 ? `CRM Guest ${index}` : `invitee-${index}@example.org`,
+      email: `invitee-${index}@example.org`,
+      organizations: index < 2 ? [{ id: "org", name: "Example Foundation" }] : [],
+    }));
+    const event = { id: "coalition", meetingAttendees: attendees } as unknown as CalendarEvent;
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    const navigateRow = vi.fn();
+    const render = (meeting: CalendarEvent) =>
+      <div onClick={navigateRow}><MeetingAttendeeLine event={meeting} /></div>;
+    await act(async () => root.render(render(event)));
+    const button = () => host.querySelector("button")!;
+    expect(host.querySelectorAll("a")).toHaveLength(2);
+    expect(host.querySelector("a")?.getAttribute("href")).toBe("/people/person-0");
+    expect(host.textContent).toContain("CRM Guest 0 (Example Foundation); CRM Guest 1 (Example Foundation); invitee-2@example.org; invitee-3@example.org");
+    expect(host.textContent).not.toContain("invitee-4@example.org");
+    expect(button().textContent).toBe("+101 more");
+    expect(button().getAttribute("aria-expanded")).toBe("false");
+    expect(host.querySelector("span")?.id).toBe(button().getAttribute("aria-controls"));
+
+    await act(async () => button().click());
+    expect(button().getAttribute("aria-expanded")).toBe("true");
+    expect(button().textContent).toBe("Show fewer");
+    expect(host.textContent).toContain("invitee-104@example.org");
+    expect(navigateRow).not.toHaveBeenCalled();
+    expect(event.meetingAttendees).toHaveLength(105);
+
+    await act(async () => button().click());
+    expect(button().textContent).toBe("+101 more");
+    expect(host.textContent).not.toContain("invitee-104@example.org");
+    await act(async () => button().click());
+    await act(async () => root.render(render({ ...event, id: "different-meeting" })));
+    expect(button().getAttribute("aria-expanded")).toBe("false");
+    await act(async () => root.unmount());
+  });
+  it("shows all four invitees without a toggle and preserves the empty fallback", async () => {
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    const event = {
+      id: "four",
+      meetingAttendees: Array.from({ length: 4 }, (_, index) => ({
+        personId: null, name: `Guest ${index}`, email: `${index}@example.org`, organizations: [],
+      })),
+    } as unknown as CalendarEvent;
+    await act(async () => root.render(<MeetingAttendeeLine event={event} />));
+    expect(host.textContent).toBe("Guest 0; Guest 1; Guest 2; Guest 3");
+    expect(host.querySelector("button")).toBeNull();
+    await act(async () => root.render(<MeetingAttendeeLine event={{ ...event, meetingAttendees: [] }} />));
+    expect(host.textContent).toBe("No linked external CRM attendee");
+    expect(host.querySelector("button")).toBeNull();
     await act(async () => root.unmount());
   });
 });

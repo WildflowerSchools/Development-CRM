@@ -90,7 +90,8 @@ actions. The opportunity-size selector offers $5,000 / $10,000 / $25,000 /
 $50,000 / $100,000, default $50,000. It filters only funding-opportunity
 findings, before ranking/paging; it never queries or filters gifts. Recognized
 lead-amount ranges use their ceiling. Unknown opportunity amounts are excluded
-at a threshold, but remain available in the full findings view. News and other
+at a threshold, including in the full findings view. The full view expands
+review/date scope; it does not bypass the amount threshold. News and other
 non-opportunity findings are unaffected. No weekly development agenda behavior
 or records were changed.
 
@@ -99,6 +100,12 @@ before validating against the generated five-value allowlist. Omitting it uses
 $50,000 (also declared in OpenAPI); invalid or repeated threshold parameters
 return 400. HTTP regression tests cover every allowed value, the default, and
 invalid inputs. No schema migration or data backfill is needed for this parsing fix.
+
+Meeting attendee lines on the Meetings page, both dashboard meeting cards and
+the meeting workspace header initially show at most four names, preserving the
+server's CRM-first order, record links and organization labels. `+N more`
+expands the full list in place; `Show fewer` collapses it. This is display-only:
+meeting inclusion, matching and attendee data are unchanged.
 
 Accounting Data, FY Report, Reporting Deadlines and Projections are under
 Team Operations; their existing URLs and access controls are unchanged.
