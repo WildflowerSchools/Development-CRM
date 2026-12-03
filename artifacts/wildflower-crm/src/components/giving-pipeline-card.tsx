@@ -126,7 +126,7 @@ export function GivingPipelineCard({ scope }: { scope: LinkedRecordsScope }) {
               No giving or pipeline records yet.
             </p>
           ) : null}
-          <Section title="Open asks" show={groups.openAsks.length > 0}>
+          <Section title="Open opportunities" show={groups.openAsks.length > 0}>
             {groups.openAsks.map((t) => (
               <OppThread key={t.opp.id} thread={t} amountField="ask" />
             ))}

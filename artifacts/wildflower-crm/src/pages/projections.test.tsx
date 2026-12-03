@@ -294,7 +294,7 @@ describe("projections forecast distinctions", () => {
         ?.textContent,
     ).toContain("$1,000");
     expect(historical?.textContent).not.toContain("weighted pipeline");
-    expect(historical?.textContent).not.toContain("Unpaid commitments");
+    expect(historical?.textContent).not.toContain("Unpaid pledges");
   });
   it("shows authoritative total components, face value, and separated diagnostics", () => {
     render();
@@ -302,11 +302,11 @@ describe("projections forecast distinctions", () => {
     expect(container.textContent).toContain("Total forecast");
     expect(container.textContent).toContain("$3,200");
     expect(container.textContent).toContain("Received goal credit");
-    expect(container.textContent).toContain("Face-value unpaid commitments");
+    expect(container.textContent).toContain("Face-value unpaid pledges");
     expect(container.textContent).toContain(
-      "Probability-weighted unpaid commitments",
+      "Probability-weighted unpaid pledges",
     );
-    expect(container.textContent).toContain("Probability-weighted open asks");
+    expect(container.textContent).toContain("Probability-weighted open opportunities");
     expect(
       container.querySelector('[data-testid="projection-needs-attention"]')
         ?.textContent,

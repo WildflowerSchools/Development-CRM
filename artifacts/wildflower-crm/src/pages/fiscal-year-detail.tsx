@@ -38,8 +38,8 @@ type Metric = "received" | "open-asks" | "weighted-asks";
 
 const METRIC_LABELS: Record<Metric, string> = {
   received: "Received",
-  "open-asks": "Open asks",
-  "weighted-asks": "Weighted asks",
+  "open-asks": "Open opportunities",
+  "weighted-asks": "Weighted open opportunities",
 };
 
 const CATEGORY_LABELS: Record<FundraisingCategory, string> = {
@@ -258,14 +258,14 @@ export default function FiscalYearDetail() {
           onClick={() => setMetric("received")}
         />
         <SummaryTile
-          label={`Open asks ${fyLabel}`}
+          label={`Open opportunities ${fyLabel}`}
           value={fmt(cb?.openPipeline.totalAsk)}
           testId="tile-detail-open"
           highlight={metric === "open-asks"}
           onClick={() => setMetric("open-asks")}
         />
         <SummaryTile
-          label={`Weighted asks ${fyLabel}`}
+          label={`Weighted open opportunities ${fyLabel}`}
           value={fmt(cb?.openPipeline.totalWeighted)}
           testId="tile-detail-weighted"
           highlight={metric === "weighted-asks"}

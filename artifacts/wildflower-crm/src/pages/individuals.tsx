@@ -294,7 +294,7 @@ function buildColumns(ctx: ColCtx): ColumnDef<Person>[] {
     },
     {
       key: "openAsks",
-      label: "Open asks",
+      label: "Open opportunities",
       align: "right",
       tdClassName: "text-right tabular-nums",
       cell: (p) => {
@@ -866,13 +866,13 @@ export default function Individuals() {
       },
       {
         key: "openAsks",
-        label: "Open asks",
+        label: "Open opportunities",
         defaultVisible: false,
         active: !!openAsksPresence,
         clear: () => { setOpenAsksPresence(undefined); setPage(1); selection.clear(); },
         render: () => (
           <PresenceFilter
-            label="Open asks"
+            label="Open opportunities"
             value={openAsksPresence}
             onChange={(v) => { setOpenAsksPresence(v); setPage(1); selection.clear(); }}
             testId="filter-open-asks"

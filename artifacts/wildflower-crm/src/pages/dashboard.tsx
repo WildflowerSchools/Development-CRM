@@ -80,12 +80,12 @@ export default function Dashboard() {
     { key: "received", label: "Received goal credit", color: "bg-primary" },
     {
       key: "committed",
-      label: "Probability-weighted unpaid commitments",
+      label: "Probability-weighted unpaid pledges",
       color: "bg-primary/60",
     },
     {
       key: "openWeighted",
-      label: "Weighted open asks",
+      label: "Weighted open opportunities",
       color: "bg-primary/30",
     },
   ];
@@ -225,17 +225,17 @@ export default function Dashboard() {
         </div>
         <div className="grid grid-cols-2 gap-x-4 gap-y-1 border-t pt-2 text-xs md:grid-cols-5">
           <MetricLine
-            label="Face-value unpaid commitments"
+            label="Face-value unpaid pledges"
             value={cm.committed}
           />
-          <MetricLine label="Face-value open asks" value={cm.openPipelineAsk} />
+          <MetricLine label="Face-value open opportunities" value={cm.openPipelineAsk} />
           <MetricLine label="Received goal credit" value={cm.received} />
           <MetricLine
-            label="Probability-weighted unpaid commitments"
+            label="Probability-weighted unpaid pledges"
             value={cm.committedWeighted}
           />
           <MetricLine
-            label="Weighted open asks"
+            label="Weighted open opportunities"
             value={cm.openPipelineWeighted}
           />
         </div>

@@ -121,7 +121,7 @@ const navItems: NavEntry[] = [
     href: "/pledges",
     label: "Pledges",
     icon: HandCoins,
-    description: "Track donor commitments, payment plans, and balances due.",
+    description: "Track pledges, payment plans, and balances due.",
   },
   {
     href: "/grant-leads",
@@ -205,7 +205,7 @@ const navItems: NavEntry[] = [
     label: "Gifts",
     icon: Gift,
     description:
-      "Review received gifts and total giving by credited fiscal year and purpose.",
+      "Review gifts and total giving by credited fiscal year and purpose.",
   },
   {
     href: "/revenue-extractor",
@@ -217,7 +217,7 @@ const navItems: NavEntry[] = [
     href: "/fiscal-year-report/current",
     label: "FY Report",
     icon: FileBarChart,
-    description: "See received goal credit, unpaid commitments, and open asks.",
+    description: "See received goal credit, unpaid pledges, and open opportunities.",
   },
   {
     href: "/reporting-deadlines",

@@ -109,9 +109,9 @@ function titleFor(action: PaymentEvidenceAction): string {
   if (action.kind === "create-from-opportunity") {
     return action.recordKind === "pledge"
       ? "Link a received payment"
-      : "Record received gift";
+      : "Record a gift";
   }
-  return "Record received gift";
+  return "Record a gift";
 }
 
 function descriptionFor(

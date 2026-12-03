@@ -80,7 +80,7 @@ export function LinkedGiftsCard({ scope }: { scope: LinkedRecordsScope }) {
 
   return (
     <RelatedCard
-      title="Gifts & payments"
+      title="Gifts"
       count={isLoading ? undefined : total}
       action={<RecordReceivedGiftDialog scope={scope} />}
     >

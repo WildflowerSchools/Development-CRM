@@ -601,7 +601,7 @@ function OppView({ opp }: { opp: OpportunityOrPledgeDetail }) {
       disabled={!paymentDonor}
       data-testid="button-record-received-gift"
     >
-      Record received gift
+      Record a gift
     </Button>
   ) : opp.commitmentPath === "written_pledge" ||
     opp.commitmentPath === "verbal_pledge" ? (
@@ -692,7 +692,7 @@ function OppView({ opp }: { opp: OpportunityOrPledgeDetail }) {
                       onSelect={() => setPaymentPickerOpen(true)}
                       disabled={!paymentDonor}
                     >
-                      Record received gift…
+                      Record a gift…
                     </DropdownMenuItem>
                   ) : null}
                   {opp.commitmentPath === "written_pledge" ||

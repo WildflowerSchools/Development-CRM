@@ -76,7 +76,7 @@ const MATCH_TITLES: Record<PaymentMatchMode, string> = {
 const MATCH_DESCRIPTIONS: Record<PaymentMatchMode, string> = {
   all: "Find the gift, opportunity, or pledge this payment belongs to.",
   opportunities: "Find the opportunity or pledge this payment belongs to.",
-  pledges: "Record a gift payment against a donor’s existing commitment.",
+  pledges: "Record this payment as a gift on an existing pledge.",
   open_opportunities:
     "Record a one-time gift or start a pledge with this payment.",
   gifts: "Attach this payment evidence to a gift already in the CRM.",
@@ -165,8 +165,8 @@ export function OpportunityPaymentChoiceDialog({
               </span>
               <span className="block whitespace-normal text-xs font-normal text-muted-foreground">
                 {plannedAmount
-                  ? `Keep ${formatCurrency(plannedAmount)} as the total commitment.`
-                  : "Use this payment as the initial commitment amount; the pledge can be edited afterward."}
+                  ? `Keep ${formatCurrency(plannedAmount)} as the total pledge amount.`
+                  : "Use this payment as the initial pledge amount; the pledge can be edited afterward."}
               </span>
             </span>
           </Button>
@@ -492,7 +492,7 @@ export function LinkEvidenceSearchDialog({
             <p className="text-sm">
               {"gift" in selection
                 ? `Attach this payment to “${selection.gift.name ?? giftDonorName(selection.gift)}”. The existing gift will represent the payment.`
-                : `Record a gift payment against “${selection.pledge.name ?? "this pledge"}”. The payment will count toward the commitment.`}
+                : `Record this payment as a gift on “${selection.pledge.name ?? "this pledge"}”. The payment will count toward the pledge.`}
             </p>
             <DialogFooter>
               <Button

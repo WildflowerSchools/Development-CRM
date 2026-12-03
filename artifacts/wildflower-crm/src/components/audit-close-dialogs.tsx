@@ -304,7 +304,7 @@ export function WriteOffPledgeDialog({
               id="writeoff-reason"
               value={reason}
               onChange={(e) => setReason(e.target.value)}
-              placeholder="e.g. Donor unable to fulfill the remaining commitment"
+              placeholder="e.g. Donor unable to fulfill the remaining pledge"
               data-testid="input-writeoff-reason"
             />
           </div>

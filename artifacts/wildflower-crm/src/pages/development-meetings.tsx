@@ -310,7 +310,7 @@ function DonorContext({
       </div>
       <div className="grid gap-4 sm:grid-cols-3">
         <div>
-          <p className="font-medium">Open asks and pledges</p>
+          <p className="font-medium">Open opportunities and pledges</p>
           {opportunities.isError && (
             <p className="text-destructive">Could not load opportunities.</p>
           )}
@@ -327,7 +327,7 @@ function DonorContext({
                   {row.name || "Opportunity"}
                 </Link>
                 <div className="text-xs text-muted-foreground">
-                  {row.status === "pledge" ? "Pledge" : "Open ask"} ·{" "}
+                  {row.status === "pledge" ? "Pledge" : "Open opportunity"} ·{" "}
                   {formatCurrency(row.awardedAmount ?? row.askAmount)}
                   {row.applicationDeadline &&
                     " · Due " + formatDate(row.applicationDeadline)}

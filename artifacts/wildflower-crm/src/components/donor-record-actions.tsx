@@ -118,7 +118,7 @@ export function DonorRecordActions({
                 onSelect={() => setReceivedOpen(true)}
                 data-testid="action-record-received-gift"
               >
-                Record received gift…
+                Record a gift…
               </DropdownMenuItem>
               <DropdownMenuItem
                 onSelect={() => setPendingOpen(true)}

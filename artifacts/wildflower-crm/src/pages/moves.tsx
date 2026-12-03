@@ -238,7 +238,7 @@ export default function Moves() {
                 <SortableTH colKey="region" {...ts}>Region</SortableTH>
                 <SortableTH colKey="owner" {...ts}>Owner</SortableTH>
                 <SortableTH colKey="lastContacted" {...ts}>Last contacted</SortableTH>
-                <SortableTH colKey="openAsks" align="right" {...ts}>Open asks</SortableTH>
+                <SortableTH colKey="openAsks" align="right" {...ts}>Open opportunities</SortableTH>
               </TableRow>
             </TableHeader>
           ) : (

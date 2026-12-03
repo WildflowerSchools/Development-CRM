@@ -122,7 +122,7 @@ export function RecordReceivedGiftDialog({
               </Button>
             ) : (
               <AddIconButton
-                label="Record received gift"
+                label="Record a gift"
                 data-testid="button-record-received-gift"
               />
             )}
@@ -130,7 +130,7 @@ export function RecordReceivedGiftDialog({
         ) : null}
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Record received gift</DialogTitle>
+            <DialogTitle>Record a gift</DialogTitle>
             <DialogDescription>
               Choose the donor first. The next step requires selecting the
               actual QuickBooks payment or Stripe charge that was received.

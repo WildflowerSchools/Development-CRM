@@ -226,7 +226,7 @@ export default function FiscalYearReport() {
         </h1>
         <p className="text-sm text-muted-foreground mt-1">
           Every record behind this fiscal year's progress-to-goal calculation —
-          received goal credit, unpaid commitments, and open asks. The
+          received goal credit, unpaid pledges, and open opportunities. The
           projection is probability-weighted; face-value amounts are shown
           separately. Totals reconcile to the dashboard bar. Scoped to{" "}
           <span className="font-medium">{entityScopeNote}</span> (change in the
@@ -367,22 +367,22 @@ export default function FiscalYearReport() {
                   testId="tile-received"
                 />
                 <SummaryTile
-                  label="Face-value unpaid commitments"
+                  label="Face-value unpaid pledges"
                   value={fmt(totals?.committed)}
                   testId="tile-committed-face"
                 />
                 <SummaryTile
-                  label="Probability-weighted unpaid commitments"
+                  label="Probability-weighted unpaid pledges"
                   value={fmt(committedWeighted)}
                   testId="tile-committed"
                 />
                 <SummaryTile
-                  label="Face-value open asks"
+                  label="Face-value open opportunities"
                   value={fmt(totals?.openAsk)}
                   testId="tile-open-face"
                 />
                 <SummaryTile
-                  label="Weighted open asks"
+                  label="Weighted open opportunities"
                   value={fmt(openWeighted)}
                   testId="tile-open"
                 />
@@ -632,7 +632,7 @@ function CommittedTable({
   return (
     <div className="space-y-2" data-testid="report-bucket-committed">
       <BucketHeading
-        title="Unpaid commitments"
+        title="Unpaid pledges"
         subtitle="Face value and probability-weighted remainder of written pledges (pledged − paid this FY)."
       />
       <div className="rounded-md border bg-card overflow-x-auto">
@@ -655,10 +655,10 @@ function CommittedTable({
                 Win prob
               </SortableTH>
               <SortableTH colKey="amount" align="right" {...ts}>
-                Face-value unpaid commitment
+                Face-value unpaid pledge
               </SortableTH>
               <SortableTH colKey="weighted" align="right" {...ts}>
-                Probability-weighted unpaid commitment
+                Probability-weighted unpaid pledge
               </SortableTH>
             </TableRow>
           </TableHeader>
@@ -718,7 +718,7 @@ function CommittedTable({
                   </TableRow>
                 ))}
                 <TableRow className="bg-muted/30 font-medium">
-                  <TableCell colSpan={5}>Total unpaid commitments</TableCell>
+                  <TableCell colSpan={5}>Total unpaid pledges</TableCell>
                   <TableCell
                     className="text-right tabular-nums"
                     data-testid="row-committed-total"
@@ -782,8 +782,8 @@ function OpenTable({
   return (
     <div className="space-y-2" data-testid="report-bucket-open">
       <BucketHeading
-        title="Open asks"
-        subtitle="Face-value open asks and probability-weighted open asks."
+        title="Open opportunities"
+        subtitle="Face-value open opportunities and probability-weighted open opportunities."
       />
       <div className="rounded-md border bg-card overflow-x-auto">
         <Table>
@@ -805,10 +805,10 @@ function OpenTable({
                 Win prob
               </SortableTH>
               <SortableTH colKey="amount" align="right" {...ts}>
-                Face-value open ask
+                Face-value open opportunity
               </SortableTH>
               <SortableTH colKey="weighted" align="right" {...ts}>
-                Weighted open ask
+                Weighted open opportunity
               </SortableTH>
             </TableRow>
           </TableHeader>
@@ -871,7 +871,7 @@ function OpenTable({
                   </TableRow>
                 ))}
                 <TableRow className="bg-muted/30 font-medium">
-                  <TableCell colSpan={5}>Total open asks</TableCell>
+                  <TableCell colSpan={5}>Total open opportunities</TableCell>
                   <TableCell
                     className="text-right tabular-nums"
                     data-testid="row-open-total-ask"

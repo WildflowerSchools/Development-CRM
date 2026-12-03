@@ -38,7 +38,7 @@ export function DashboardPrioritiesCard() {
         <div>
           <CardTitle className="text-base">Top priorities</CardTitle>
           <p className="mt-0.5 text-xs text-muted-foreground">
-            Funders and individuals in one list, largest open ask first.
+            Funders and individuals in one list, largest open opportunity first.
           </p>
         </div>
         <DashboardScopeToggle

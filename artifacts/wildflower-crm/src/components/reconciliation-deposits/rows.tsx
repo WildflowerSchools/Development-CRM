@@ -917,7 +917,7 @@ export function PaymentGiftActions({
         items={[
           {
             label: "Apply to a pledge…",
-            description: "Record a gift payment against an existing commitment.",
+            description: "Record this payment as a gift on an existing pledge.",
             onSelect: () => actions.openLinkEvidence?.(anchor, "pledges"),
           },
           {
@@ -1619,7 +1619,7 @@ export function DepositRow({
                 },
                 {
                   label: "Search CRM opportunities or pledges…",
-                  description: "Apply the payment to a commitment or choose an outcome for an open opportunity.",
+                  description: "Apply the payment to a pledge or choose an outcome for an open opportunity.",
                   onSelect: () => {
                     if (giftColumnAnchor && !giftColumnUnitless)
                       actions.openLinkEvidence?.(

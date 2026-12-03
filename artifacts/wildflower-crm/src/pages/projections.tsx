@@ -927,15 +927,15 @@ function ProjectionCell({ row }: { row: ProjectionByFyEntityRow }) {
             value={money(row.receivedGoalCredit)}
           />
           <ProjectionValue
-            label="Face-value unpaid commitments"
+            label="Face-value unpaid pledges"
             value={money(row.unpaidCommitment)}
           />
           <ProjectionValue
-            label="Probability-weighted unpaid commitments"
+            label="Probability-weighted unpaid pledges"
             value={money(row.unpaidCommitmentWeighted)}
           />
           <ProjectionValue
-            label="Probability-weighted open asks"
+            label="Probability-weighted open opportunities"
             value={money(row.openAskWeighted)}
           />
           <ProjectionValue label="Goal" value={money(row.goal)} />
@@ -1027,15 +1027,15 @@ function ForecastTotals({
                 value={formatCurrency(row.receivedGoalCredit)}
               />
               <ProjectionValue
-                label="Face-value unpaid commitments"
+                label="Face-value unpaid pledges"
                 value={formatCurrency(row.unpaidCommitment)}
               />
               <ProjectionValue
-                label="Probability-weighted unpaid commitments"
+                label="Probability-weighted unpaid pledges"
                 value={formatCurrency(row.unpaidCommitmentWeighted)}
               />
               <ProjectionValue
-                label="Probability-weighted open asks"
+                label="Probability-weighted open opportunities"
                 value={formatCurrency(row.openAskWeighted)}
               />
               <ProjectionValue

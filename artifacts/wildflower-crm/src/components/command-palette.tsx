@@ -192,7 +192,7 @@ function PaletteInner({ onClose }: { onClose: () => void }) {
         {enabled && data?.gifts.length ? (
           <>
             <CommandSeparator />
-            <CommandGroup heading="Gifts & payments">
+            <CommandGroup heading="Gifts">
               {data.gifts.map((g) => (
                 <CommandItem
                   key={`gft-${g.id}`}

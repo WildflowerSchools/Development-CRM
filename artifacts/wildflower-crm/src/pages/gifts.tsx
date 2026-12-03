@@ -1566,7 +1566,7 @@ export default function Gifts() {
   return (
     <div className="space-y-6">
       <ListPageHeader
-        title="Gifts & payments"
+        title="Gifts"
         subtitle={
           isLoading ? (
             <Skeleton className="h-4 w-20" />
@@ -1576,7 +1576,7 @@ export default function Gifts() {
         }
         addAction={
           <Button asChild size="sm">
-            <Link href="/reconciliation/deposits">Record received gift</Link>
+            <Link href="/reconciliation/deposits">Record a gift</Link>
           </Button>
         }
         controls={
@@ -1750,11 +1750,11 @@ export default function Gifts() {
           <p className="text-sm font-medium">
             Giving total <span className="ml-1 tabular-nums">{formatCurrency(data.givingSummary.amount, { cents: true })}</span>
             <span className="ml-2 font-normal text-muted-foreground">
-              {data.givingSummary.giftCount.toLocaleString()} received gifts
+              {data.givingSummary.giftCount.toLocaleString()} gifts
             </span>
           </p>
           <p className="mt-1 text-xs text-muted-foreground">
-            Across all pages. Sums the matching portions of received gifts by their
+            Across all pages. Sums the matching portions of gifts by their
             credited fiscal year. Excludes archived gifts, loans, and amounts without a credited year.
             {globalEntityIds.length > 0 && " Your entity selection also applies on other pages."}
           </p>
