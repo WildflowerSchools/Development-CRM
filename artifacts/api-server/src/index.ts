@@ -18,6 +18,7 @@ import { backfillIntelForUser } from "./lib/gmailBackfill";
 import { analyzePendingForUser } from "./lib/analyzePending";
 import { startGrantLeadSummaryScheduler } from "./lib/grantLeadSummaryScheduler";
 import { shouldStartConferenceResearchScheduler, startConferenceResearchScheduler } from "./lib/conferenceResearchWorker";
+import { startConferenceResearchProductionScheduler } from "./lib/conferenceResearchProductionScheduler";
 
 const rawPort = process.env["PORT"];
 
@@ -54,6 +55,7 @@ app.listen(port, (err) => {
   startDerivationHealthScheduler();
   startGrantLeadSummaryScheduler();
   if (shouldStartConferenceResearchScheduler()) startConferenceResearchScheduler();
+  startConferenceResearchProductionScheduler();
 
   // One-time upfront task-suggestion backfill: ensures every non-low-priority
   // person + organization has a cached next-step suggestion. Triggered by
