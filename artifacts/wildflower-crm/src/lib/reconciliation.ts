@@ -763,6 +763,7 @@ export const EXCLUSION_REASON_LABELS: Record<
   intercompany_transfer: "Intercompany transfer",
   miscoded_withdrawal: "Miscoded withdrawal",
   returned_wire: "Returned wire (non-gift)",
+  returned_to_donor: "Returned to donor (gift sent back)",
   other: "Other (not a gift)",
   non_wf: "Non-WF money (not Wildflower's)",
   processor_payout: "Processor payout (reconciled to Stripe)",
@@ -799,7 +800,13 @@ export const MANUAL_EXCLUSION_FAMILIES: {
   },
   {
     family: "Refunds & reimbursements",
-    reasons: ["tax_refund", "insurance", "expense_refund", "expensify"],
+    reasons: [
+      "tax_refund",
+      "insurance",
+      "expense_refund",
+      "expensify",
+      "returned_to_donor",
+    ],
   },
   {
     family: "Internal movement & corrections",

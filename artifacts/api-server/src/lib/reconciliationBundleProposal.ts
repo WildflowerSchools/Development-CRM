@@ -87,6 +87,7 @@ export type StagedPaymentExclusionReason =
   | "expense_refund"
   | "expensify"
   | "returned_wire"
+  | "returned_to_donor"
   | "processor_payout"
   | "loan_repayment"
   | "loan_proceeds"

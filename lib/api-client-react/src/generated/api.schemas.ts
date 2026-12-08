@@ -4537,7 +4537,7 @@ export const StagedPaymentStatus = {
 } as const;
 
 /**
- * Why a staged QuickBooks payment / Stripe charge was filtered from the queue. failed_charge is Stripe-only (charge never settled; auto-set at ingest). refunded_charge is auto-set on fully-refunded money never booked into a CRM gift (a Stripe charge with no gift link, or a QB staged payment whose whole Stripe trace is such charges); charges with a gift link take the refund-propagation path instead. loan / government_reimbursement / fiscally_sponsored are LEGACY (no longer produced; retained for historical rows).
+ * Why a staged QuickBooks payment / Stripe charge was filtered from the queue. returned_to_donor is a received gift deliberately sent back to its donor; any reissued payment is recorded separately. failed_charge is Stripe-only (charge never settled; auto-set at ingest). refunded_charge is auto-set on fully-refunded money never booked into a CRM gift (a Stripe charge with no gift link, or a QB staged payment whose whole Stripe trace is such charges); charges with a gift link take the refund-propagation path instead. loan / government_reimbursement / fiscally_sponsored are LEGACY (no longer produced; retained for historical rows).
  */
 export type StagedPaymentExclusionReason = typeof StagedPaymentExclusionReason[keyof typeof StagedPaymentExclusionReason];
 
@@ -4556,6 +4556,7 @@ export const StagedPaymentExclusionReason = {
   expense_refund: 'expense_refund',
   expensify: 'expensify',
   returned_wire: 'returned_wire',
+  returned_to_donor: 'returned_to_donor',
   processor_payout: 'processor_payout',
   loan_repayment: 'loan_repayment',
   loan_proceeds: 'loan_proceeds',
@@ -5143,6 +5144,7 @@ export interface StagedPayment {
   lineDescription?: string | null;
   status: StagedPaymentStatus;
   exclusionReason?: StagedPaymentExclusionReason | null;
+  exclusionNote?: string | null;
   classificationSource: StagedPaymentClassificationSource;
   lineItemNames?: string[] | null;
   lineAccountNames?: string[] | null;
@@ -7835,6 +7837,7 @@ export type WorkbenchDepositCompositionComponentsItem = {
   sourceStagedPaymentManual?: boolean;
   label?: string | null;
   exclusionReason?: string | null;
+  exclusionNote?: string | null;
   sourceInvoiceId?: string | null;
   invoiceDocNumber?: string | null;
   /** Purpose copied read-only from the linked QuickBooks invoice. */
@@ -7990,6 +7993,7 @@ export type WorkbenchDepositCharge = WorkbenchClusterCharge & ({
   refundPropagationKind?: string | null;
   refundProposedAmount?: string | null;
   exclusionReason?: string | null;
+  exclusionNote?: string | null;
   /** Imported Stripe charge status from raw_charge.status. */
   status?: string | null;
   /** Imported Stripe captured flag from raw_charge.captured. */
@@ -8021,6 +8025,7 @@ export type WorkbenchDepositQbRecord = WorkbenchClusterQbRecord & ({
   entityId?: string | null;
   qbPayerType?: string | null;
   exclusionReason?: string | null;
+  exclusionNote?: string | null;
   depositQboComponentId?: string | null;
   unconfirmed?: boolean | null;
   source?: WorkbenchDepositQbRecordSource;
@@ -8052,6 +8057,7 @@ export const DepositExclusionReason = {
   expense_refund: 'expense_refund',
   expensify: 'expensify',
   returned_wire: 'returned_wire',
+  returned_to_donor: 'returned_to_donor',
   miscoded_withdrawal: 'miscoded_withdrawal',
   non_wf: 'non_wf',
   other: 'other',
@@ -8094,6 +8100,7 @@ export interface SetBankDepositExclusionBody {
 export interface BankDepositComponentExclusion {
   id: string;
   exclusionReason: StagedPaymentExclusionReason | null;
+  exclusionNote: string | null;
   classificationSource: StagedPaymentClassificationSource;
 }
 
@@ -8344,6 +8351,8 @@ export interface WorkbenchRecentChange {
   actorName?: string | null;
   /** Human-readable one-line description of the action. */
   summary: string;
+  /** Optional explanation recorded with an exclusion action. */
+  exclusionNote?: string | null;
   /** Null when the action has no safe single-call inverse (reverts, refunds, manual mints, re-includes, donor resolves). */
   undo?: WorkbenchRecentChangeUndo | null;
 }
@@ -9092,10 +9101,12 @@ export interface RevertStagedPaymentMatchesResponse {
 }
 
 /**
- * File the staged payment under a non-gift exclusion category.
+ * File the staged payment under a non-gift exclusion category. The optional note records why.
  */
 export interface ExcludeStagedPaymentBody {
   exclusionReason: StagedPaymentExclusionReason;
+  /** @maxLength 4000 */
+  exclusionNote?: string | null;
 }
 
 /**

@@ -90,6 +90,7 @@ export const bankDepositComponents = pgTable(
     // A direct component may be filed as non-fundraising without removing it
     // from the deposit composition. Null means the component remains included.
     exclusionReason: stagedPaymentExclusionReasonEnum("exclusion_reason"),
+    exclusionNote: text("exclusion_note"),
     classificationSource: stagedPaymentClassificationSourceEnum(
       "classification_source",
     )

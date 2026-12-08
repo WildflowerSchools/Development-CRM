@@ -1123,7 +1123,7 @@ router.post(
       });
       return;
     }
-    const { exclusionReason } = parsed.data;
+    const { exclusionReason, exclusionNote } = parsed.data;
 
     const existing = await db
       .select({ status: chargeStatusSql })
@@ -1148,6 +1148,7 @@ router.post(
       .set({
         // Setting exclusion_reason IS the exclusion (derived status).
         exclusionReason,
+        exclusionNote: exclusionNote?.trim() || null,
         classificationSource: "manual",
         updatedAt: new Date(),
       })
@@ -1171,7 +1172,7 @@ router.post(
       entityId: id,
       summary: `Excluded the Stripe charge from ${payerLabel(row.payerName)} (${fmtMoney(row.grossAmount)}) — ${exclusionReason.replace(/_/g, " ")}`,
       undo: { kind: "reinclude_stripe_charge", targetId: id },
-      extra: { exclusionReason },
+      extra: { exclusionReason, exclusionNote: exclusionNote?.trim() || null },
     });
     res.json(await stagedResponse(id, getViewer(req)));
   }),

@@ -1522,22 +1522,25 @@ export default function ReconciliationDepositsPage() {
     );
     if (done) setOpportunityPaymentFor(null);
   };
-  const handleExclude = async (reason: StagedPaymentExclusionReason) => {
+  const handleExclude = async (
+    reason: StagedPaymentExclusionReason,
+    exclusionNote: string | null,
+  ) => {
     if (!excludeFor) return;
     if (excludeFor.kind === "charge")
       await excludeCharge.mutateAsync({
         id: excludeFor.id,
-        data: { exclusionReason: reason },
+        data: { exclusionReason: reason, exclusionNote },
       });
     else if (excludeFor.kind === "staged")
       await excludeStaged.mutateAsync({
         id: excludeFor.id,
-        data: { exclusionReason: reason },
+        data: { exclusionReason: reason, exclusionNote },
       });
     else
       await excludeComponent.mutateAsync({
         id: excludeFor.id,
-        data: { exclusionReason: reason },
+        data: { exclusionReason: reason, exclusionNote },
       });
     setExcludeFor(null);
     invalidate();
@@ -1555,6 +1558,7 @@ export default function ReconciliationDepositsPage() {
   };
   const handleExcludeRemainder = async (
     reason: StagedPaymentExclusionReason,
+    exclusionNote: string | null,
   ) => {
     const target = excludeRemainderFor;
     if (!target) return;
@@ -1567,7 +1571,7 @@ export default function ReconciliationDepositsPage() {
       componentId = component.id;
       await excludeComponent.mutateAsync({
         id: component.id,
-        data: { exclusionReason: reason },
+        data: { exclusionReason: reason, exclusionNote },
       });
       setExcludeRemainderFor(null);
       toast({
@@ -2187,6 +2191,11 @@ export default function ReconciliationDepositsPage() {
               data-testid={`deposit-recent-change-${change.id}${testIdSuffix}`}
             >
               <p>{change.summary}</p>
+                {change.exclusionNote ? (
+                  <p className="mt-0.5 text-muted-foreground">
+                    Note: {change.exclusionNote}
+                  </p>
+                ) : null}
               <div className="mt-0.5 flex items-center justify-between gap-2">
                 <span className="truncate text-muted-foreground">
                   {change.actorName ?? "System"} · {formatWhen(change.at)}
@@ -3135,7 +3144,9 @@ export default function ReconciliationDepositsPage() {
         }}
         recordLabel={excludeFor?.label ?? "this record"}
         busy={busy}
-        onSubmit={(reason) => void handleExclude(reason)}
+        onSubmit={(reason, exclusionNote) =>
+          void handleExclude(reason, exclusionNote)
+        }
       />
       <ExcludeReasonDialog
         open={excludeRemainderFor != null}
@@ -3148,7 +3159,9 @@ export default function ReconciliationDepositsPage() {
             : "this remainder"
         }
         busy={busy}
-        onSubmit={(reason) => void handleExcludeRemainder(reason)}
+        onSubmit={(reason, exclusionNote) =>
+          void handleExcludeRemainder(reason, exclusionNote)
+        }
       />
       <AlertDialog
         open={revertFor != null}

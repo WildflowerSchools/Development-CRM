@@ -122,6 +122,7 @@ export const stripeStagedCharges = pgTable(
 
     // ── Review state (mirrors staged_payments) ──────────────────────────
     exclusionReason: stagedPaymentExclusionReasonEnum("exclusion_reason"),
+    exclusionNote: text("exclusion_note"),
     classificationSource: stagedPaymentClassificationSourceEnum(
       "classification_source",
     )

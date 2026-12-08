@@ -225,6 +225,21 @@ describe("deposit workbench rows", () => {
     expect(document.body.textContent).toContain("Return to open queue");
   });
 
+  it("labels a returned-to-donor exclusion and shows its note", () => {
+    render(
+      makeDeposit({
+        lenses: ["not_fundraising"],
+        notFundraisingReason: "returned_to_donor",
+        bankExclusion: {
+          reason: "returned_to_donor",
+          note: "Reissued as separate payments",
+        },
+      }),
+    );
+    expect(container.textContent).toContain("Returned to donor (gift sent back)");
+    expect(container.textContent).toContain("Note: Reissued as separate payments");
+  });
+
   /** Open the card-actions menu whose content contains `text`; return the open menu content element. */
   function openMenuContaining(text: string): HTMLElement | null {
     const triggers = container.querySelectorAll(

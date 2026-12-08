@@ -11,6 +11,7 @@ import type {
   DepositExclusionReason,
 } from "@workspace/api-client-react";
 import { formatCurrency, formatDateShort } from "@/lib/format";
+import { EXCLUSION_REASON_LABELS } from "@/lib/reconciliation";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -90,7 +91,8 @@ const BANK_EXCLUSION_MENU: Array<{
   reason: DepositExclusionReason;
 }> = [
   { label: "Mark as non-WF money", reason: "non_wf" },
-  { label: "Mark as returned payment", reason: "returned_wire" },
+  { label: "Mark as returned wire", reason: "returned_wire" },
+  { label: "Mark as returned to donor", reason: "returned_to_donor" },
   { label: "Mark as expense refund", reason: "expense_refund" },
   { label: "Mark as COBRA / insurance", reason: "insurance" },
   { label: "Mark as membership fee", reason: "membership" },
@@ -558,6 +560,11 @@ function Composition({
                     View Stripe charge
                   </a>
                 )}
+                {charge.exclusionNote ? (
+                  <p className="w-full text-[10px] text-muted-foreground">
+                    Note: {charge.exclusionNote}
+                  </p>
+                ) : null}
               </div>
             );
           })}
@@ -781,6 +788,11 @@ function Composition({
                 />
               ) : null}
             </span>
+            {component.exclusionNote ? (
+              <p className="w-full text-[10px] text-muted-foreground">
+                Note: {component.exclusionNote}
+              </p>
+            ) : null}
           </div>
           <div className="mt-0.5 text-[10px] text-muted-foreground">
             {[
@@ -1022,6 +1034,11 @@ function NodeQbCard({
       {correction ? (
         <div className="mt-1 whitespace-normal break-words text-[9px] font-medium text-destructive">
           {correction.note}
+        </div>
+      ) : null}
+      {"exclusionNote" in record && record.exclusionNote ? (
+        <div className="mt-1 whitespace-normal break-words text-[9px] text-muted-foreground">
+          Note: {record.exclusionNote}
         </div>
       ) : null}
       {registerRecord ? (
@@ -1484,10 +1501,17 @@ export function DepositRow({
                 <Badge variant="outline" className="text-[9px]">
                   Not fundraising
                   {deposit.notFundraisingReason
-                    ? ` · ${deposit.notFundraisingReason.replaceAll("_", " ")}`
+                    ? ` · ${EXCLUSION_REASON_LABELS[
+                        deposit.notFundraisingReason as keyof typeof EXCLUSION_REASON_LABELS
+                      ] ?? deposit.notFundraisingReason.replaceAll("_", " ")}`
                     : ""}
                 </Badge>
               ) : null}
+                {deposit.bankExclusion?.note ? (
+                  <p className="mt-1 text-[10px] text-muted-foreground">
+                    Note: {deposit.bankExclusion.note}
+                  </p>
+                ) : null}
             </span>
             {actions.isFinanceOrAdmin ? (
               <CardActionsMenu

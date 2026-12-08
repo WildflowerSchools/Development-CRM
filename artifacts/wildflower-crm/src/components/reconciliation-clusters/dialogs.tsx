@@ -17,6 +17,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { Textarea } from "@/components/ui/textarea";
 import { DonorFieldPicker, type DonorType } from "@/components/entity-picker";
 import {
   EXCLUSION_REASON_LABELS,
@@ -538,14 +539,21 @@ export function ExcludeReasonDialog({
   onOpenChange: (open: boolean) => void;
   recordLabel: string;
   busy: boolean;
-  onSubmit: (reason: StagedPaymentExclusionReason) => void;
+  onSubmit: (
+    reason: StagedPaymentExclusionReason,
+    exclusionNote: string | null,
+  ) => void;
 }) {
   const [reason, setReason] = useState<StagedPaymentExclusionReason | null>(
     null,
   );
+  const [exclusionNote, setExclusionNote] = useState("");
 
   useEffect(() => {
-    if (open) setReason(null);
+    if (open) {
+      setReason(null);
+      setExclusionNote("");
+    }
   }, [open]);
 
   return (
@@ -585,6 +593,30 @@ export function ExcludeReasonDialog({
             </div>
           ))}
         </RadioGroup>
+        {reason === "returned_to_donor" ? (
+          <p className="text-xs text-muted-foreground">
+            We sent this money back to the donor. Don&apos;t book it. If it&apos;s
+            reissued, the new payments are recorded on their own.
+          </p>
+        ) : null}
+        <div className="space-y-2">
+          <Label htmlFor="exclude-reason-note">
+            Note{" "}
+            {reason === "other" || reason === "returned_to_donor"
+              ? "(recommended)"
+              : "(optional)"}
+          </Label>
+          <Textarea
+            id="exclude-reason-note"
+            value={exclusionNote}
+            onChange={(event) => setExclusionNote(event.target.value)}
+            placeholder={
+              reason === "returned_to_donor"
+                ? "Why was this payment returned?"
+                : "Add context for this decision"
+            }
+          />
+        </div>
         <DialogFooter>
           <Button
             variant="outline"
@@ -599,7 +631,7 @@ export function ExcludeReasonDialog({
             size="sm"
             disabled={busy || !reason}
             onClick={() => {
-              if (reason) onSubmit(reason);
+              if (reason) onSubmit(reason, exclusionNote.trim() || null);
             }}
             data-testid="button-cluster-exclude-submit"
           >

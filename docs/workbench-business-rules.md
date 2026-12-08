@@ -187,6 +187,14 @@ Those are hypotheses or workflow possibilities, not row states.
 
 Refunds do not create a row-level refund status.
 
+When Wildflower deliberately sends a received gift back to its donor, the
+incoming payment is filed as **Returned to donor (gift sent back)** in the
+Not fundraising lens. It does not count toward gifts, active reconciliation,
+or QuickBooks-tie worklists. The reviewer may record why in the exclusion note;
+the original payment remains visible as evidence, and any replacement payment
+is recorded independently. This differs from **Returned wire (non-gift)**,
+which means an outbound wire bounced back before it became incoming money.
+
 When an individual transaction is refunded:
 
 * That transaction no longer counts as live payment evidence.

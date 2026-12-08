@@ -855,6 +855,7 @@ export const stagedPaymentStatusEnum = pgEnum("staged_payment_status", [
 //   insurance                — COBRA / insurance-premium reimbursements (BASICCOBRA marker); never a gift
 //   expensify                — Expensify expense-reimbursement activity ("expensify" marker); never a gift
 //   returned_wire            — a wire transfer the org sent that bounced back ("returned wire" marker); not an incoming gift
+//   returned_to_donor        — a received gift that the organization deliberately sent back to its donor; the reissued payment is recorded separately
 // — Not incoming money —
 //   miscoded_withdrawal      — an outflow QuickBooks recorded as a deposit/payment (manual-only)
 //   intercompany_transfer    — movement of money between the org's own entities/accounts; not a gift (manual-only)
@@ -891,6 +892,7 @@ export const stagedPaymentExclusionReasonEnum = pgEnum(
     "expense_refund",
     "expensify",
     "returned_wire",
+    "returned_to_donor",
     "processor_payout",
     // Added by task #363 (loan split + new families).
     "loan_repayment",

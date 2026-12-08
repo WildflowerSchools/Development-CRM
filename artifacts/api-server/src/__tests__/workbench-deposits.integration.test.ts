@@ -515,6 +515,38 @@ describe.skipIf(!HAS_DB)("Workbench deposit list (integration)", () => {
     expect(afterUnits).toEqual(beforeUnits);
   });
 
+  it("files returned-to-donor money as not fundraising with its reviewer note", async () => {
+    const deposit = await seedDeposit("Returned to donor API test", "200000.00");
+    const response = await fetch(
+      `${baseUrl}/api/reconciliation/deposits/${deposit}/exclusion`,
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          reason: "returned_to_donor",
+          note: "Returned at the donor's request; replacement payments will be separate.",
+        }),
+      },
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      reason: "returned_to_donor",
+      note: "Returned at the donor's request; replacement payments will be separate.",
+    });
+
+    const listed = await getJson(
+      `/api/reconciliation/workbench-deposits?lens=not_fundraising&q=Returned%20to%20donor%20API%20test`,
+    );
+    expect(listed.status).toBe(200);
+    const row = listed.json.data.find((item: any) => item.anchorId === deposit);
+    expect(row?.lenses).toContain("not_fundraising");
+    expect(row?.lenses).not.toContain("needs_gift");
+    expect(row?.bankExclusion).toEqual({
+      reason: "returned_to_donor",
+      note: "Returned at the donor's request; replacement payments will be separate.",
+    });
+  });
+
   it("keeps a paired payout open when a live charge still needs a gift", async () => {
     const depositId = await seedDeposit("Stripe payout");
     const payoutId = nextId("payout");

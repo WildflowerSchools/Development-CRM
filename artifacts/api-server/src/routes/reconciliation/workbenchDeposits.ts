@@ -166,6 +166,7 @@ type DepositRow = {
     stagedPaymentId?: string | null;
     label?: string | null;
     exclusionReason?: string | null;
+    exclusionNote?: string | null;
     sourceInvoiceId?: string | null;
     invoiceDocNumber?: string | null;
     invoicePurpose?: string | null;
@@ -1053,6 +1054,7 @@ router.get(
               AND c.source_staged_payment_id IS DISTINCT FROM u.source_staged_payment_id
             ),
             'exclusionReason', c.exclusion_reason,
+            'exclusionNote', c.exclusion_note,
             'sourceInvoiceId', c.source_invoice_id,
             'invoiceDocNumber', (
               SELECT application.value->>'invoiceDocNumber'
@@ -1101,6 +1103,7 @@ router.get(
             'stagedActionable', (${sql.raw(qbStatusCaseText("sp"))}) = 'pending',
             'label', COALESCE(sp.payer_name, sp.qb_transaction_memo, sp.line_description, sp.raw_reference, sp.id),
             'exclusionReason', sp.exclusion_reason,
+            'exclusionNote', sp.exclusion_note,
             'matchBasis', dqc.match_basis,
             'countedGiftIds', '[]'::jsonb
           ) ORDER BY dqc.id)
@@ -1216,6 +1219,7 @@ router.get(
             'refundProposedAmount', ch.refund_proposed_amount::text,
             'refundKind', CASE WHEN ch.refund_propagation_status = 'proposed' THEN ch.refund_propagation_kind END,
             'exclusionReason', ch.exclusion_reason,
+            'exclusionNote', ch.exclusion_note,
             'status', ch.raw_charge->>'status',
             'captured', (ch.raw_charge->>'captured')::boolean
           ) ORDER BY ch.gross_amount DESC)
@@ -1239,6 +1243,7 @@ router.get(
               'qbPayerType', sp.qb_payer_type, 'qbEntityType', sp.qb_entity_type,
               'qbEntityId', sp.qb_entity_id, 'qbDepositId', sp.qb_deposit_id,
               'exclusionReason', sp.exclusion_reason,
+              'exclusionNote', sp.exclusion_note,
               'unconfirmed', false, 'source', 'bank_spine'
             ) AS item
             FROM payment_units qu JOIN bank_deposit_components qc ON qc.payment_unit_id = qu.id
@@ -1256,6 +1261,7 @@ router.get(
               'qbPayerType', psp.qb_payer_type, 'qbEntityType', psp.qb_entity_type,
               'qbEntityId', psp.qb_entity_id, 'qbDepositId', psp.qb_deposit_id,
               'exclusionReason', psp.exclusion_reason,
+              'exclusionNote', psp.exclusion_note,
               'unconfirmed', false, 'source', 'bank_spine'
             ) AS item
             FROM staged_payments psp
@@ -1275,6 +1281,7 @@ router.get(
               'qbPayerType', qsp.qb_payer_type, 'qbEntityType', qsp.qb_entity_type,
               'qbEntityId', qsp.qb_entity_id, 'qbDepositId', qsp.qb_deposit_id,
               'exclusionReason', qsp.exclusion_reason,
+              'exclusionNote', qsp.exclusion_note,
               'depositQboComponentId', dqc.id, 'unconfirmed', dqc.confirmed_at IS NULL,
               'source', 'qbo_provisional', 'matchBasis', dqc.match_basis
             ) AS item
@@ -1580,6 +1587,14 @@ router.post(
         reason: bankDepositExclusions.reason,
         note: bankDepositExclusions.note,
       });
+    await reconAudit(req, {
+      action: "update",
+      entityType: "bank_deposit_component",
+      entityId: params.bankDepositId,
+      summary: `Marked a bank deposit as not fundraising — ${body.reason.replace(/_/g, " ")}`,
+      undo: null,
+      extra: { exclusionReason: body.reason, exclusionNote: body.note ?? null },
+    });
     res.json(row);
   }),
 );
@@ -1833,6 +1848,7 @@ router.post(
       .update(bankDepositComponents)
       .set({
         exclusionReason: body.exclusionReason,
+        exclusionNote: body.exclusionNote?.trim() || null,
         classificationSource: "manual",
         updatedAt: new Date(),
       })
@@ -1840,8 +1856,20 @@ router.post(
       .returning({
         id: bankDepositComponents.id,
         exclusionReason: bankDepositComponents.exclusionReason,
+        exclusionNote: bankDepositComponents.exclusionNote,
         classificationSource: bankDepositComponents.classificationSource,
       });
+    await reconAudit(req, {
+      action: "update",
+      entityType: "bank_deposit_component",
+      entityId: params.id,
+      summary: `Excluded a bank deposit component — ${body.exclusionReason.replace(/_/g, " ")}`,
+      undo: null,
+      extra: {
+        exclusionReason: body.exclusionReason,
+        exclusionNote: body.exclusionNote?.trim() || null,
+      },
+    });
     res.json(row);
   }),
 );
@@ -1888,6 +1916,7 @@ router.post(
       .returning({
         id: bankDepositComponents.id,
         exclusionReason: bankDepositComponents.exclusionReason,
+        exclusionNote: bankDepositComponents.exclusionNote,
         classificationSource: bankDepositComponents.classificationSource,
       });
     res.json(row);

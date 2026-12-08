@@ -80,6 +80,13 @@ router.get(
         at: row.at,
         actorName: row.actorName,
         summary: row.summary ?? "",
+        exclusionNote:
+          row.metadata &&
+          typeof row.metadata === "object" &&
+          typeof (row.metadata as Record<string, unknown>).exclusionNote ===
+            "string"
+            ? (row.metadata as Record<string, unknown>).exclusionNote
+            : null,
         undo: undoOf(row.metadata),
       }))
       .slice(0, 20);

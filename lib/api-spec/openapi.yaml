@@ -19801,6 +19801,7 @@ components:
             expense_refund,
             expensify,
             returned_wire,
+            returned_to_donor,
             processor_payout,
             loan_repayment,
             loan_proceeds,
@@ -19813,7 +19814,7 @@ components:
             government_reimbursement,
             fiscally_sponsored,
           ],
-        description: "Why a staged QuickBooks payment / Stripe charge was filtered from the queue. failed_charge is Stripe-only (charge never settled; auto-set at ingest). refunded_charge is auto-set on fully-refunded money never booked into a CRM gift (a Stripe charge with no gift link, or a QB staged payment whose whole Stripe trace is such charges); charges with a gift link take the refund-propagation path instead. loan / government_reimbursement / fiscally_sponsored are LEGACY (no longer produced; retained for historical rows).",
+        description: "Why a staged QuickBooks payment / Stripe charge was filtered from the queue. returned_to_donor is a received gift deliberately sent back to its donor; any reissued payment is recorded separately. failed_charge is Stripe-only (charge never settled; auto-set at ingest). refunded_charge is auto-set on fully-refunded money never booked into a CRM gift (a Stripe charge with no gift link, or a QB staged payment whose whole Stripe trace is such charges); charges with a gift link take the refund-propagation path instead. loan / government_reimbursement / fiscally_sponsored are LEGACY (no longer produced; retained for historical rows).",
       }
     StagedPaymentMatchStatus:
       { type: string, enum: [matched, suggested, unmatched] }
@@ -20572,6 +20573,7 @@ components:
             $ref: "#/components/schemas/StagedPaymentExclusionReason",
             nullable: true,
           }
+        exclusionNote: { type: string, nullable: true }
         classificationSource:
           { $ref: "#/components/schemas/StagedPaymentClassificationSource" }
         lineItemNames: { type: array, items: { type: string }, nullable: true }
@@ -24354,6 +24356,7 @@ components:
                 }
               label: { type: string, nullable: true }
               exclusionReason: { type: string, nullable: true }
+              exclusionNote: { type: string, nullable: true }
               sourceInvoiceId: { type: string, nullable: true }
               invoiceDocNumber: { type: string, nullable: true }
               invoicePurpose:
@@ -24575,6 +24578,7 @@ components:
           expense_refund,
           expensify,
           returned_wire,
+          returned_to_donor,
           miscoded_withdrawal,
           non_wf,
           other,
@@ -24593,12 +24597,13 @@ components:
         note: { type: string, nullable: true }
     BankDepositComponentExclusion:
       type: object
-      required: [id, exclusionReason, classificationSource]
+      required: [id, exclusionReason, exclusionNote, classificationSource]
       properties:
         id: { type: string }
         exclusionReason:
           allOf: [{ $ref: "#/components/schemas/StagedPaymentExclusionReason" }]
           nullable: true
+        exclusionNote: { type: string, nullable: true }
         classificationSource:
           { $ref: "#/components/schemas/StagedPaymentClassificationSource" }
     SetQboAccountingCheckDispositionBody:
@@ -24790,6 +24795,7 @@ components:
             refundPropagationKind: { type: string, nullable: true }
             refundProposedAmount: { type: string, nullable: true }
             exclusionReason: { type: string, nullable: true }
+            exclusionNote: { type: string, nullable: true }
             status:
               {
                 type: string,
@@ -24815,6 +24821,7 @@ components:
             entityId: { type: string, nullable: true }
             qbPayerType: { type: string, nullable: true }
             exclusionReason: { type: string, nullable: true }
+            exclusionNote: { type: string, nullable: true }
             depositQboComponentId: { type: string, nullable: true }
             unconfirmed: { type: boolean, nullable: true }
             source:
@@ -25015,6 +25022,12 @@ components:
           {
             type: string,
             description: "Human-readable one-line description of the action.",
+          }
+        exclusionNote:
+          {
+            type: string,
+            nullable: true,
+            description: "Optional explanation recorded with an exclusion action.",
           }
         undo:
           {
@@ -26047,10 +26060,12 @@ components:
     ExcludeStagedPaymentBody:
       type: object
       required: [exclusionReason]
-      description: "File the staged payment under a non-gift exclusion category."
+      description: "File the staged payment under a non-gift exclusion category. The optional note records why."
       properties:
         exclusionReason:
           { $ref: "#/components/schemas/StagedPaymentExclusionReason" }
+        exclusionNote:
+          { type: string, nullable: true, maxLength: 4000 }
     SetStagedPaymentEntityBody:
       type: object
       required: [entityId]

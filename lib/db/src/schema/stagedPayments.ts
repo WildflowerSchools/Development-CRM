@@ -209,6 +209,9 @@ export const stagedPayments = pgTable(
     // Why the row was filtered out of the money flow. NON-NULL is what makes a
     // row's derived status "excluded" (there is no stored status column).
     exclusionReason: stagedPaymentExclusionReasonEnum("exclusion_reason"),
+    // Optional human context for a manual exclusion. Kept when re-included so
+    // the original decision remains available in the row's history.
+    exclusionNote: text("exclusion_note"),
     // Whether the exclusion classification was set automatically or pinned
     // by a human. The re-runnable classifier never touches a `manual` row.
     classificationSource: stagedPaymentClassificationSourceEnum(

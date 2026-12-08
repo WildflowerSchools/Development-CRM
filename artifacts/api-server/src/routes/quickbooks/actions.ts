@@ -395,7 +395,7 @@ router.post(
       });
       return;
     }
-    const { exclusionReason } = parsed.data;
+    const { exclusionReason, exclusionNote } = parsed.data;
 
     const existing = await db
       .select({ status: stagedStatusSql.as("status") })
@@ -417,6 +417,7 @@ router.post(
       .update(stagedPayments)
       .set({
         exclusionReason,
+        exclusionNote: exclusionNote?.trim() || null,
         classificationSource: "manual",
         updatedAt: new Date(),
       })
@@ -439,7 +440,7 @@ router.post(
       entityId: id,
       summary: `Excluded the QuickBooks record from ${payerLabel(row.payerName)} (${fmtMoney(row.amount)}) — ${exclusionReason.replace(/_/g, " ")}`,
       undo: { kind: "reinclude_staged_payment", targetId: id },
-      extra: { exclusionReason },
+      extra: { exclusionReason, exclusionNote: exclusionNote?.trim() || null },
     });
     res.json(stagedRowWithStatus(row, false));
   }),

@@ -31,7 +31,11 @@ export async function reconAudit(
   req: Request,
   opts: {
     action: AuditAction;
-    entityType: "staged_payment" | "stripe_staged_charge" | "gift";
+    entityType:
+      | "staged_payment"
+      | "stripe_staged_charge"
+      | "bank_deposit_component"
+      | "gift";
     entityId: string;
     summary: string;
     undo: ReconUndo | null;
