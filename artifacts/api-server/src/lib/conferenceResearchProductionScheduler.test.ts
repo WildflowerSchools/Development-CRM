@@ -14,6 +14,7 @@ import {
   stopConferenceResearchProductionScheduler,
 } from "./conferenceResearchProductionScheduler";
 import type { ConferenceResearchIntegrationTickResult } from "./conferenceResearchN8n";
+import { ConferenceResearchSchemaNotReadyError } from "./conferenceResearchWorker";
 
 function result(
   overrides: Partial<ConferenceResearchIntegrationTickResult> = {},
@@ -57,6 +58,10 @@ describe("conference research production scheduler", () => {
     await runConferenceResearchProductionDrain(deps);
     expect(deps.runTick).toHaveBeenCalledOnce();
     expect(deps.sleep).not.toHaveBeenCalled();
+    expect(logs.info).toHaveBeenCalledWith(
+      { steps: 1, finalStatus: "idle" },
+      expect.stringContaining("completed"),
+    );
   });
 
   it("waits and continues while the queue has more work", async () => {
@@ -103,13 +108,84 @@ describe("conference research production scheduler", () => {
     );
   });
 
-  it("contains step errors and releases the in-process drain guard", async () => {
+  it("retries one database connection failure and completes", async () => {
     const deps = dependencies([]);
-    deps.runTick.mockRejectedValueOnce(new Error("provider detail must not log"));
+    const error = Object.assign(new Error("Connection terminated due to connection timeout"), {
+      code: "ETIMEDOUT",
+    });
+    deps.runTick
+      .mockRejectedValueOnce(error)
+      .mockResolvedValueOnce(result());
     await expect(runConferenceResearchProductionDrain(deps)).resolves.toBeUndefined();
     expect(logs.error).toHaveBeenCalledWith(
-      { step: 1 },
-      expect.stringContaining("step failed"),
+      {
+        step: 1,
+        attempt: 1,
+        category: "db_connect",
+        errorName: "Error",
+        code: "ETIMEDOUT",
+      },
+      expect.stringContaining("retrying"),
+    );
+    expect(deps.sleep).toHaveBeenCalledWith(60_000);
+    expect(deps.runTick).toHaveBeenCalledTimes(2);
+
+    expect(logs.info).toHaveBeenCalledWith(
+      { steps: 1, finalStatus: "idle" },
+      expect.stringContaining("completed"),
+    );
+  });
+
+  it("stops after the second database connection failure", async () => {
+    const deps = dependencies([]);
+    deps.runTick.mockRejectedValue(
+      new Error("Connection terminated due to connection timeout"),
+    );
+    await runConferenceResearchProductionDrain(deps);
+    expect(deps.runTick).toHaveBeenCalledTimes(2);
+    expect(deps.sleep).toHaveBeenCalledWith(60_000);
+    expect(logs.error).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        step: 1,
+        attempt: 2,
+        category: "db_connect",
+        errorName: "Error",
+      }),
+      "Conference research production drain step failed",
+    );
+  });
+
+  it("logs schema readiness failures without retrying", async () => {
+    const deps = dependencies([]);
+    deps.runTick.mockRejectedValueOnce(new ConferenceResearchSchemaNotReadyError());
+    await runConferenceResearchProductionDrain(deps);
+    expect(deps.runTick).toHaveBeenCalledOnce();
+    expect(deps.sleep).not.toHaveBeenCalled();
+    expect(logs.error).toHaveBeenCalledWith(
+      {
+        step: 1,
+        attempt: 1,
+        category: "schema_not_ready",
+        errorName: "ConferenceResearchSchemaNotReadyError",
+      },
+      "Conference research production drain step failed",
+    );
+  });
+
+  it("logs unexpected failures without error details or retrying", async () => {
+    const deps = dependencies([]);
+    deps.runTick.mockRejectedValueOnce(new Error("provider detail must not log"));
+    await runConferenceResearchProductionDrain(deps);
+    expect(deps.runTick).toHaveBeenCalledOnce();
+    expect(deps.sleep).not.toHaveBeenCalled();
+    expect(logs.error).toHaveBeenCalledWith(
+      {
+        step: 1,
+        attempt: 1,
+        category: "unexpected",
+        errorName: "Error",
+      },
+      "Conference research production drain step failed",
     );
 
     const retry = dependencies([result()]);

@@ -31,8 +31,10 @@ timing, leases, source evidence, speaker proposals, and review decisions.
 ## Publish and verification
 
 1. Publish the reviewed WFCRM code and confirm `/api/healthz` is healthy.
-2. Confirm the deployment logs show the scheduler starting. A healthy empty
-   drain finishes quietly; a queue alert or step-cap log contains counts only.
+2. Confirm the deployment logs show the scheduler starting and a completed drain
+   with its step count and final status. A queue alert or step-cap log contains
+   counts only. A database-connect failure is retried once after 60 seconds;
+   failure logs include only a safe category, error constructor name, and code.
 3. Turn off the n8n workflow **CRM Conference Research Scheduler** after the
    first six-hour in-app interval has completed successfully.
 4. Keep `CONFERENCE_RESEARCH_N8N_AUTH_TOKEN` only if the optional manual
