@@ -12,11 +12,13 @@ timing, leases, source evidence, speaker proposals, and review decisions.
 
 ## Safety boundary
 
-- At startup, production runs one drain after one minute and then every six
-  hours. Each drain performs one bounded queue step at a time, waits 15 seconds
-  while work remains, and stops after 25 steps. The schedule is intentionally
-  not tied to America/Chicago: an Autoscale restart or sleep may delay it, and
-  each step derives missed windows when it runs.
+- At startup, production runs one drain after seven minutes plus up to three
+  minutes of jitter. After each drain finishes, it schedules the next one six
+  hours plus up to ten minutes of jitter later. Each drain performs one bounded
+  queue step at a time, waits 15 seconds while work remains, and stops after 25
+  steps. The schedule is intentionally not tied to America/Chicago: an Autoscale
+  restart or sleep may delay it, and each step derives missed windows when it
+  runs.
 - `CONFERENCE_RESEARCH_IN_APP_SCHEDULER=off` disables only this in-app clock.
   Development retains its existing worker behavior.
 - Each bounded step owns the production advisory-lock session for its full

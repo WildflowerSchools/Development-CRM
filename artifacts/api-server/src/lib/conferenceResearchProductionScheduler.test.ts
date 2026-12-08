@@ -223,30 +223,44 @@ describe("conference research production scheduler", () => {
   });
 
   it("does not install timers outside its production gate", () => {
-    const setIntervalSpy = vi.spyOn(globalThis, "setInterval");
+    const setTimeoutSpy = vi.spyOn(globalThis, "setTimeout");
     startConferenceResearchProductionScheduler();
-    expect(setIntervalSpy).not.toHaveBeenCalled();
+    expect(setTimeoutSpy).not.toHaveBeenCalled();
   });
 
-  it("installs one startup and one interval timer only in enabled production", () => {
+  it("uses a jittered startup delay and schedules the next drain after completion", async () => {
     vi.useFakeTimers();
     const originalNodeEnv = process.env.NODE_ENV;
     const originalSetting = process.env.CONFERENCE_RESEARCH_IN_APP_SCHEDULER;
     process.env.NODE_ENV = "production";
     delete process.env.CONFERENCE_RESEARCH_IN_APP_SCHEDULER;
     const setTimeoutSpy = vi.spyOn(globalThis, "setTimeout");
-    const setIntervalSpy = vi.spyOn(globalThis, "setInterval");
+    const drain = vi.fn(async () => {});
+    const random = vi.fn()
+      .mockReturnValueOnce(0.5)
+      .mockReturnValueOnce(0.5);
 
-    startConferenceResearchProductionScheduler();
+    startConferenceResearchProductionScheduler({
+      runDrain: drain,
+      setTimeout,
+      clearTimeout,
+      random,
+      logger: logs,
+    });
 
-    expect(setTimeoutSpy).toHaveBeenCalledWith(expect.any(Function), 60_000);
-    expect(setIntervalSpy).toHaveBeenCalledWith(
+    expect(setTimeoutSpy).toHaveBeenCalledWith(
       expect.any(Function),
-      6 * 60 * 60_000,
+      7 * 60_000 + 90_000,
     );
+    await vi.advanceTimersByTimeAsync(7 * 60_000 + 90_000);
+    expect(drain).toHaveBeenCalledOnce();
+    expect(setTimeoutSpy).toHaveBeenLastCalledWith(
+      expect.any(Function),
+      6 * 60 * 60_000 + 5 * 60_000,
+    );
+
     startConferenceResearchProductionScheduler();
-    expect(setTimeoutSpy).toHaveBeenCalledOnce();
-    expect(setIntervalSpy).toHaveBeenCalledOnce();
+    expect(setTimeoutSpy).toHaveBeenCalledTimes(2);
 
     stopConferenceResearchProductionScheduler();
     process.env.NODE_ENV = originalNodeEnv;

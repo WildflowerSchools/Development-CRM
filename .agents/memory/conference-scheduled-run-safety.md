@@ -23,4 +23,6 @@ session, while durable queue state safely handles delayed intervals.
 bounded; stop on busy or alert conditions, wait briefly only when more work is
 reported, and log counts rather than research content. On a thrown step, log
 only a safe category plus error constructor/code; retry `db_connect` once after
-60 seconds, but stop immediately for schema or unexpected failures.
+60 seconds, but stop immediately for schema or unexpected failures. Schedule
+the next production drain after the current one finishes, with jitter, rather
+than aligning a fixed interval with other startup-time schedulers.

@@ -5,8 +5,10 @@ import {
 import { ConferenceResearchSchemaNotReadyError } from "./conferenceResearchWorker";
 import { logger } from "./logger";
 
-const STARTUP_DELAY_MS = 60_000;
+const STARTUP_DELAY_MS = 7 * 60_000;
+const STARTUP_JITTER_MS = 3 * 60_000;
 const DRAIN_INTERVAL_MS = 6 * 60 * 60_000;
+const DRAIN_JITTER_MS = 10 * 60_000;
 const BETWEEN_STEPS_DELAY_MS = 15_000;
 const DB_CONNECT_RETRY_DELAY_MS = 60_000;
 const MAX_STEPS_PER_DRAIN = 25;
@@ -20,14 +22,31 @@ interface SchedulerDependencies {
   logger: SchedulerLogger;
 }
 
+interface SchedulerTimerDependencies {
+  runDrain: () => Promise<void>;
+  setTimeout: typeof setTimeout;
+  clearTimeout: typeof clearTimeout;
+  random: () => number;
+  logger: SchedulerLogger;
+}
+
 const productionDependencies: SchedulerDependencies = {
   runTick: runConferenceResearchN8nTick,
   sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   logger,
 };
 
-let interval: NodeJS.Timeout | null = null;
-let startupTimer: NodeJS.Timeout | null = null;
+const productionTimerDependencies: SchedulerTimerDependencies = {
+  runDrain: () => runConferenceResearchProductionDrain(),
+  setTimeout,
+  clearTimeout,
+  random: Math.random,
+  logger,
+};
+
+let nextDrainTimer: NodeJS.Timeout | null = null;
+let clearNextDrainTimer: typeof clearTimeout = clearTimeout;
+let schedulerStarted = false;
 let drainRunning = false;
 
 function countFields(result: ConferenceResearchIntegrationTickResult) {
@@ -182,38 +201,63 @@ export function shouldStartConferenceResearchProductionScheduler(
   return nodeEnv === "production" && setting !== "off";
 }
 
-export function startConferenceResearchProductionScheduler(): void {
-  if (!shouldStartConferenceResearchProductionScheduler()) return;
-  if (interval || startupTimer) return;
+function jitteredDelay(
+  baseDelayMs: number,
+  maxJitterMs: number,
+  random: () => number,
+): number {
+  return baseDelayMs + Math.floor(Math.max(0, Math.min(1, random())) * (maxJitterMs + 1));
+}
 
-  logger.info(
+function scheduleProductionDrain(
+  dependencies: SchedulerTimerDependencies,
+  baseDelayMs: number,
+  maxJitterMs: number,
+): number {
+  const delayMs = jitteredDelay(baseDelayMs, maxJitterMs, dependencies.random);
+  nextDrainTimer = dependencies.setTimeout(() => {
+    nextDrainTimer = null;
+    void (async () => {
+      await dependencies.runDrain();
+      if (schedulerStarted) {
+        scheduleProductionDrain(dependencies, DRAIN_INTERVAL_MS, DRAIN_JITTER_MS);
+      }
+    })();
+  }, delayMs);
+  nextDrainTimer.unref?.();
+  return delayMs;
+}
+
+export function startConferenceResearchProductionScheduler(
+  dependencies: SchedulerTimerDependencies = productionTimerDependencies,
+): void {
+  if (!shouldStartConferenceResearchProductionScheduler()) return;
+  if (schedulerStarted) return;
+  schedulerStarted = true;
+  clearNextDrainTimer = dependencies.clearTimeout;
+  const startupDelayMs = scheduleProductionDrain(
+    dependencies,
+    STARTUP_DELAY_MS,
+    STARTUP_JITTER_MS,
+  );
+
+  dependencies.logger.info(
     {
-      startupDelayMs: STARTUP_DELAY_MS,
-      intervalMs: DRAIN_INTERVAL_MS,
+      startupDelayMs,
+      startupDelayBaseMs: STARTUP_DELAY_MS,
+      startupJitterMaxMs: STARTUP_JITTER_MS,
+      drainIntervalBaseMs: DRAIN_INTERVAL_MS,
+      drainJitterMaxMs: DRAIN_JITTER_MS,
       maxSteps: MAX_STEPS_PER_DRAIN,
     },
     "Starting in-app conference research production scheduler",
   );
-
-  const drain = () => {
-    void runConferenceResearchProductionDrain();
-  };
-  startupTimer = setTimeout(() => {
-    startupTimer = null;
-    drain();
-  }, STARTUP_DELAY_MS);
-  startupTimer.unref?.();
-  interval = setInterval(drain, DRAIN_INTERVAL_MS);
-  interval.unref?.();
 }
 
 export function stopConferenceResearchProductionScheduler(): void {
-  if (startupTimer) {
-    clearTimeout(startupTimer);
-    startupTimer = null;
-  }
-  if (interval) {
-    clearInterval(interval);
-    interval = null;
+  schedulerStarted = false;
+  if (nextDrainTimer) {
+    clearNextDrainTimer(nextDrainTimer);
+    nextDrainTimer = null;
   }
 }
