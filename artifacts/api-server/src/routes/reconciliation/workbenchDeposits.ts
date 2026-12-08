@@ -70,7 +70,8 @@ import {
   copyPledgeAllocationsToGift,
   lockAndValidateOpportunityForReceivedPayment,
 } from "../../lib/reconciliationCommit";
-import { donorOf } from "../../lib/quickbooksLink";
+import { donorOf, hasExactlyOneDonor } from "../../lib/quickbooksLink";
+import { isRelatedPledgePayer } from "../../lib/relatedPledgePayer";
 import { applyDerivedOppFieldsMany } from "../../lib/pledgeStage";
 import { mergeUnambiguousQboDepositLines } from "../../lib/bankSpineRecompute";
 import { getActiveQuickbooksConnectionRow } from "../../lib/quickbooksTokenStore";
@@ -2825,6 +2826,9 @@ router.post(
                lsp.payer_name AS source_payer_name,
                COALESCE(lsp.payer_name, lsp.qb_transaction_memo, lsp.line_description) AS source_label,
                lsp.entity_id AS source_entity_id,
+               lsp.organization_id AS source_organization_id,
+               lsp.individual_giver_person_id AS source_individual_giver_person_id,
+               lsp.household_id AS source_household_id,
                lsp.matched_payment_intermediary_id AS source_intermediary_id
         FROM payment_units u
         LEFT JOIN staged_payments lsp ON lsp.id = u.source_staged_payment_id
@@ -2844,6 +2848,9 @@ router.post(
             source_payer_name: string | null;
             source_label: string | null;
             source_entity_id: string | null;
+            source_organization_id: string | null;
+            source_individual_giver_person_id: string | null;
+            source_household_id: string | null;
             source_intermediary_id: string | null;
           }>
         )[0];
@@ -2881,7 +2888,27 @@ router.post(
             unit.amount,
           );
         }
-        const donor = opp ? donorOf(opp) : bodyDonor;
+        const evidenceDonor = {
+          organizationId: unit.source_organization_id,
+          individualGiverPersonId: unit.source_individual_giver_person_id,
+          householdId: unit.source_household_id,
+        };
+        const donor =
+          opp && hasExactlyOneDonor(evidenceDonor)
+            ? evidenceDonor
+            : opp
+              ? donorOf(opp)
+              : bodyDonor;
+        if (
+          opp &&
+          !(await isRelatedPledgePayer(tx, donor, donorOf(opp)))
+        ) {
+          throw new ReconcileAbort(409, {
+            error: "gift_pledge_donor_conflict",
+            message:
+              "This payment's donor is not the pledge donor or an eligible related household member or current principal organization.",
+          });
+        }
 
         const overrideName = body.name?.trim();
         const giftDateReceived = body.dateReceived ?? unit.received_date;

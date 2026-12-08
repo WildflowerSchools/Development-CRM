@@ -8,6 +8,19 @@ last_verified: 2026-09-23
 These are three related but independent facts. They must not be edited through
 one bundled settings form.
 
+## Related pledge payers
+
+A gift keeps its legal donor of record when it pays a pledge. The payment is
+allowed when that donor is the pledge donor, or is related through the same
+current relationship set used for giving credit: a member of the pledge
+household, a current principal of a related organization, or the primary
+household of a current principal.
+
+`people_entity_roles.connection = 'principal'` and `current = 'current'` are
+required for organization relationships. Former principals do not qualify.
+This authorizes a pledge-payment link only; it does not change donor routing,
+Donor XOR, evidence matching, or how giving totals are credited.
+
 ## Primary household
 
 `people.primary_household_id` is the sole current primary-household fact for an
