@@ -8,6 +8,7 @@ import {
   stripePayouts,
   giftsAndPayments,
   paymentUnits,
+  opportunitiesAndPledges,
 } from "@workspace/db/schema";
 import { and, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import {
@@ -62,6 +63,7 @@ import {
   deriveStagedPaymentStatus,
 } from "../../lib/derivedStatus";
 import { donorOf, donorsMatch, type LinkDonor } from "../../lib/quickbooksLink";
+import { isRelatedPledgePayer } from "../../lib/relatedPledgePayer";
 import { applyDerivedOppFieldsMany } from "../../lib/pledgeStage";
 import { applySettlementSupersedeMany } from "../../lib/settlementSupersede";
 
@@ -760,6 +762,29 @@ router.post(
             if (!donorsMatch(giftDonor, chosen)) {
               effectiveGiftDonor = chosen;
               donorSwitching = true;
+            }
+          }
+
+          if (donorSwitching && gift.opportunityId) {
+            const [pledge] = await tx
+              .select({
+                organizationId: opportunitiesAndPledges.organizationId,
+                individualGiverPersonId:
+                  opportunitiesAndPledges.individualGiverPersonId,
+                householdId: opportunitiesAndPledges.householdId,
+              })
+              .from(opportunitiesAndPledges)
+              .where(eq(opportunitiesAndPledges.id, gift.opportunityId))
+              .for("update");
+            if (
+              !pledge ||
+              !(await isRelatedPledgePayer(tx, effectiveGiftDonor, donorOf(pledge)))
+            ) {
+              throw new ReconcileAbort(409, {
+                error: "gift_pledge_donor_conflict",
+                message:
+                  "This gift must be the pledge donor or an eligible related household member or current principal organization.",
+              });
             }
           }
 
