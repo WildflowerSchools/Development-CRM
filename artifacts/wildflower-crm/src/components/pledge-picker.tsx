@@ -30,8 +30,8 @@ import { opportunityStatusLabel } from "@/lib/opportunity-status";
 /**
  * Donor scope for the pledge picker. A gift always has exactly one donor
  * (DB-enforced XOR), so the pledge search is filtered to that donor's
- * opportunities & pledges — you can't accidentally link a payment to a
- * different donor's pledge. Null while the donor is still unset.
+ * pledges it may pay under the server's related-pledge-payer rule. The gift
+ * keeps its own legal donor of record; this only scopes eligible pledges.
  */
 export type PledgeDonorScope =
   | { organizationId: string }
@@ -48,9 +48,23 @@ function useDebounced<T>(value: T, ms = 250): T {
   return v;
 }
 
-function scopeToParams(scope: PledgeDonorScope): Record<string, string> {
+function scopeToParams(
+  scope: PledgeDonorScope,
+): Record<string, string | boolean> {
   if (!scope) return {};
-  return { ...scope };
+  return { ...scope, relatedPledgePayer: true };
+}
+
+function pledgeDonorLabel(opp: {
+  organizationName?: string | null;
+  householdName?: string | null;
+  individualGiverPersonName?: string | null;
+}): string {
+  if (opp.householdName) return `Household pledge: ${opp.householdName}`;
+  if (opp.individualGiverPersonName)
+    return `Individual pledge: ${opp.individualGiverPersonName}`;
+  if (opp.organizationName) return `Funder pledge: ${opp.organizationName}`;
+  return "Pledge";
 }
 
 function PledgeStatusBadge({ status }: { status?: string | null }) {
@@ -87,6 +101,7 @@ function PledgeCombobox({
     () => ({
       ...scopeToParams(scope),
       ...(debounced ? { search: debounced } : {}),
+      pledgeView: "pledges" as const,
       limit: 30,
       page: 1,
     }),
@@ -156,7 +171,7 @@ function PledgeCombobox({
             {rows.length > 0 ? (
               <>
                 <CommandSeparator />
-                <CommandGroup heading="Opportunities &amp; pledges">
+                <CommandGroup heading="Eligible pledges">
                   {rows.map((opp) => (
                     <CommandItem
                       key={opp.id}
@@ -174,7 +189,14 @@ function PledgeCombobox({
                         )}
                       />
                       <div className="flex items-center gap-2 min-w-0 flex-1">
-                        <span className="truncate">{opp.name ?? opp.id}</span>
+                        <span className="min-w-0">
+                          <span className="block truncate">
+                            {opp.name ?? opp.id}
+                          </span>
+                          <span className="block truncate text-xs text-muted-foreground">
+                            {pledgeDonorLabel(opp)}
+                          </span>
+                        </span>
                         <PledgeStatusBadge status={opp.status} />
                       </div>
                     </CommandItem>

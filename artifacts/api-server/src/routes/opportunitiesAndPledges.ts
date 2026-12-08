@@ -1,4 +1,8 @@
 import { personGivingScope } from "../lib/personGivingScope";
+import {
+  relatedPledgePayerScope,
+} from "../lib/relatedPledgePayer";
+import { hasExactlyOneDonor } from "../lib/quickbooksLink";
 import { Router, type IRouter, type Request, type Response } from "express";
 import { db } from "@workspace/db";
 import { enqueueDonorSignal } from "../lib/taskSuggestionQueue";
@@ -401,14 +405,32 @@ async function buildOppListWhere(
     else if (f.values.length > 0)
       filters.push(inArray(opportunitiesAndPledges.type, f.values as never[]));
   }
-  if (q.organizationId)
-    filters.push(eq(opportunitiesAndPledges.organizationId, q.organizationId));
-  if (q.householdId)
-    filters.push(eq(opportunitiesAndPledges.householdId, q.householdId));
-  if (q.individualGiverPersonId)
-    filters.push(
-      parseBoolQuery(req, "includeGivingRelationships") === true ? personGivingScope(q.individualGiverPersonId, opportunitiesAndPledges) : eq(opportunitiesAndPledges.individualGiverPersonId, q.individualGiverPersonId),
-    );
+  const donorScope = {
+    organizationId: q.organizationId ?? null,
+    householdId: q.householdId ?? null,
+    individualGiverPersonId: q.individualGiverPersonId ?? null,
+  };
+  if (q.relatedPledgePayer === true) {
+    if (!hasExactlyOneDonor(donorScope)) {
+      return respondInvariantFailure(res, [
+        {
+          path: "relatedPledgePayer",
+          message:
+            "relatedPledgePayer requires exactly one organizationId, householdId, or individualGiverPersonId",
+        },
+      ]), null;
+    }
+    filters.push(relatedPledgePayerScope(donorScope));
+  } else {
+    if (q.organizationId)
+      filters.push(eq(opportunitiesAndPledges.organizationId, q.organizationId));
+    if (q.householdId)
+      filters.push(eq(opportunitiesAndPledges.householdId, q.householdId));
+    if (q.individualGiverPersonId)
+      filters.push(
+        parseBoolQuery(req, "includeGivingRelationships") === true ? personGivingScope(q.individualGiverPersonId, opportunitiesAndPledges) : eq(opportunitiesAndPledges.individualGiverPersonId, q.individualGiverPersonId),
+      );
+  }
   {
     const f = splitBlank(q.ownerUserId as string[] | undefined);
     if (f.wantsBlank && f.values.length > 0)
@@ -840,10 +862,24 @@ router.get(
         .select()
         .from(pledgeAllocations)
         .where(eq(pledgeAllocations.pledgeOrOpportunityId, id)),
-      // Named gift-header projection for the nested `payments` array.
+      // Nested payment rows carry the same masked donor display fields as gift
+      // lists, so the pledge page can distinguish related legal payers without
+      // exposing anonymous identities.
       db
-        .select(giftSelectWithDerived)
+        .select({ ...giftSelectWithDerived, ...donorDisplayColumns })
         .from(giftsAndPayments)
+        .leftJoin(
+          organizations,
+          eq(organizations.id, giftsAndPayments.organizationId),
+        )
+        .leftJoin(
+          households,
+          eq(households.id, giftsAndPayments.householdId),
+        )
+        .leftJoin(
+          people,
+          eq(people.id, giftsAndPayments.individualGiverPersonId),
+        )
         .where(eq(giftsAndPayments.opportunityId, id)),
       // Derived audit-close resolution state (never persisted — see the
       // PledgeAuditCloseResolution schema). Drives the "write off remainder"
@@ -944,10 +980,11 @@ router.get(
     });
     const conditionalRollup = rollupConditional(allocations);
     const restrictionRollup = await loadGrantRestrictionRollup(allocations, id);
+    const viewer = getViewer(req);
     res.json({
-      ...maskOppDonorRow(row, getViewer(req)),
+      ...maskOppDonorRow(row, viewer),
       allocations: allocationsWithActuals,
-      payments,
+      payments: payments.map((payment) => maskDonorDisplayFields(payment, viewer)),
       auditClose,
       flaggedForResearch,
       expectedPayments,

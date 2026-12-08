@@ -89,6 +89,14 @@ function isFinalizedPledge(opp: OpportunityOrPledge): boolean {
   );
 }
 
+function pledgeDonorLabel(opp: OpportunityOrPledge): string {
+  if (opp.householdName) return `Household pledge: ${opp.householdName}`;
+  if (opp.individualGiverPersonName)
+    return `Individual pledge: ${opp.individualGiverPersonName}`;
+  if (opp.organizationName) return `Funder pledge: ${opp.organizationName}`;
+  return "Pledge";
+}
+
 export function pledgePaymentBlockedReason(
   opp: OpportunityOrPledge,
   pledgeOnly: boolean,
@@ -647,10 +655,12 @@ export function LinkEvidenceSearchDialog({
                             </span>
                             <span className="block truncate text-xs text-muted-foreground">
                               {[
-                                opp.organizationName ??
-                                  opp.householdName ??
-                                  opp.individualGiverPersonName ??
-                                  null,
+                                isFinalizedPledge(opp)
+                                  ? pledgeDonorLabel(opp)
+                                  : opp.organizationName ??
+                                    opp.householdName ??
+                                    opp.individualGiverPersonName ??
+                                    null,
                                 (opp.awardedAmount ?? opp.askAmount)
                                   ? formatCurrency(
                                       (opp.awardedAmount ??

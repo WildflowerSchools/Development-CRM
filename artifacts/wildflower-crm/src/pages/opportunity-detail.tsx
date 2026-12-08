@@ -1485,7 +1485,21 @@ function OppView({ opp }: { opp: OpportunityOrPledgeDetail }) {
                         name={p.name ?? `Payment ${p.id}`}
                         href={`/gifts/${p.id}`}
                         tone="primary"
-                        sub={formatDate(p.dateReceived)}
+                        sub={[
+                          formatDate(p.dateReceived),
+                          (p.organizationId !== opp.organizationId ||
+                            p.individualGiverPersonId !== opp.individualGiverPersonId ||
+                            p.householdId !== opp.householdId)
+                            ? `Paid by ${
+                                p.organizationName ??
+                                p.individualGiverPersonName ??
+                                p.householdName ??
+                                "a related donor"
+                              }`
+                            : null,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
                         amount={formatCurrency(p.amount)}
                       />
                     </div>

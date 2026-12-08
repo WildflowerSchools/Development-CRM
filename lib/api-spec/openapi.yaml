@@ -4727,6 +4727,10 @@ paths:
           in: query
           description: Include the individual's primary household and current principal organizations; donor of record is unchanged.
           schema: { type: boolean, default: false }
+        - name: relatedPledgePayer
+          in: query
+          description: With exactly one donor filter, return pledges that donor may pay under the related-pledge-payer rule.
+          schema: { type: boolean, default: false }
         - { name: individualGiverPersonId, in: query, schema: { type: string } }
         - name: ownerUserId
           in: query

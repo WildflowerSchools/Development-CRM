@@ -13297,6 +13297,10 @@ householdId?: string;
  * Include the individual's primary household and current principal organizations; donor of record is unchanged.
  */
 includeGivingRelationships?: boolean;
+/**
+ * With exactly one donor filter, return pledges that donor may pay under the related-pledge-payer rule.
+ */
+relatedPledgePayer?: boolean;
 individualGiverPersonId?: string;
 ownerUserId?: string[];
 /**

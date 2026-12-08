@@ -1,4 +1,5 @@
-import { sql } from "drizzle-orm";
+import { opportunitiesAndPledges } from "@workspace/db/schema";
+import { sql, type SQL } from "drizzle-orm";
 import {
   donorsMatch,
   hasExactlyOneDonor,
@@ -90,4 +91,70 @@ export async function isRelatedPledgePayer(
   ).rows as Array<{ related: boolean }>;
 
   return row?.related === true;
+}
+
+/**
+ * SQL predicate for pledge pickers. It is the inverse of
+ * isRelatedPledgePayer: given a legal payment donor, return the pledge donors
+ * that may receive that payment. Keeping this beside the write-time check
+ * prevents the picker from promising links the mutation endpoint rejects.
+ */
+export function relatedPledgePayerScope(giftDonor: LinkDonor): SQL {
+  if (!hasExactlyOneDonor(giftDonor)) return sql`FALSE`;
+
+  if (giftDonor.organizationId) {
+    return sql`(
+      ${opportunitiesAndPledges.organizationId} = ${giftDonor.organizationId}
+      OR ${opportunitiesAndPledges.individualGiverPersonId} IN (
+        SELECT per.person_id
+        FROM people_entity_roles per
+        WHERE per.organization_id = ${giftDonor.organizationId}
+          AND per.connection = 'principal'
+          AND per.current = 'current'
+      )
+      OR ${opportunitiesAndPledges.householdId} IN (
+        SELECT p.primary_household_id
+        FROM people p
+        JOIN people_entity_roles per ON per.person_id = p.id
+        WHERE per.organization_id = ${giftDonor.organizationId}
+          AND per.connection = 'principal'
+          AND per.current = 'current'
+          AND p.primary_household_id IS NOT NULL
+      )
+    )`;
+  }
+
+  if (giftDonor.individualGiverPersonId) {
+    return sql`(
+      ${opportunitiesAndPledges.individualGiverPersonId} = ${giftDonor.individualGiverPersonId}
+      OR ${opportunitiesAndPledges.householdId} = (
+        SELECT p.primary_household_id
+        FROM people p
+        WHERE p.id = ${giftDonor.individualGiverPersonId}
+      )
+      OR ${opportunitiesAndPledges.organizationId} IN (
+        SELECT per.organization_id
+        FROM people_entity_roles per
+        WHERE per.person_id = ${giftDonor.individualGiverPersonId}
+          AND per.connection = 'principal'
+          AND per.current = 'current'
+      )
+    )`;
+  }
+
+  return sql`(
+    ${opportunitiesAndPledges.householdId} = ${giftDonor.householdId}
+    OR ${opportunitiesAndPledges.individualGiverPersonId} IN (
+      SELECT p.id FROM people p
+      WHERE p.primary_household_id = ${giftDonor.householdId}
+    )
+    OR ${opportunitiesAndPledges.organizationId} IN (
+      SELECT per.organization_id
+      FROM people p
+      JOIN people_entity_roles per ON per.person_id = p.id
+      WHERE p.primary_household_id = ${giftDonor.householdId}
+        AND per.connection = 'principal'
+        AND per.current = 'current'
+    )
+  )`;
 }

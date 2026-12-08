@@ -16,6 +16,7 @@ export const ExportOpportunitiesAndPledgesCsvQueryParams = zod.object({
 })
 
 export const listOpportunitiesAndPledgesQueryIncludeGivingRelationshipsDefault = false;
+export const listOpportunitiesAndPledgesQueryRelatedPledgePayerDefault = false;
 export const listOpportunitiesAndPledgesQueryLimitDefault = 50;
 export const listOpportunitiesAndPledgesQueryLimitMax = 10000;
 
@@ -41,6 +42,7 @@ export const ListOpportunitiesAndPledgesQueryParams = zod.object({
   "organizationId": zod.coerce.string().optional(),
   "householdId": zod.coerce.string().optional(),
   "includeGivingRelationships": zod.coerce.boolean().default(listOpportunitiesAndPledgesQueryIncludeGivingRelationshipsDefault).describe('Include the individual\'s primary household and current principal organizations; donor of record is unchanged.'),
+  "relatedPledgePayer": zod.coerce.boolean().default(listOpportunitiesAndPledgesQueryRelatedPledgePayerDefault).describe('With exactly one donor filter, return pledges that donor may pay under the related-pledge-payer rule.'),
   "individualGiverPersonId": zod.coerce.string().optional(),
   "ownerUserId": zod.array(zod.coerce.string()).optional(),
   "entityId": zod.array(zod.coerce.string()).optional().describe('Filter to opportunities that have at least one pledge_allocation\nwith `entity_id` in the given set. Comma-separated form supported.\n'),

@@ -397,8 +397,10 @@ from QuickBooks evidence) is retired: the QuickBooks entry is the **last** step
 of booking, transcribed by a human after the CRM gift exists, never a
 precondition for recording the payment.
 
-* Picking a pledge mints the CRM gift/payment under it: the donor comes from
-  the pledge, and allocations are copied from the pledge's remaining plan.
+* Picking a pledge mints the CRM gift/payment under it. The payment keeps its
+  legal donor of record when that donor is the pledge donor or an eligible
+  related payer (primary-household member or current-principal relationship);
+  allocations are copied from the pledge's remaining plan.
 * Only a live written pledge qualifies. An open opportunity must be converted
   to a pledge first (the staged approve flow offers convert-and-book);
   lost, dormant, and archived records never take money.
