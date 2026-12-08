@@ -16,10 +16,11 @@ import {
 } from "@workspace/api-zod";
 import {
   donorOf,
-  donorsMatch,
   hasExactlyOneDonor,
+  donorsMatch,
   type LinkDonor,
 } from "../../lib/quickbooksLink";
+import { isRelatedPledgePayer } from "../../lib/relatedPledgePayer";
 import { applyDerivedOppFieldsMany } from "../../lib/pledgeStage";
 import {
   runConsistencyGate,
@@ -421,9 +422,23 @@ async function mintGiftFromEvidence(
       // so the gate's amount-band check is trivially satisfied.
       const evidenceAmount = charge ? charge.grossAmount : staged.amount;
 
-      // Donor: derived from the locked opportunity for the opp outcomes; else the
-      // validated body donor (create_gift; bodyDonor is set on that branch).
-      const donor: DonorXor = opp ? donorOf(opp) : bodyDonor!;
+      // Preserve the resolved legal payer on evidence when it can pay this
+      // pledge through the shared related-payer rule. Legacy/unresolved
+      // evidence still defaults to the pledge donor.
+      const evidenceDonor = donorOf(charge ?? staged);
+      const donor: DonorXor =
+        opp && hasExactlyOneDonor(evidenceDonor) ? evidenceDonor : opp
+          ? donorOf(opp)
+          : bodyDonor!;
+      const giftDonorCanPayOpportunity =
+        !opp || (await isRelatedPledgePayer(tx, donor, donorOf(opp)));
+      if (!giftDonorCanPayOpportunity) {
+        throw new ApproveAbort(409, {
+          error: "gift_pledge_donor_conflict",
+          message:
+            "This payment's donor is not the pledge donor or an eligible related household member or current principal organization.",
+        });
+      }
 
       // When no charge is selected but the tied payouts still carry unreconciled
       // charges, Stripe precedence demands one be chosen up front (a QB-only mint
@@ -476,6 +491,7 @@ async function mintGiftFromEvidence(
         stagedPayoutIds,
         stripeChargesAvailable,
         overrideAmountMismatchReason: body.overrideAmountMismatchReason ?? null,
+        giftDonorCanPayOpportunity,
       });
       if (issues.length > 0) {
         throw new ApproveAbort(409, {
@@ -922,11 +938,14 @@ router.post(
                   .where(eq(opportunitiesAndPledges.id, gift.opportunityId))
                   .for("update")
                   .then((r) => r[0])) ?? null);
-          if (tiedPledge && !donorsMatch(donorOf(tiedPledge), bodyDonor)) {
+          if (
+            tiedPledge &&
+            !(await isRelatedPledgePayer(tx, bodyDonor, donorOf(tiedPledge)))
+          ) {
             throw new ApproveAbort(409, {
               error: "gift_pledge_donor_conflict",
               message:
-                "This gift is a payment on a pledge owned by a different donor. Switch the pledge's donor first, then re-point the gift.",
+                "This gift must be the pledge donor or an eligible related household member or current principal organization.",
             });
           }
         }

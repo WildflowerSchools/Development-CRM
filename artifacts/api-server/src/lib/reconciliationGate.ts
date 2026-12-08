@@ -168,6 +168,11 @@ export interface ConsistencyGateInput {
   stripeChargesAvailable?: number;
   /** A human's free-text reason that waives the amount-band check. */
   overrideAmountMismatchReason?: string | null;
+  /**
+   * Async related-payer eligibility, resolved by the transaction boundary.
+   * Omitted callers retain the safe exact-donor check.
+   */
+  giftDonorCanPayOpportunity?: boolean;
   /** When true (link_existing_gift + human-confirmed), allow re-sourcing a gift
    *  from the selected charge even though it is already sourced from a different
    *  one; the commit orphans the old charge back to the queue. */
@@ -405,10 +410,16 @@ export function runConsistencyGate(input: ConsistencyGateInput): GateIssue[] {
     // Only a meaningful comparison when the gift carries exactly one donor.
     if (hasExactlyOneDonor(giftDonor)) {
       const oppDonor = donorOf(opportunity);
-      if (!donorsMatch(giftDonor, oppDonor)) {
+      if (
+        !(
+          input.giftDonorCanPayOpportunity ??
+          donorsMatch(giftDonor, oppDonor)
+        )
+      ) {
         issues.push({
           code: "gift_donor_mismatch_opportunity",
-          message: "The gift's donor must match the opportunity's donor.",
+          message:
+            "The gift's donor must be the opportunity donor or an eligible related pledge payer.",
         });
       }
     }

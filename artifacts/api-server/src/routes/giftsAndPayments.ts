@@ -1,4 +1,6 @@
 import { personGivingScope } from "../lib/personGivingScope";
+import { isRelatedPledgePayer } from "../lib/relatedPledgePayer";
+import { donorOf } from "../lib/quickbooksLink";
 import { giftNeedsThankYouSql } from "../lib/giftThankYouEligibility";
 import { nonDraftEmailSql } from "../lib/emailDeliveryState";
 import {
@@ -1292,10 +1294,9 @@ router.patch(
     });
     if (issues.length) return respondInvariantFailure(res, issues);
 
-    // A payment gift and its opportunity/pledge must always have the same donor.
-    // Generic PATCH may still edit the intermediary, owner, name, etc., but a
-    // donor correction must first be made on the pledge or through an explicit
-    // correction workflow rather than silently severing the relationship.
+    // A payment may be made by the pledge donor or a current household/principal
+    // relationship, but its legal donor of record must never be overwritten to
+    // make the link fit.
     if (existing.opportunityId) {
       const linked = await db
         .select({
@@ -1309,15 +1310,20 @@ router.patch(
         .then((rows) => rows[0]);
       if (
         !linked ||
-        linked.organizationId !== (merged.organizationId ?? null) ||
-        linked.individualGiverPersonId !==
-          (merged.individualGiverPersonId ?? null) ||
-        linked.householdId !== (merged.householdId ?? null)
+        !(await isRelatedPledgePayer(
+          db,
+          {
+            organizationId: merged.organizationId ?? null,
+            individualGiverPersonId: merged.individualGiverPersonId ?? null,
+            householdId: merged.householdId ?? null,
+          },
+          linked,
+        ))
       ) {
         return res.status(409).json({
           error: "gift_pledge_donor_conflict",
           message:
-            "A pledge payment must use the same donor as its opportunity or pledge. Correct the pledge donor or detach the gift through the explicit correction action.",
+            "A pledge payment must be from the pledge donor or a current related household member or principal organization. Correct the donor or detach the gift through the explicit correction action.",
         });
       }
     }
@@ -1894,12 +1900,14 @@ router.post(
             },
           };
         }
-        // Every selected gift must belong to the pledge's donor — otherwise a
-        // payment would be filed under the wrong donor. Existing-pledge attach
-        // has no donor picker, so a mismatch is rejected (create a new pledge to
-        // resolve mixed donors instead).
-        const pledgeDonor = donorKeyOf(pledge);
-        const mismatched = gifts.filter((g) => donorKeyOf(g) !== pledgeDonor);
+        // Keep each gift's legal donor and only allow the same current
+        // household/principal relationship set that related-giving credit uses.
+        const mismatched = [];
+        for (const gift of gifts) {
+          if (!(await isRelatedPledgePayer(tx, donorOf(gift), donorOf(pledge)))) {
+            mismatched.push(gift);
+          }
+        }
         if (mismatched.length) {
           return {
             ok: false,
@@ -1907,7 +1915,7 @@ router.post(
             json: {
               error: "donor_mismatch",
               message:
-                "The selected gift(s) don't all belong to this pledge's donor. Attach gifts from the same donor, or create a new pledge instead.",
+                "The selected gift(s) are not eligible related payers for this pledge. Attach gifts from the pledge donor, a household member, or a current principal organization instead.",
             },
           };
         }
