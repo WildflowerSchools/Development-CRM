@@ -1,6 +1,14 @@
 import { Router, type IRouter } from "express";
 import { db } from "@workspace/db";
-import { emailAttachments, emailMessages, emails } from "@workspace/db/schema";
+import {
+  emailAttachments,
+  emailMessages,
+  emails,
+  households,
+  organizations,
+  people,
+  personSuppressionWindows,
+} from "@workspace/db/schema";
 import {
   and,
   asc,
@@ -58,6 +66,66 @@ function visibleToCaller(callerId: string): SQL {
   )!;
 }
 
+/**
+ * Global Feed scope: an email is CRM activity only when one of its stored
+ * match-array IDs is still an active CRM record. Person matches reapply the
+ * same date-sensitive suppression and staff-default exclusion rules as Gmail
+ * matching so stale arrays cannot put staff or suppressed people in the Feed.
+ *
+ * Record pages deliberately do not use this predicate: their historical,
+ * explicitly scoped activity behavior remains unchanged.
+ */
+function crmMatchedEmailSql(
+  internalDomains: ReadonlySet<string>,
+): SQL<boolean> {
+  const domains = [...internalDomains];
+  const internalDomainArray =
+    domains.length > 0
+      ? sql`ARRAY[${sql.join(domains.map((domain) => sql`${domain}`), sql`, `)}]::text[]`
+      : sql`ARRAY[]::text[]`;
+
+  return sql<boolean>`(
+    EXISTS (
+      SELECT 1
+      FROM people matched_person
+      WHERE matched_person.archived_at IS NULL
+        AND matched_person.id = ANY(coalesce(${emailMessages.matchedPersonIds}, '{}'::text[]))
+        AND NOT EXISTS (
+          SELECT 1
+          FROM person_suppression_windows suppression_window
+          WHERE suppression_window.person_id = matched_person.id
+            AND (suppression_window.start_date IS NULL OR suppression_window.start_date <= (${emailMessages.sentAt} AT TIME ZONE 'UTC')::date)
+            AND (suppression_window.end_date IS NULL OR suppression_window.end_date >= (${emailMessages.sentAt} AT TIME ZONE 'UTC')::date)
+        )
+        AND NOT (
+          NOT EXISTS (
+            SELECT 1
+            FROM person_suppression_windows any_window
+            WHERE any_window.person_id = matched_person.id
+          )
+          AND EXISTS (
+            SELECT 1
+            FROM emails staff_email
+            WHERE staff_email.person_id = matched_person.id
+              AND lower(split_part(btrim(staff_email.email), '@', 2)) = ANY(${internalDomainArray})
+          )
+        )
+    )
+    OR EXISTS (
+      SELECT 1
+      FROM organizations matched_organization
+      WHERE matched_organization.archived_at IS NULL
+        AND matched_organization.id = ANY(coalesce(${emailMessages.matchedOrganizationIds}, '{}'::text[]))
+    )
+    OR EXISTS (
+      SELECT 1
+      FROM households matched_household
+      WHERE matched_household.archived_at IS NULL
+        AND matched_household.id = ANY(coalesce(${emailMessages.matchedHouseholdIds}, '{}'::text[]))
+    )
+  )`;
+}
+
 async function knownSenderAddresses(
   addresses: readonly (string | null | undefined)[],
 ): Promise<Set<string>> {
@@ -88,6 +156,12 @@ router.get(
     if (!q) return;
     const { limit, page, offset } = parsePagination(q);
     const filters: SQL[] = [visibleToCaller(user.id)];
+    const internalDomains = q.crmMatchedOnly
+      ? await loadInternalDomains()
+      : null;
+    if (internalDomains) {
+      filters.push(crmMatchedEmailSql(internalDomains));
+    }
     if (q.search) {
       const term = `%${q.search}%`;
       const orClause = or(
@@ -171,20 +245,20 @@ router.get(
         .offset(offset),
       db.select({ value: count() }).from(deduped),
     ]);
-    const [trackingMap, internalDomains, knownSenders] = await Promise.all([
+    const [trackingMap, responseInternalDomains, knownSenders] = await Promise.all([
       computeTracking(rows, {
         personId: q.personId,
         organizationId: q.organizationId,
         householdId: q.householdId,
       }),
-      loadInternalDomains(),
+      internalDomains ? Promise.resolve(internalDomains) : loadInternalDomains(),
       knownSenderAddresses(rows.map((row) => row.fromEmail)),
     ]);
     const data = rows.map((r) => {
       const t = trackingMap.get(r.id);
       const isInternalSender = isInternalEmailAddress(
         r.fromEmail,
-        internalDomains,
+          responseInternalDomains,
       );
       const isKnownSender = knownSenders.has(
         r.fromEmail?.trim().toLowerCase() ?? "",

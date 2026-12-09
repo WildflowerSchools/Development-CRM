@@ -22,6 +22,7 @@ export const ListEmailMessagesQueryParams = zod.object({
   "organizationId": zod.coerce.string().optional(),
   "includeLinkedPeople": zod.coerce.boolean().optional().describe('With organizationId, also include email messages matched to people who hold a current role at that organization.'),
   "householdId": zod.coerce.string().optional(),
+  "crmMatchedOnly": zod.coerce.boolean().optional().describe('Show only messages with at least one active CRM match. A matched person must also pass the message-date sync-suppression and staff-default rules. Used by the global activity feed; record scopes are unchanged.'),
   "limit": zod.coerce.number().min(1).max(listEmailMessagesQueryLimitMax).default(listEmailMessagesQueryLimitDefault),
   "page": zod.coerce.number().min(1).default(listEmailMessagesQueryPageDefault)
 })

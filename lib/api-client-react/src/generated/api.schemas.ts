@@ -13949,6 +13949,10 @@ organizationId?: string;
 includeLinkedPeople?: boolean;
 householdId?: string;
 /**
+ * Show only messages with at least one active CRM match. A matched person must also pass the message-date sync-suppression and staff-default rules. Used by the global activity feed; record scopes are unchanged.
+ */
+crmMatchedOnly?: boolean;
+/**
  * @minimum 1
  * @maximum 10000
  */

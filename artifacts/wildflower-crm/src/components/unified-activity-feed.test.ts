@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { MediaMention } from "@workspace/api-client-react";
 import {
+  activityFeedRelationParams,
   shouldOfferAddSender,
   splitMediaMentionsByRelevance,
 } from "./unified-activity-feed";
@@ -69,5 +70,30 @@ describe("media relevance disclosure", () => {
     const result = splitMediaMentionsByRelevance([row("pinned", true, true)]);
     expect(result.visible.map((item) => item.id)).toEqual(["pinned"]);
     expect(result.hidden).toEqual([]);
+  });
+});
+
+describe("global Feed CRM scopes", () => {
+  it("requests active CRM matches for global email and calendar lists", () => {
+    expect(
+      activityFeedRelationParams({
+        global: true,
+        limit: 50,
+      }),
+    ).toMatchObject({ crmMatchedOnly: true, limit: 50 });
+  });
+
+  it("leaves record-scoped activity requests unchanged", () => {
+    expect(
+      activityFeedRelationParams({
+        global: false,
+        personId: "person_1",
+        limit: 50,
+      }),
+    ).toMatchObject({
+      personId: "person_1",
+      crmMatchedOnly: undefined,
+      limit: 50,
+    });
   });
 });

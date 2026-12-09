@@ -282,6 +282,30 @@ export function shouldOfferAddSender(
   );
 }
 
+export function activityFeedRelationParams({
+  global,
+  personId,
+  organizationId,
+  householdId,
+  includeLinkedPeople,
+  limit,
+}: Pick<
+  Props,
+  "global" | "personId" | "organizationId" | "householdId" | "includeLinkedPeople"
+> & { limit: number }) {
+  return {
+    personId,
+    organizationId,
+    householdId,
+    includeLinkedPeople:
+      organizationId && includeLinkedPeople ? true : undefined,
+    // The global Feed is a CRM activity surface. Record-scoped feeds retain
+    // their full historical activity behavior.
+    crmMatchedOnly: global ? true : undefined,
+    limit,
+  };
+}
+
 export function UnifiedActivityFeed({
   global = false,
   personId,
@@ -312,14 +336,14 @@ export function UnifiedActivityFeed({
   // those queries so opportunity/gift pages don't fetch global lists.
   const relationScoped =
     global || !!(personId || organizationId || householdId);
-  const relParams = {
+  const relParams = activityFeedRelationParams({
+    global,
     personId,
     organizationId,
     householdId,
-    includeLinkedPeople:
-      organizationId && includeLinkedPeople ? true : undefined,
+    includeLinkedPeople,
     limit,
-  };
+  });
 
   const ints = useListInteractions(relParams, {
     query: {
