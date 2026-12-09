@@ -667,6 +667,10 @@ export const emailProposalKindEnum = pgEnum("email_proposal_kind", [
   // These rows are materialized already-analyzed (no further AI), so they
   // carry an empty proposedActions array and their own accept branch.
   "wildflower_update",
+  // AI-screened, previously unmatched individual sender who may merit a
+  // relationship in the CRM. The proposal is review-only: accepting it
+  // requires the reviewer to create a person first.
+  "contact_candidate",
 ]);
 
 // Lifecycle of an email_proposals row. `pending` is the review queue;
@@ -718,6 +722,7 @@ export const emailIntelSignalTypeEnum = pgEnum("email_intel_signal_type", [
   "signature_update",
   "grant_opportunity",
   "thank_you_acknowledgment",
+  "contact_candidate",
 ]);
 
 // Which review phase a prompt drives. The hidden action-proposing core

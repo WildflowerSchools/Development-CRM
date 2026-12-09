@@ -39,6 +39,7 @@ export * from "./calendarEventArchives";
 export * from "./calendarEventInclusionRestores";
 export * from "./calendarSyncState";
 export * from "./emailProposals";
+export * from "./emailContactCandidates";
 export * from "./emailIntelPrompts";
 export * from "./correspondentIgnore";
 export * from "./notes";
