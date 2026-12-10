@@ -9,6 +9,9 @@ export type AccountingEvidenceReference = {
  */
 export function accountingPostingLabel(
   record: AccountingEvidenceReference,
-): "Not Yet Posted" | null {
-  return record.stagedPaymentId ? null : "Not Yet Posted";
+): "Not yet posted in QBO" | null {
+  return record.stagedPaymentId ? null : "Not yet posted in QBO";
 }
+
+export const ACCOUNTING_NOT_POSTED_TOOLTIP =
+  "No QuickBooks Online record is linked to this payment yet. It was recorded from the bank side (for example a check or wire on a bank deposit) and accounting hasn't posted it in QBO.";

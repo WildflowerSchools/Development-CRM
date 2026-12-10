@@ -4,7 +4,7 @@ import { accountingPostingLabel } from "./payment-evidence";
 describe("accountingPostingLabel", () => {
   it("flags bank-sourced payment evidence without an accounting record", () => {
     expect(accountingPostingLabel({ stagedPaymentId: null })).toBe(
-      "Not Yet Posted",
+      "Not yet posted in QBO",
     );
   });
 
