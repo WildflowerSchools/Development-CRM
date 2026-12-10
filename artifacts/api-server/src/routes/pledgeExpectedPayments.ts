@@ -10,6 +10,8 @@ import {
 import { requireAuth } from "../middlewares/requireAuth";
 import { asyncHandler, newId, notFound, parseOrBadRequest, parsePagination, paramId } from "../lib/helpers";
 import { resolvePledgeFreezeById, respondFrozen } from "../lib/freezeGuard";
+import type { ChiefCommand } from "../lib/chiefCommand";
+import { auditCreate, auditUpdate } from "../lib/audit";
 
 // Task #788 — installment schedule (expected payments) for FIXED-COMMITMENT
 // pledges. Sole authority for installment scheduling; replaces the deprecated
@@ -56,9 +58,7 @@ export function addMonthsClamped(isoDate: string, months: number): string {
   return `${String(ty).padStart(4, "0")}-${String(tm + 1).padStart(2, "0")}-${String(td).padStart(2, "0")}`;
 }
 
-router.post(
-  "/pledge-expected-payments",
-  asyncHandler(async (req, res) => {
+export const createPledgeExpectedPaymentCommand: ChiefCommand = async (req, res, origin) => {
     const body = parseOrBadRequest(CreatePledgeExpectedPaymentBody, req.body, res);
     if (!body) return;
     const { repeatCount, repeatIntervalMonths, ...fields } = body;
@@ -101,13 +101,24 @@ router.post(
         i === 0 ? fields.expectedDate : addMonthsClamped(fields.expectedDate, i * interval),
     }));
     const rows = await db.insert(pledgeExpectedPayments).values(values).returning();
+    if (rows[0] && origin === "chief-of-staff") {
+      await auditCreate(
+        req,
+        "pledge_expected_payment",
+        rows[0].id,
+        "Created pledge expected payment",
+        { source: "chief-of-staff", tool: "create_pledge_expected_payment" },
+      );
+    }
     res.status(201).json(rows[0]);
-  }),
+};
+
+router.post(
+  "/pledge-expected-payments",
+  asyncHandler((req, res) => createPledgeExpectedPaymentCommand(req, res, "ui")),
 );
 
-router.patch(
-  "/pledge-expected-payments/:id",
-  asyncHandler(async (req, res) => {
+export const updatePledgeExpectedPaymentCommand: ChiefCommand = async (req, res, origin) => {
     const body = parseOrBadRequest(UpdatePledgeExpectedPaymentBody, req.body, res);
     if (!body) return;
     const id = paramId(req);
@@ -121,8 +132,24 @@ router.patch(
       .where(eq(pledgeExpectedPayments.id, id))
       .returning();
     if (!row) return notFound(res, "expected payment");
+    if (origin === "chief-of-staff") {
+      await auditUpdate(
+        req,
+        "pledge_expected_payment",
+        id,
+        existing as Record<string, unknown>,
+        row as Record<string, unknown>,
+        Object.keys(body),
+        "Updated pledge expected payment",
+        { source: "chief-of-staff", tool: "update_pledge_expected_payment" },
+      );
+    }
     res.json(row);
-  }),
+};
+
+router.patch(
+  "/pledge-expected-payments/:id",
+  asyncHandler((req, res) => updatePledgeExpectedPaymentCommand(req, res, "ui")),
 );
 
 router.delete(

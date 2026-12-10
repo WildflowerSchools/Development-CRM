@@ -229,6 +229,7 @@ import {
   type DonorDisplayHelperFields,
 } from "../lib/donorJoinSelect";
 import { repointFundraisingReferences } from "../lib/fundraisingConsolidation";
+import type { ChiefCommand } from "../lib/chiefCommand";
 
 const router: IRouter = Router();
 router.use(requireAuth);
@@ -1209,9 +1210,7 @@ router.post(
   }),
 );
 
-router.post(
-  "/opportunities-and-pledges",
-  asyncHandler(async (req, res) => {
+export const createOpportunityCommand: ChiefCommand = async (req, res, origin) => {
     const body = parseOrBadRequest(
       CreateOpportunityOrPledgeBodyRefined,
       req.body,
@@ -1312,9 +1311,21 @@ router.post(
           .then((r) => r[0])) ?? row)
       : row;
     if (final)
-      await auditCreate(req, "opportunity", final.id, "Created opportunity");
+      await auditCreate(
+        req,
+        "opportunity",
+        final.id,
+        "Created opportunity",
+        origin === "chief-of-staff"
+          ? { source: "chief-of-staff", tool: "create_opportunity" }
+          : null,
+      );
     res.status(201).json(final);
-  }),
+};
+
+router.post(
+  "/opportunities-and-pledges",
+  asyncHandler((req, res) => createOpportunityCommand(req, res, "ui")),
 );
 
 // Write off some or all of the uncollected remainder of an audited (frozen),
@@ -1838,9 +1849,7 @@ router.post(
   }),
 );
 
-router.patch(
-  "/opportunities-and-pledges/:id",
-  asyncHandler(async (req, res) => {
+export const updateOpportunityCommand: ChiefCommand = async (req, res, origin) => {
     const body = parseOrBadRequest(
       UpdateOpportunityOrPledgeBody,
       req.body,
@@ -2007,6 +2016,9 @@ router.patch(
       (final ?? row) as Record<string, unknown>,
       Object.keys(body),
       "Updated opportunity",
+      origin === "chief-of-staff"
+        ? { source: "chief-of-staff", tool: "update_opportunity" }
+        : null,
     );
     const result = final ?? row;
     res.json({
@@ -2017,7 +2029,11 @@ router.patch(
       ),
       promptForReportingDeadlines,
     });
-  }),
+};
+
+router.patch(
+  "/opportunities-and-pledges/:id",
+  asyncHandler((req, res) => updateOpportunityCommand(req, res, "ui")),
 );
 
 // Close a cost-reimbursement award (Task #788) — the ONLY way such a pledge

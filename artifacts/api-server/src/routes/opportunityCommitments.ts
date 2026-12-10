@@ -24,6 +24,7 @@ import {
   respondFrozen,
   type FreezeDecision,
 } from "../lib/freezeGuard";
+import type { ChiefCommand } from "../lib/chiefCommand";
 
 const router: IRouter = Router();
 router.use(requireAuth);
@@ -63,9 +64,7 @@ function lifecycleResult(row: typeof opportunitiesAndPledges.$inferSelect) {
   };
 }
 
-router.post(
-  "/opportunities-and-pledges/:id/record-verbal-commitment",
-  asyncHandler(async (req, res) => {
+export const recordVerbalCommitmentCommand: ChiefCommand = async (req, res, origin) => {
     const body = parseOrBadRequest(RecordVerbalCommitmentBody, req.body, res);
     if (!body) return;
     const id = paramId(req);
@@ -156,14 +155,19 @@ router.post(
         "stage",
       ],
       `Recorded ${body.commitmentPath.replaceAll("_", " ")} verbal commitment`,
+      origin === "chief-of-staff"
+        ? { source: "chief-of-staff", tool: "record_verbal_commitment" }
+        : null,
     );
     res.json(lifecycleResult(after ?? updated!));
-  }),
-);
+};
 
 router.post(
-  "/opportunities-and-pledges/:id/finalize-pledge",
-  asyncHandler(async (req, res) => {
+  "/opportunities-and-pledges/:id/record-verbal-commitment",
+  asyncHandler((req, res) => recordVerbalCommitmentCommand(req, res, "ui")),
+);
+
+export const finalizePledgeCommand: ChiefCommand = async (req, res, origin) => {
     const body = parseOrBadRequest(FinalizePledgeBody, req.body, res);
     if (!body) return;
     const id = paramId(req);
@@ -389,13 +393,20 @@ router.post(
       after as Record<string, unknown>,
       ["pledgeCommittedAt", "actualCompletionDate", "status"],
       `Finalized ${after.commitmentPath?.replaceAll("_", " ") ?? "pledge"}`,
+      origin === "chief-of-staff"
+        ? { source: "chief-of-staff", tool: "finalize_pledge" }
+        : null,
     );
 
     res.json({
       ...lifecycleResult(after),
       promptForReportingDeadlines: true,
     });
-  }),
+};
+
+router.post(
+  "/opportunities-and-pledges/:id/finalize-pledge",
+  asyncHandler((req, res) => finalizePledgeCommand(req, res, "ui")),
 );
 
 export default router;

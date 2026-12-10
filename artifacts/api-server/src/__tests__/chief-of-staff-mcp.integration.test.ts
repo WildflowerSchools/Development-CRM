@@ -21,6 +21,7 @@ const writtenTasks: string[] = [], writtenContacts: string[] = [], writtenNotes:
 const writtenPeople:string[]=[],writtenOrgs:string[]=[],writtenRoles:string[]=[];
 const writtenTrips:string[]=[],writtenEvents:string[]=[],writtenTypes:string[]=[];
 const writtenEmails:string[]=[],writtenPhones:string[]=[],writtenAddresses:string[]=[];
+const writtenOpportunities:string[]=[];
 describe("guarded connector writes (isolated test data only)", () => {
   it("exposes feedback only to active admins with bounded reads and atomic review writes", async () => {
     await proveChiefFeedback(matt, other, run);
@@ -92,6 +93,30 @@ describe("guarded connector writes (isolated test data only)", () => {
       await proveChiefIdentityWrites(invoke,{matt,other,existingPerson:person,existingOrg:org,people:writtenPeople,orgs:writtenOrgs,roles:writtenRoles});
       await proveChiefArchivesAndTravel(invoke,{matt,personId:writtenPeople[0],orgId:writtenOrgs[0],run,trips:writtenTrips,events:writtenEvents,types:writtenTypes});
       await proveChiefContactWrites(invoke,{matt,personId:writtenPeople[0],orgId:writtenOrgs[0],hiddenPersonId:run+"_anonymous",run,emails:writtenEmails,phones:writtenPhones,addresses:writtenAddresses});
+      const createdOpportunity = await invoke("create_opportunity", { fields: {
+        name: "Synthetic connector opportunity", organizationId: org,
+        reportingRequired: false, askAmount: "100.00", stage: "cold_lead",
+      } });
+      expect(createdOpportunity.body.result.isError).not.toBe(true);
+      const opportunityId = createdOpportunity.body.result.structuredContent.id;
+      writtenOpportunities.push(opportunityId);
+      const updatedOpportunity = await invoke("update_opportunity", {
+        id: opportunityId, fields: { usageNotes: "Synthetic connector update" },
+      });
+      expect(updatedOpportunity.body.result.structuredContent.record.usageNotes).toBe("Synthetic connector update");
+      const archivedOpportunity = await invoke("archive_opportunity", { id: opportunityId });
+      expect(archivedOpportunity.body.result.structuredContent.record.archivedAt).not.toBeNull();
+      expect((await invoke("restore_opportunity", { id: opportunityId })).body.result.isError).toBe(true);
+      await db.update(s.users).set({ role: "admin" }).where(eq(s.users.id, matt));
+      try {
+        const restoredOpportunity = await invoke("restore_opportunity", { id: opportunityId });
+        expect(restoredOpportunity.body.result.structuredContent.record.archivedAt).toBeNull();
+      } finally {
+        await db.update(s.users).set({ role: "team_member" }).where(eq(s.users.id, matt));
+      }
+      const opportunityHistory = await db.select().from(s.auditLog).where(eq(s.auditLog.entityId, opportunityId));
+      expect(opportunityHistory).toHaveLength(4);
+      expect(opportunityHistory.every(h => h.actorUserId === matt && h.metadata?.source === "chief-of-staff")).toBe(true);
 
       const writeArgs: Record<string, unknown> = {
         create_action_item: { fields: { title: "Must never be created" } },
@@ -217,6 +242,7 @@ afterAll(async()=>{
   if(writtenNotes.length) await db.delete(s.meetingNotes).where(inArray(s.meetingNotes.id,writtenNotes));
   if(writtenTasks.length) await db.delete(s.tasks).where(inArray(s.tasks.id,writtenTasks));
   if(writtenContacts.length) await db.delete(s.interactions).where(inArray(s.interactions.id,writtenContacts));
+   if(writtenOpportunities.length) await db.delete(s.opportunitiesAndPledges).where(inArray(s.opportunitiesAndPledges.id,writtenOpportunities));
   await db.delete(s.conferenceEvents).where(eq(s.conferenceEvents.id,event));
   await db.delete(s.conferenceTypes).where(eq(s.conferenceTypes.id,run+"_type"));
   await db.delete(s.tripVisitCandidates).where(eq(s.tripVisitCandidates.tripId,trip));
@@ -261,7 +287,9 @@ describe("chief-of-staff reader against isolated PostgreSQL",()=>{
     expect(JSON.stringify(people)).not.toMatch(/netWorth|net_worth|quickbooks|DO_NOT_EXPOSE|totalAssets|bank_deposit|payment_unit|qb_/i);
     const organization=await call("get_person_context",{organizationId:org});
     expect(organization.rows[0].lastGift).toMatchObject({amount:"123.00"});
-    expect((organization.rows[0].opportunities as any[])[0]).toMatchObject({name:"Open funding summary",askAmount:"456.00"});
+    expect(organization.rows[0].opportunities).toEqual(expect.arrayContaining([
+      expect.objectContaining({name:"Open funding summary",askAmount:"456.00"}),
+    ]));
     expect(Object.keys(organization.rows[0].lastGift as object).sort()).toEqual(["amount","date"]);
   });
   it("scopes empty context arguments to Matt rather than listing every visible contact",async()=>{

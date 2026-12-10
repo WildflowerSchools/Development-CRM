@@ -29,6 +29,8 @@ import { pledgeAllocationCodingPreview } from "../lib/revenueCoding";
 import { applyDerivedOppFields } from "../lib/pledgeStage";
 import { fiscalYearSlugForDate } from "../lib/giftAllocationSeed";
 import { applyActiveGrantTermsToAllocations } from "../lib/grantTerms";
+import type { ChiefCommand } from "../lib/chiefCommand";
+import { auditCreate, auditUpdate } from "../lib/audit";
 
 const router: IRouter = Router();
 router.use(requireAuth);
@@ -63,9 +65,7 @@ router.get(
   }),
 );
 
-router.post(
-  "/pledge-allocations",
-  asyncHandler(async (req, res) => {
+export const createPledgeAllocationCommand: ChiefCommand = async (req, res, origin) => {
     const body = parseOrBadRequest(CreatePledgeAllocationBody, req.body, res);
     if (!body) return;
     // Freeze guard: gated by the parent pledge's governing FY.
@@ -99,8 +99,21 @@ router.post(
     // Conditions now live on the allocation; recompute the header conditional
     // rollup + win-probability for the parent opportunity/pledge.
     await applyDerivedOppFields(row?.pledgeOrOpportunityId);
+    if (row && origin === "chief-of-staff") {
+      await auditCreate(
+        req,
+        "pledge_allocation",
+        row.id,
+        "Created pledge allocation",
+        { source: "chief-of-staff", tool: "create_pledge_allocation" },
+      );
+    }
     res.status(201).json(row);
-  }),
+};
+
+router.post(
+  "/pledge-allocations",
+  asyncHandler((req, res) => createPledgeAllocationCommand(req, res, "ui")),
 );
 
 // Cross-apply one allocation template across the pledge's entire installment
@@ -194,9 +207,7 @@ router.post(
   }),
 );
 
-router.patch(
-  "/pledge-allocations/:id",
-  asyncHandler(async (req, res) => {
+export const updatePledgeAllocationCommand: ChiefCommand = async (req, res, origin) => {
     const body = parseOrBadRequest(UpdatePledgeAllocationBody, req.body, res);
     if (!body) return;
     const id = paramId(req);
@@ -245,8 +256,24 @@ router.patch(
     if (row.pledgeOrOpportunityId !== existing.pledgeOrOpportunityId) {
       await applyDerivedOppFields(row.pledgeOrOpportunityId);
     }
+    if (origin === "chief-of-staff") {
+      await auditUpdate(
+        req,
+        "pledge_allocation",
+        id,
+        existing as Record<string, unknown>,
+        row as Record<string, unknown>,
+        Object.keys(body),
+        "Updated pledge allocation",
+        { source: "chief-of-staff", tool: "update_pledge_allocation" },
+      );
+    }
     res.json(row);
-  }),
+};
+
+router.patch(
+  "/pledge-allocations/:id",
+  asyncHandler((req, res) => updatePledgeAllocationCommand(req, res, "ui")),
 );
 
 // On-demand revenue-coding preview (not persisted on the allocation).

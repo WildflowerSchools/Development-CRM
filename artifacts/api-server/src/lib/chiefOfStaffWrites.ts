@@ -12,6 +12,7 @@ import { identityCommands,identitySchemas } from "./chiefIdentityCommands";
 import { archiveCommands,archiveSchemas } from "./chiefArchiveCommands";
 import { travelCommands,travelSchemas } from "./chiefTravelCommands";
 import { contactCommands,contactOwnerLink,contactSchemas } from "./chiefContactCommands";
+import { opportunityCommands,opportunitySchemas } from "./chiefOpportunityCommands";
 
 const id = z.string().trim().min(1).max(300);
 // Exact allowlist, derived from the same generated contract as the UI.
@@ -33,6 +34,7 @@ export const chiefWriteSchemas = {
   ...archiveSchemas,
   ...travelSchemas,
   ...contactSchemas,
+  ...opportunitySchemas,
 };
 export type ChiefWriteName = keyof typeof chiefWriteSchemas;
 export const CHIEF_WRITE_TOOLS = Object.entries(chiefWriteSchemas).map(([name, schema]) => ({
@@ -47,6 +49,8 @@ export const CHIEF_WRITE_TOOLS = Object.entries(chiefWriteSchemas).map(([name, s
           ? "Create/edit one trip, annual conference edition or conference type using the app's own rules. Trip archive is reversible; restore and type administration retain the CRM's admin-only permissions. No deletion or clearing. Normal calendar-refresh/research scheduling follows a successful save."
           : Object.hasOwn(contactCommands,name)
             ? "Create/edit one email address, phone number or postal address for a visible active person, organization or household. No deletion, clearing, ownership transfer, consent or payment-intermediary changes. Email preference/history handling follows the same app command and commits with connector audit history."
+            : Object.hasOwn(opportunityCommands,name)
+              ? "Create/edit one opportunity, pledge lifecycle step, expected payment, or allocation through the CRM's derived-field, freeze, permission, and audit rules. No gifts, payments, write-offs, award close/reopen, deletion, clearing, or link removal."
             : Object.hasOwn(identityCommands,name)
         ? "Create/edit one visible CRM identity or organization affiliation, using the app's own rules and atomic connector history. Priority/owner and board roles are supported; no deletion, field clearing, link removal, consent, QBO or household donor-routing edits."
         : "Create/edit one manually logged contact (interaction). No clearing or link removal. Audit history records Matt and connector.",
@@ -72,20 +76,27 @@ export async function writeChiefOfStaffTool(name: ChiefWriteName, raw: unknown) 
     Object.hasOwn(archiveCommands,name)?archiveCommands[name as keyof typeof archiveCommands]:
     Object.hasOwn(travelCommands,name)?travelCommands[name as keyof typeof travelCommands]:
     Object.hasOwn(contactCommands,name)?contactCommands[name as keyof typeof contactCommands]:undefined;
+  const opportunityCommand=Object.hasOwn(opportunityCommands,name)
+    ? opportunityCommands[name as keyof typeof opportunityCommands]
+    : undefined;
   const record = identityCommand
     ? await invokeChiefCommand(identityCommand.command,req)
+    : opportunityCommand
+    ? await invokeChiefCommand(opportunityCommand.command,req)
     : name.endsWith("meeting_note")
     ? await invokeChiefCommand(name === "create_meeting_note" ? createMeetingNoteCommand : updateMeetingNoteCommand, req)
     : name.endsWith("action_item")
     ? await saveActivityTask(req, req.body, recordId, "chief-of-staff")
     : await saveActivityInteraction(req, req.body, recordId, "chief-of-staff");
   if (!record) throw new ActivityMutationError(404, "Record not found.");
-  const entityType = identityCommand?.entityType ?? (name.endsWith("meeting_note") ? "meeting_note" : name.endsWith("action_item") ? "task" : "interaction");
+  const entityType = identityCommand?.entityType ?? opportunityCommand?.entityType ??
+    (name.endsWith("meeting_note") ? "meeting_note" : name.endsWith("action_item") ? "task" : "interaction");
   const {quickbooksCustomerId:_privateSourceReference,...publicRecord}=record as Record<string,unknown>;
   const contactLink=Object.hasOwn(contactCommands,name)?contactOwnerLink(publicRecord):undefined;
   // Return real session-protected record URLs and existing human screens.
-  return { id: record.id, link: contactLink ?? `/api/${identityCommand?.collection ?? (entityType === "meeting_note" ? "meeting-notes" : entityType === "task" ? "tasks" : "interactions")}/${encodeURIComponent(String(record.id))}`,
-    appLink: contactLink ?? (identityCommand ? (["trip","conference_event","conference_type"].includes(entityType)?`/${identityCommand.page}`:`/${identityCommand.page}/${encodeURIComponent(String(entityType==="affiliation" && "personId" in record?record.personId:record.id))}`) : entityType === "meeting_note" ? `/meetings/notes/${encodeURIComponent(String(record.id))}` : "/feed"),
+  const command = identityCommand ?? opportunityCommand;
+  return { id: record.id, link: contactLink ?? `/api/${command?.collection ?? (entityType === "meeting_note" ? "meeting-notes" : entityType === "task" ? "tasks" : "interactions")}/${encodeURIComponent(String(record.id))}`,
+    appLink: contactLink ?? (command ? (["trip","conference_event","conference_type"].includes(entityType)?`/${command.page}`:`/${command.page}/${encodeURIComponent(String(entityType==="affiliation" && "personId" in record?record.personId:record.id))}`) : entityType === "meeting_note" ? `/meetings/notes/${encodeURIComponent(String(record.id))}` : "/feed"),
     historyLink: `/audit-log?entityType=${entityType}&entityId=${encodeURIComponent(String(record.id))}`,
     record:publicRecord, history: { entityType, entityId: record.id, source: "chief-of-staff" } };
 }

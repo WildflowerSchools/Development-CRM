@@ -43,7 +43,7 @@ export async function handleChiefOfStaffRequest(body: unknown) {
   if (request.id === undefined) return null;
   if (request.method === "initialize") return result({
     protocolVersion: protocol, capabilities: { tools: { listChanged: false } },
-    serverInfo: { name: "wfcrm-chief-of-staff", version: "1.1.0" },
+    serverInfo: { name: "wfcrm-chief-of-staff", version: "1.2.0" },
     instructions: CHIEF_INSTRUCTIONS,
   });
   if (request.method === "ping") return result({});

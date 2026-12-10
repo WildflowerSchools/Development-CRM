@@ -144,6 +144,7 @@ export async function auditUpdate(
   after: Record<string, unknown> | undefined,
   keys: readonly string[],
   summary?: string | null,
+  metadata?: Record<string, unknown> | null,
 ): Promise<void> {
   const changes = diffChanges(before, after, keys);
   if (changes.length === 0) return;
@@ -153,5 +154,6 @@ export async function auditUpdate(
     entityId,
     summary,
     changes,
+    metadata,
   });
 }

@@ -57,9 +57,14 @@ describe("chief-of-staff authentication and MCP surface",()=>{
       "create_meeting_note","update_meeting_note",
       "create_person","update_person","create_organization","update_organization","create_affiliation","update_affiliation",
       "archive_person","restore_person","archive_organization","restore_organization",
+       "archive_opportunity","restore_opportunity",
       "create_trip","update_trip","archive_trip","restore_trip",
       "create_conference","update_conference","create_conference_type","update_conference_type",
       "create_email","update_email","create_phone_number","update_phone_number","create_address","update_address",
+       "create_opportunity","update_opportunity",
+       "record_verbal_commitment","finalize_pledge",
+       "create_pledge_expected_payment","update_pledge_expected_payment",
+       "create_pledge_allocation","update_pledge_allocation",
     ]);
     for(const tool of CHIEF_WRITE_TOOLS) {
       expect(tool.annotations).toMatchObject({readOnlyHint:false,destructiveHint:tool.name.startsWith("archive_"),idempotentHint:false});
@@ -67,6 +72,21 @@ describe("chief-of-staff authentication and MCP surface",()=>{
       expect(tool.inputSchema).toMatchObject({type:"object",additionalProperties:false});
     }
     expect(listed.result.tools.some((t:{name:string})=>/^(delete|merge|bulk)_/.test(t.name))).toBe(false);
+  });
+  it("rejects forbidden opportunity fields and unknown keys", async () => {
+    for (const fields of [
+      { status: "open" },
+      { awardedAmount: "100.00" },
+      { verbalCommitmentAt: "2026-01-01" },
+      { pledgeCommittedAt: "2026-01-01" },
+      { actualCompletionDate: "2026-01-01" },
+      { id: "caller-controlled" },
+    ]) {
+      const result = await handleChiefOfStaffRequest(request("tools/call", {
+        name: "update_opportunity", arguments: { id: "synthetic", fields },
+      })) as any;
+      expect(result.error).toMatchObject({ code: -32602 });
+    }
   });
   it("returns 503 without the dedicated secret",async()=>{
     vi.stubEnv("CHIEF_OF_STAFF_MCP_AUTH_TOKEN","");
