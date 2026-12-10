@@ -14,4 +14,4 @@ export function accountingPostingLabel(
 }
 
 export const ACCOUNTING_NOT_POSTED_TOOLTIP =
-  "No QuickBooks Online record is linked to this payment yet. It was recorded from the bank side (for example a check or wire on a bank deposit) and accounting hasn't posted it in QBO.";
+  "No QuickBooks Online record is linked to this payment yet. It came from bank-side reconciliation and accounting hasn't posted it in QBO.";
