@@ -13,6 +13,9 @@
       "path": "./lib/api-zod"
     },
     {
+      "path": "./lib/zod-compat"
+    },
+    {
       "path": "./lib/coding-forms"
     },
     {

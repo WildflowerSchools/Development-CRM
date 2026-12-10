@@ -60,26 +60,10 @@ export const CHIEF_INSTRUCTIONS =
   "No money-evidence access is available. Every write is audited; edits can be " +
   "manually reversed in the CRM using history. Do not retry creates blindly. " +
   "Follow nextOffset for bounded read pages.";
-// Zod v3 is the API's runtime. Advertise the same primitive bounds/defaults
-// without bringing in a second schema runtime or maintaining parallel schemas.
+// Export the schema's input side: MCP validates incoming arguments before
+// Zod applies defaults and transforms at runtime.
 export function inputSchema(t: z.ZodTypeAny): Record<string, unknown> {
-  if(t instanceof z.ZodEffects) return inputSchema(t.innerType());
-  if(t instanceof z.ZodDefault) return {...inputSchema(t.removeDefault()),default:t._def.defaultValue()};
-  if(t instanceof z.ZodOptional) return inputSchema(t.unwrap());
-  if(t instanceof z.ZodNullable) return {anyOf:[inputSchema(t.unwrap()),{type:"null"}]};
-  if(t instanceof z.ZodBoolean) return {type:"boolean"};
-  if(t instanceof z.ZodArray) return {type:"array",items:inputSchema(t.element)};
-  if(t instanceof z.ZodObject) return {
-    type:"object",additionalProperties:false,
-    properties:Object.fromEntries(Object.entries(t.shape).map(([k,v])=>[k,inputSchema(v as z.ZodTypeAny)])),
-    required:Object.entries(t.shape).filter(([,v])=>!(v as z.ZodTypeAny).isOptional()).map(([k])=>k),
-  };
-  if(t instanceof z.ZodEnum) return {type:"string",enum:t.options};
-  if(t instanceof z.ZodNumber) return {type:t.isInt?"integer":"number",
-    ...(t.minValue === null ? {} : {minimum:t.minValue}),
-    ...(t.maxValue === null ? {} : {maximum:t.maxValue})};
-  if(t instanceof z.ZodString) return {type:"string",...(t.maxLength?{maxLength:t.maxLength}:{})};
-  throw new Error("Unsupported MCP input schema");
+  return z.toJSONSchema(t, { io: "input", unrepresentable: "any" }) as Record<string, unknown>;
 }
 export const CHIEF_TOOLS = Object.entries(chiefOfStaffSchemas).map(([name, schema]) => ({
   name,

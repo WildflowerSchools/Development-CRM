@@ -3,7 +3,7 @@ import { logger } from "./logger";
 import { withMeetingAI } from "./meetingAI";
 import { AIOutputError, aiFailureFields, type AIStage } from "./aiDiagnostics";
 
-export function parseAIJSON<T>(text: string, schema: z.ZodType<T, z.ZodTypeDef, unknown>): T {
+export function parseAIJSON<T>(text: string, schema: z.ZodType<T>): T {
   let value: unknown;
   try {
     value = JSON.parse(text.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, ""));

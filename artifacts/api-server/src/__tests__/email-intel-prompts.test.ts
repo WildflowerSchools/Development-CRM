@@ -11,11 +11,12 @@ import {
 } from "../lib/emailIntelPrompts.js";
 
 describe("email-intel prompt model", () => {
-  it("covers exactly the 6 review signal types (wildflower_update excluded)", () => {
+  it("covers exactly the 7 review signal types (wildflower_update excluded)", () => {
     expect([...EMAIL_INTEL_SIGNAL_TYPES].sort()).toEqual(
       [
         "auto_responder_move",
         "bounce",
+        "contact_candidate",
         "grant_opportunity",
         "linkedin_job_change",
         "signature_update",

@@ -51,6 +51,8 @@ export const EMAIL_INTEL_REVIEW_PHASES: readonly EmailIntelReviewPhase[] =
  */
 export function signalTypeForKind(kind: string): EmailIntelSignalType | null {
   switch (kind) {
+    case "contact_candidate":
+      return "contact_candidate";
     case "linkedin_job_change":
       return "linkedin_job_change";
     case "auto_responder_move":
@@ -84,6 +86,7 @@ export function kindsForSignalType(
 }
 
 const SIGNAL_TYPE_LABELS: Record<EmailIntelSignalType, string> = {
+  contact_candidate: "Contact candidate",
   linkedin_job_change: "LinkedIn job change",
   auto_responder_move: "Auto-responder / departure",
   bounce: "Email bounce",
@@ -149,6 +152,10 @@ export function buildActionProposingCorePrompt(): string {
 // ──────────────────────────────────────────────────────────────────
 
 const DEFAULT_ACCURACY_PROMPTS: Record<EmailIntelSignalType, string> = {
+  contact_candidate: [
+    "Confirm the message identifies a real, specifically named contact candidate relevant to the CRM context.",
+    "Mark inaccurate when the candidate is a generic mailbox, an unnamed group, or the message does not provide enough evidence to identify a person.",
+  ].join("\n"),
   linkedin_job_change: [
     "Confirm the message genuinely reports a JOB CHANGE for the highlighted CRM person — a new employer and/or title — rather than a celebratory post, work anniversary, generic LinkedIn digest, or an update about a different person.",
     "Mark inaccurate when: the 'new company' is actually mis-parsed prose or references Wildflower (the user's own org); the update is about someone other than the matched person; or there is no concrete role change at all.",
@@ -176,6 +183,9 @@ const DEFAULT_ACCURACY_PROMPTS: Record<EmailIntelSignalType, string> = {
 };
 
 const DEFAULT_SUPPRESSION_PROMPTS: Record<EmailIntelSignalType, string> = {
+  contact_candidate: [
+    "Suppress when the candidate is already represented in the CRM context or the message gives no actionable contact information.",
+  ].join("\n"),
   linkedin_job_change: [
     "Suppress when there is nothing new to record: the move is to or from Wildflower (the user's own org), the new role already matches the CRM person's current role, or the item is a generic LinkedIn digest with no concrete job change.",
   ].join("\n"),

@@ -21,17 +21,27 @@ import { CreateOrganizationBody } from "@workspace/api-zod";
  * `pnpm --filter @workspace/api-spec run codegen` after fixing openapi.yaml.
  */
 
-// Unwrap .nullish()/.optional()/.nullable() wrappers down to the inner enum.
+// Find an enum through Zod 3 wrappers or Zod 4 unions.
 function zodEnumOptions(schema: unknown): string[] {
-  let s = schema as { _def?: { innerType?: unknown; values?: string[] } } & {
+  const s = schema as { _def?: { innerType?: unknown; values?: string[]; options?: unknown[] } } & {
     options?: string[];
   };
-  while (s?._def && "innerType" in s._def && s._def.innerType) {
-    s = s._def.innerType as typeof s;
+  if (s?._def?.innerType) {
+    return zodEnumOptions(s._def.innerType);
   }
   const options = s.options ?? s._def?.values;
-  if (!options) throw new Error("could not resolve zod enum options");
-  return [...options];
+  if (options?.every(option => typeof option === "string")) return [...options];
+  const unionOptions = s._def?.options;
+  if (unionOptions) {
+    for (const option of unionOptions) {
+      try {
+        return zodEnumOptions(option);
+      } catch {
+        // Continue until the nullable/optional union's enum member is found.
+      }
+    }
+  }
+  throw new Error("could not resolve zod enum options");
 }
 
 const canonical = [...entityTypeEnum.enumValues].sort();

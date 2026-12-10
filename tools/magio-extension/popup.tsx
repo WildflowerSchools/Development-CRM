@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react"
+import { createRoot } from "react-dom/client"
 import {
   getTrackingEnabled,
   setTrackingEnabled,
@@ -113,3 +114,6 @@ function IndexPopup() {
 }
 
 export default IndexPopup
+
+const root = document.getElementById("root")
+if (root) createRoot(root).render(<IndexPopup />)

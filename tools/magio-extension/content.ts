@@ -1,4 +1,8 @@
-import type { PlasmoCSConfig } from 'plasmo';
+type PlasmoCSConfig = {
+  matches: string[];
+  all_frames: boolean;
+  run_at: 'document_idle';
+};
 import { getTrackingEnabledSync, setTrackingEnabled, initStorageListener, loadInitialState, getExtensionTokenSync } from './lib/storage';
 import { registerEmail, getPixelUrl, sendTrackedEmail } from './lib/api';
 import { getComposeWindows, getComposeBody, getComposeToolbar, getSubject, getRecipient, getToAddresses, getCcAddresses, getBccAddresses, hasAttachments, getSender, getSendButton, getOpenEmailSubject, isInEmailView } from './lib/gmail';
