@@ -49,12 +49,22 @@ export function AddSenderPersonDialog({
   organizationName,
   open,
   onOpenChange,
+  initialFirstName,
+  initialLastName,
+  initialTitle,
+  onPersonCreated,
 }: {
   email: string;
   organizationId?: string;
   organizationName?: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** Optional proposal-derived values; the user can always edit them. */
+  initialFirstName?: string | null;
+  initialLastName?: string | null;
+  initialTitle?: string | null;
+  /** Called after the normal person, email, and optional role writes succeed. */
+  onPersonCreated?: (person: { id: string }) => Promise<void> | void;
 }) {
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
@@ -68,12 +78,12 @@ export function AddSenderPersonDialog({
   useEffect(() => {
     if (open) {
       const [fn, ln] = guessNameFromEmail(email);
-      setFirstName(fn);
-      setLastName(ln);
-      setTitle("");
+      setFirstName(initialFirstName?.trim() || fn);
+      setLastName(initialLastName?.trim() || ln);
+      setTitle(initialTitle?.trim() || "");
       setLinkToOrg(true);
     }
-  }, [open, email]);
+  }, [open, email, initialFirstName, initialLastName, initialTitle]);
 
   const createPerson = useCreatePerson();
   const createEmail = useCreateEmail();
@@ -142,6 +152,7 @@ export function AddSenderPersonDialog({
           },
         });
       }
+      await onPersonCreated?.(person);
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: getListPeopleQueryKey() }),
         queryClient.invalidateQueries({

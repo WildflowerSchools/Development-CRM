@@ -15,6 +15,7 @@ const KIND_LABEL: Record<string, string> = {
   signature_update: "Signature updates",
   grant_opportunity: "Grant opportunities",
   thank_you_acknowledgment: "Thank-you acknowledgments",
+  contact_candidate: "People worth knowing",
 };
 
 const ALL_KINDS = [
@@ -25,6 +26,7 @@ const ALL_KINDS = [
   "signature_update",
   "grant_opportunity",
   "thank_you_acknowledgment",
+  "contact_candidate",
 ] as const;
 
 const OTHER_LABEL = "Other";

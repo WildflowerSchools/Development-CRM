@@ -211,6 +211,38 @@ const PROPOSAL_KIND_LABEL: Record<EmailProposalKind, string> = {
   contact_candidate: "Person worth knowing",
 };
 
+const CONTACT_CANDIDATE_CATEGORY_LABEL: Record<string, string> = {
+  program_officer_or_foundation_staff: "Program officer or foundation staff",
+  government_or_congressional_staff: "Government or congressional staff",
+  policy_partner_or_coalition_ask: "Policy partner or coalition ask",
+  potential_individual_donor: "Potential individual donor",
+  school_or_network_partner: "School or network partner",
+  vendor_or_sales: "Vendor or sales",
+  other: "Other",
+};
+
+type ContactCandidatePayload = {
+  likelihood: number;
+  category: string;
+  suggestedFirstName?: string | null;
+  suggestedLastName?: string | null;
+  suggestedTitle?: string | null;
+  suggestedOrganizationName?: string | null;
+  suggestedOrganizationId?: string | null;
+  rationale: string;
+  sourceMessages?: Array<{ gmailMessageId: string; subject?: string | null }>;
+};
+
+function contactCandidatePayload(proposal: EmailProposal): ContactCandidatePayload | null {
+  if (proposal.kind !== "contact_candidate" || !proposal.payload) return null;
+  const payload = proposal.payload as Partial<ContactCandidatePayload>;
+  return typeof payload.likelihood === "number" &&
+    typeof payload.category === "string" &&
+    typeof payload.rationale === "string"
+    ? (payload as ContactCandidatePayload)
+    : null;
+}
+
 const TASK_STATUS_LABEL: Record<TaskStatus, string> = {
   open: "Open",
   waiting: "Waiting",
@@ -1291,6 +1323,12 @@ export function UnifiedActivityFeed({
               }
               // source === "intel"
               const r = it.row;
+              const candidate = contactCandidatePayload(r);
+              const candidateName = candidate
+                ? [candidate.suggestedFirstName, candidate.suggestedLastName]
+                    .filter(Boolean)
+                    .join(" ")
+                : "";
               return (
                 <li
                   key={`intel-${r.id}`}
@@ -1307,7 +1345,11 @@ export function UnifiedActivityFeed({
                       {fmtWhen(r.createdAt)}
                     </span>
                     <Link
-                      href="/email-intelligence"
+                      href={
+                        r.kind === "contact_candidate"
+                          ? "/email-intelligence?kind=contact_candidate"
+                          : "/email-intelligence"
+                      }
                       className="ml-auto inline-flex items-center gap-1 text-xs hover:underline"
                     >
                       Review <ExternalLink className="h-3 w-3" />
@@ -1321,6 +1363,58 @@ export function UnifiedActivityFeed({
                   {r.subjectEmail && r.subjectName ? (
                     <div className="truncate text-xs text-muted-foreground">
                       {r.subjectEmail}
+                    </div>
+                  ) : null}
+                  {candidate ? (
+                    <div className="space-y-1 pt-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Badge>Score {candidate.likelihood}</Badge>
+                        <Badge variant="secondary">
+                          {CONTACT_CANDIDATE_CATEGORY_LABEL[candidate.category] ??
+                            candidate.category}
+                        </Badge>
+                      </div>
+                      {candidateName ? (
+                        <div className="font-medium">{candidateName}</div>
+                      ) : null}
+                      {candidate.suggestedTitle ? (
+                        <div className="text-xs text-muted-foreground">
+                          {candidate.suggestedTitle}
+                        </div>
+                      ) : null}
+                      {candidate.suggestedOrganizationName ? (
+                        candidate.suggestedOrganizationId ? (
+                          <Link
+                            href={`/funding-entities/${candidate.suggestedOrganizationId}`}
+                            className="text-xs text-primary hover:underline"
+                          >
+                            {candidate.suggestedOrganizationName}
+                          </Link>
+                        ) : (
+                          <div className="text-xs text-muted-foreground">
+                            {candidate.suggestedOrganizationName}
+                          </div>
+                        )
+                      ) : null}
+                      <p className="text-sm text-muted-foreground">
+                        {candidate.rationale}
+                      </p>
+                      {candidate.sourceMessages?.length ? (
+                        <div className="flex flex-wrap gap-2">
+                          {candidate.sourceMessages.map((message) => (
+                            <a
+                              key={message.gmailMessageId}
+                              href={`https://mail.google.com/mail/u/0/#all/${message.gmailMessageId}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 text-xs text-primary hover:underline"
+                            >
+                              Source email{message.subject ? `: ${message.subject}` : ""}
+                              <ExternalLink className="h-3 w-3" />
+                            </a>
+                          ))}
+                        </div>
+                      ) : null}
                     </div>
                   ) : null}
                 </li>

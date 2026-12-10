@@ -28,6 +28,9 @@ import {
   useAdminRevertEmailIntelPrompt,
   useAdminDiscardEmailIntelPrompt,
   useAdminListEmailIntelFeedback,
+  useAdminListContactCandidateSuppressions,
+  useAdminDeleteContactCandidateSuppression,
+  useAdminScanRecentContactCandidates,
   useAdminListQuickbooksRules,
   useAdminCreateQuickbooksRule,
   useAdminUpdateQuickbooksRule,
@@ -54,6 +57,7 @@ import {
   getGetInternalEmailDomainsQueryKey,
   getAdminListEmailIntelPromptsQueryKey,
   getAdminListEmailIntelFeedbackQueryKey,
+  getAdminListContactCandidateSuppressionsQueryKey,
   getAdminListQuickbooksRulesQueryKey,
   getListFundableProjectsQueryKey,
 } from "@workspace/api-client-react";
@@ -212,6 +216,9 @@ export default function Admin() {
         <TabsContent value="email" className="space-y-8">
           <CalendarMeetingFiltersSection />
           <InternalEmailDomainsSection />
+          {shouldShowContactCandidateAdminControls(isAdmin) ? (
+            <ContactCandidateAdminControls />
+          ) : null}
           <EmailIntelligenceSection />
         </TabsContent>
 
@@ -1913,6 +1920,123 @@ function InternalEmailDomainsSection() {
             </Button>
           </div>
         )}
+      </CardContent>
+    </Card>
+  );
+}
+
+export function shouldShowContactCandidateAdminControls(isAdmin: boolean) {
+  return isAdmin;
+}
+
+function ContactCandidateAdminControls() {
+  const qc = useQueryClient();
+  const { toast } = useToast();
+  const suppressions = useAdminListContactCandidateSuppressions({
+    query: { queryKey: getAdminListContactCandidateSuppressionsQueryKey() },
+  });
+  const remove = useAdminDeleteContactCandidateSuppression({
+    mutation: {
+      onSuccess: () => {
+        void qc.invalidateQueries({
+          queryKey: getAdminListContactCandidateSuppressionsQueryKey(),
+        });
+        toast({ title: "Sender suppression removed" });
+      },
+      onError: (error) =>
+        toast({
+          title: "Could not remove suppression",
+          description: error instanceof Error ? error.message : "Unknown error",
+          variant: "destructive",
+        }),
+    },
+  });
+  const scan = useAdminScanRecentContactCandidates({
+    mutation: {
+      onSuccess: (result) =>
+        toast({
+          title: result.started ? "Scan started" : "Scan is already running",
+          description: `${result.days} days; ${result.scanned} scanned, ${result.queued} queued, ${result.skipped} skipped, ${result.errors} errors.`,
+        }),
+      onError: (error) =>
+        toast({
+          title: "Could not start scan",
+          description: error instanceof Error ? error.message : "Unknown error",
+          variant: "destructive",
+        }),
+    },
+  });
+
+  return (
+    <Card data-testid="contact-candidate-admin-controls">
+      <CardHeader>
+        <CardTitle>People worth knowing</CardTitle>
+        <CardDescription>
+          Scan recent skipped mail for likely contacts, or let a sender be considered
+          again after a dismissal. The scan runs in the background and uses the daily
+          AI scoring budget.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p className="font-medium">Scan last 30 days for people worth knowing</p>
+            <p className="text-sm text-muted-foreground">
+              Uses the shared daily AI scoring budget. Already-pending candidates are
+              not duplicated.
+            </p>
+          </div>
+          <Button
+            disabled={scan.isPending}
+            onClick={() => scan.mutate()}
+            data-testid="btn-scan-contact-candidates"
+          >
+            {scan.isPending ? "Starting…" : "Start scan"}
+          </Button>
+        </div>
+        {scan.data ? (
+          <p className="text-sm text-muted-foreground" data-testid="contact-candidate-scan-counts">
+            {scan.data.scanned} scanned · {scan.data.queued} queued ·{" "}
+            {scan.data.skipped} skipped · {scan.data.errors} errors
+          </p>
+        ) : null}
+        <div className="space-y-2">
+          <h3 className="font-medium">Sender suppressions</h3>
+          {suppressions.isLoading ? (
+            <p className="text-sm text-muted-foreground">Loading…</p>
+          ) : suppressions.data?.length ? (
+            <ul className="space-y-2">
+              {suppressions.data.map((suppression) => (
+                <li
+                  key={suppression.senderEmail}
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-md border px-3 py-2 text-sm"
+                >
+                  <div>
+                    <p className="font-medium">{suppression.senderEmail}</p>
+                    {suppression.reason ? (
+                      <p className="text-xs text-muted-foreground">
+                        {suppression.reason}
+                      </p>
+                    ) : null}
+                  </div>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={remove.isPending}
+                    onClick={() =>
+                      remove.mutate({ senderEmail: suppression.senderEmail })
+                    }
+                    data-testid={`btn-remove-contact-suppression-${suppression.senderEmail}`}
+                  >
+                    Remove
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-sm text-muted-foreground">No sender suppressions.</p>
+          )}
+        </div>
       </CardContent>
     </Card>
   );

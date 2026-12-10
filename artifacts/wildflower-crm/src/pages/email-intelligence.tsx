@@ -14,6 +14,7 @@ import {
   getListEmailProposalsQueryKey,
   getGetEmailProposalSummaryQueryKey,
   getListUnrecognizedCorrespondentsQueryKey,
+  type EmailProposal,
 } from "@workspace/api-client-react";
 import {
   EntityCombobox,
@@ -45,7 +46,8 @@ import { Switch } from "@/components/ui/switch";
 import { useIsAdmin } from "@/hooks/use-is-admin";
 import { useToast } from "@/hooks/use-toast";
 import { EmailDetailDialog } from "@/components/email-detail-dialog";
-import { Mail, Check, X, MessageSquarePlus, ExternalLink, RefreshCw, Lightbulb, ChevronDown, ChevronRight, Undo2, EyeOff } from "lucide-react";
+import { AddSenderPersonDialog } from "@/components/add-sender-person-dialog";
+import { Mail, Check, X, MessageSquarePlus, ExternalLink, RefreshCw, Lightbulb, ChevronDown, ChevronRight, Undo2, EyeOff, UserPlus } from "lucide-react";
 
 type Kind =
   | "linkedin_job_change"
@@ -53,7 +55,8 @@ type Kind =
   | "bounce_invalid"
   | "bounce_soft"
   | "signature_update"
-  | "thank_you_acknowledgment";
+  | "thank_you_acknowledgment"
+  | "contact_candidate";
 
 const KIND_TABS: { value: Kind; label: string }[] = [
   { value: "linkedin_job_change", label: "Job changes" },
@@ -62,6 +65,7 @@ const KIND_TABS: { value: Kind; label: string }[] = [
   { value: "bounce_soft", label: "Soft bounces" },
   { value: "signature_update", label: "Contact updates" },
   { value: "thank_you_acknowledgment", label: "Thank-you acks" },
+  { value: "contact_candidate", label: "People worth knowing" },
 ];
 
 const UNRECOGNIZED_TAB = "unrecognized";
@@ -240,6 +244,9 @@ function ProposalList({
   } | null>(null);
   const [reviewerNote, setReviewerNote] = useState("");
   const [viewEmailId, setViewEmailId] = useState<string | null>(null);
+  const [candidateToAdd, setCandidateToAdd] = useState<EmailProposal | null>(null);
+  const [candidateToDismiss, setCandidateToDismiss] =
+    useState<EmailProposal | null>(null);
   // Per-proposal checkbox state: which action indexes are still checked.
   // Absent entry means "all checked" (the default). Unchecking an action
   // creates an explicit Set for that proposal id.
@@ -433,7 +440,13 @@ function ProposalList({
     );
   }
   const rows = data?.data ?? [];
-  const retriable = rows.filter(isRetriable);
+  const orderedRows =
+    kind === "contact_candidate"
+      ? sortContactCandidatesByScore(rows)
+      : rows;
+  const retriable = rows.filter(
+    (proposal) => proposal.kind !== "contact_candidate" && isRetriable(proposal),
+  );
   if (rows.length === 0) {
     return (
       <div className="space-y-3">
@@ -470,7 +483,7 @@ function ProposalList({
           </Button>
         </div>
       ) : null}
-      {rows.map((p) => (
+      {orderedRows.map((p) => (
         <Card key={p.id} data-testid={`proposal-${p.id}`}>
           <CardHeader className="pb-2 flex flex-row items-start justify-between gap-3 space-y-0">
             <div className="space-y-1 min-w-0">
@@ -544,6 +557,29 @@ function ProposalList({
               })()}
             </div>
           </CardHeader>
+          {kind === "contact_candidate" ? (
+            <div className="px-6 pb-3 flex flex-wrap items-center gap-2">
+              <Button
+                size="sm"
+                className="h-8 bg-green-600 text-white hover:bg-green-700"
+                onClick={() => setCandidateToAdd(p)}
+                data-testid={`btn-add-contact-candidate-${p.id}`}
+              >
+                <UserPlus className="mr-1.5 h-4 w-4" />
+                Add person
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-8 border-red-600/40 text-red-600 hover:bg-red-50 hover:text-red-700"
+                onClick={() => setCandidateToDismiss(p)}
+                data-testid={`btn-dismiss-contact-candidate-${p.id}`}
+              >
+                <X className="mr-1.5 h-4 w-4" />
+                Dismiss
+              </Button>
+            </div>
+          ) : (
           <div className="px-6 pb-3 flex flex-wrap items-center gap-x-2 gap-y-2">
             {/* Positive group */}
             <div className="flex items-center gap-2">
@@ -641,9 +677,14 @@ function ProposalList({
               </Button>
             </div>
           </div>
+          )}
           <CardContent>
-            <ProposalDetail kind={kind} payload={p.payload ?? {}} />
-            <ProposedActionsBlock
+            {kind === "contact_candidate" ? (
+              <ContactCandidateDetail proposal={p} />
+            ) : (
+              <>
+                <ProposalDetail kind={kind} payload={p.payload ?? {}} />
+                <ProposedActionsBlock
               proposalId={p.id}
               actions={(p.proposedActions ?? []) as ProposedActionView[]}
               analyzedAt={p.actionsAnalyzedAt ?? null}
@@ -652,7 +693,9 @@ function ProposalList({
               onToggle={(idx) => toggleAction(p, idx)}
               onRetry={() => onRetry(p.id)}
               retrying={retryingId === p.id || (bulkRetrying && isRetriable(p))}
-            />
+                />
+              </>
+            )}
             {kind === "bounce_invalid" || kind === "bounce_soft" ? (
               <PersonIdentityWorkflow
                 emailAddress={p.subjectEmail ?? String((p.payload as Record<string, unknown>)?.recipient ?? "")}
@@ -830,6 +873,172 @@ function ProposalList({
         emailId={viewEmailId}
         onClose={() => setViewEmailId(null)}
       />
+      {candidateToAdd && candidateToAdd.subjectEmail ? (
+        <AddSenderPersonDialog
+          email={candidateToAdd.subjectEmail}
+          organizationId={contactCandidatePayload(candidateToAdd)?.suggestedOrganizationId ?? undefined}
+          organizationName={contactCandidatePayload(candidateToAdd)?.suggestedOrganizationName ?? undefined}
+          initialFirstName={contactCandidatePayload(candidateToAdd)?.suggestedFirstName}
+          initialLastName={contactCandidatePayload(candidateToAdd)?.suggestedLastName}
+          initialTitle={contactCandidatePayload(candidateToAdd)?.suggestedTitle}
+          open
+          onOpenChange={(open) => {
+            if (!open) setCandidateToAdd(null);
+          }}
+          onPersonCreated={async (person) => {
+            await accept.mutateAsync(
+              contactCandidateAcceptVariables(candidateToAdd.id, person.id),
+            );
+          }}
+        />
+      ) : null}
+      <Dialog
+        open={candidateToDismiss !== null}
+        onOpenChange={(open) => {
+          if (!open && !reject.isPending) setCandidateToDismiss(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Dismiss person worth knowing?</DialogTitle>
+            <DialogDescription>
+              {CONTACT_CANDIDATE_DISMISS_CONFIRMATION}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setCandidateToDismiss(null)}>
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              disabled={!candidateToDismiss || reject.isPending}
+              onClick={() => {
+                if (!candidateToDismiss) return;
+                reject.mutate({ id: candidateToDismiss.id, data: {} });
+                setCandidateToDismiss(null);
+              }}
+              data-testid="btn-confirm-dismiss-contact-candidate"
+            >
+              Dismiss sender
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
+
+type ContactCandidatePayload = {
+  likelihood: number;
+  category: string;
+  suggestedFirstName?: string | null;
+  suggestedLastName?: string | null;
+  suggestedTitle?: string | null;
+  suggestedOrganizationName?: string | null;
+  suggestedOrganizationId?: string | null;
+  rationale: string;
+  sourceMessages?: Array<{ gmailMessageId: string; subject?: string | null }>;
+};
+
+const CONTACT_CANDIDATE_CATEGORY_LABEL: Record<string, string> = {
+  program_officer_or_foundation_staff: "Program officer or foundation staff",
+  government_or_congressional_staff: "Government or congressional staff",
+  policy_partner_or_coalition_ask: "Policy partner or coalition ask",
+  potential_individual_donor: "Potential individual donor",
+  school_or_network_partner: "School or network partner",
+  vendor_or_sales: "Vendor or sales",
+  other: "Other",
+};
+
+export function contactCandidatePayload(
+  proposal: { kind: string; payload?: unknown },
+): ContactCandidatePayload | null {
+  if (proposal.kind !== "contact_candidate" || !proposal.payload) return null;
+  const payload = proposal.payload as Partial<ContactCandidatePayload>;
+  return typeof payload.likelihood === "number" &&
+    typeof payload.category === "string" &&
+    typeof payload.rationale === "string"
+    ? (payload as ContactCandidatePayload)
+    : null;
+}
+
+export function sortContactCandidatesByScore<T extends {
+  kind: string;
+  payload?: unknown;
+}>(proposals: T[]): T[] {
+  return [...proposals].sort(
+    (a, b) =>
+      (contactCandidatePayload(b)?.likelihood ?? 0) -
+      (contactCandidatePayload(a)?.likelihood ?? 0),
+  );
+}
+
+export function contactCandidateAcceptVariables(
+  proposalId: string,
+  createdPersonId: string,
+) {
+  return { id: proposalId, data: { createdPersonId } };
+}
+
+export const CONTACT_CANDIDATE_DISMISS_CONFIRMATION =
+  "Dismiss and never suggest this sender again?";
+
+function ContactCandidateDetail({
+  proposal,
+}: {
+  proposal: { kind: string; payload?: unknown; subjectEmail?: string | null };
+}) {
+  const payload = contactCandidatePayload(proposal);
+  if (!payload) return null;
+  const name = [payload.suggestedFirstName, payload.suggestedLastName]
+    .filter(Boolean)
+    .join(" ");
+  return (
+    <div className="space-y-2" data-testid="contact-candidate-detail">
+      <div className="flex flex-wrap items-center gap-2">
+        <Badge>Score {payload.likelihood}</Badge>
+        <Badge variant="secondary">
+          {CONTACT_CANDIDATE_CATEGORY_LABEL[payload.category] ?? payload.category}
+        </Badge>
+      </div>
+      <div className="space-y-0.5 text-sm">
+        {name ? <p className="font-medium">{name}</p> : null}
+        {payload.suggestedTitle ? (
+          <p className="text-muted-foreground">{payload.suggestedTitle}</p>
+        ) : null}
+        {payload.suggestedOrganizationName ? (
+          payload.suggestedOrganizationId ? (
+            <Link
+              href={`/funding-entities/${payload.suggestedOrganizationId}`}
+              className="text-primary hover:underline"
+            >
+              {payload.suggestedOrganizationName}
+            </Link>
+          ) : (
+            <p className="text-muted-foreground">{payload.suggestedOrganizationName}</p>
+          )
+        ) : null}
+        {proposal.subjectEmail ? (
+          <p className="text-xs text-muted-foreground">{proposal.subjectEmail}</p>
+        ) : null}
+      </div>
+      <p className="text-sm text-muted-foreground">{payload.rationale}</p>
+      {payload.sourceMessages?.length ? (
+        <div className="flex flex-wrap gap-2">
+          {payload.sourceMessages.map((message) => (
+            <a
+              key={message.gmailMessageId}
+              href={`https://mail.google.com/mail/u/0/#all/${message.gmailMessageId}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 text-xs text-primary hover:underline"
+            >
+              Source email{message.subject ? `: ${message.subject}` : ""}
+              <ExternalLink className="h-3 w-3" />
+            </a>
+          ))}
+        </div>
+      ) : null}
     </div>
   );
 }
