@@ -6,123 +6,144 @@ id = "xj1FaIq7QOhMyXj54XcNr"
 uri = "file://proposed_funder_domains.csv"
 type = "table"
 title = "Proposed funder email_domain updates (100 rows, cleaned)"
+logical_id = "40a3adcc-92f6-4b94-8abf-c0be194ec1b5"
 
 [[outputs]]
 id = "1PgMgw5oRUiM2eQI3e3dh"
 uri = "file://proposed_funder_websites.csv"
 type = "table"
 title = "Web-searched funder websites (30 funders, with confidence)"
+logical_id = "a474fe68-f1a5-443b-86d4-51c9dbd0b7c3"
 
 [[outputs]]
 id = "MOjbF1n2-CRTpGkhMFZCQ"
 uri = "file://docs/crm-competitive-review.md"
 type = "text"
 title = "CRM Competitive Review & Roadmap"
+logical_id = "746fa675-bc31-49f9-aa59-c6207ff6bc1a"
 
 [[outputs]]
 id = "VJpEbVGKIya4SlxpQY2PG"
 uri = "file://tools/magio-extension/build/wildflower-tracking-extension.zip"
 type = "unspecified"
 title = "Wildflower Tracking Extension v1.0.2 (production build)"
+logical_id = "b381f983-c3f5-4074-b7ba-144a7b8ad9b2"
 
 [[outputs]]
 id = "OHRRM_nsErt0JmUVK-w6k"
 uri = "file://tools/magio-extension/STORE_LISTING.md"
 type = "text"
 title = "Chrome Web Store listing copy"
+logical_id = "b70426ac-3895-45c8-88ea-b15901796e55"
 
 [[outputs]]
 id = "zG8ibIk-EDPPXtotKxa2v"
 uri = "file://tools/magio-extension/PRIVACY_POLICY.md"
 type = "text"
 title = "Privacy policy (publish at wildflowerschools.org/privacy-extension)"
+logical_id = "3e83dad0-8e78-4e7a-9d57-a481c6c239f5"
 
 [[outputs]]
 id = "Wn1KvsdWczrS4kw_ISH_x"
 uri = "file://tools/magio-extension/WORKSPACE_DEPLOY.md"
 type = "text"
 title = "Google Workspace force-install instructions"
+logical_id = "b2ee3129-3624-4911-9931-49182318497b"
 
 [[outputs]]
 id = "bOIopGPiiEPToF2h8BIjx"
 uri = "file://tools/magio-extension/build/screenshots/01-gmail-overview.jpg"
 type = "image"
 title = "Chrome Web Store screenshot (1280×800)"
+logical_id = "0fbcb328-f0eb-45ae-92e3-0f068e6f0800"
 
 [[outputs]]
 id = "rKEiRkGvarmuqryRjhIXq"
 uri = "file://review-samples/calendar-events-sample.csv"
 type = "table"
 title = "Calendar Events — 100 random (synced)"
+logical_id = "3ef7477d-3b71-4433-8659-f62ebcd16817"
 
 [[outputs]]
 id = "Rr04fzfrGb37JWc1LOfAi"
 uri = "file://review-samples/emails-kept-sample.csv"
 type = "table"
 title = "Gmail Kept — 1,000 random (matched a CRM contact)"
+logical_id = "17f906bf-178e-446f-acae-e8e345f5b59c"
 
 [[outputs]]
 id = "EYOG0hqsEeVV2lbI_hrwj"
 uri = "file://review-samples/emails-skipped-sample.csv"
 type = "table"
 title = "Gmail Skipped — 1,000 random (no CRM match)"
+logical_id = "f4642fc3-5ddc-4a48-9906-ca272b7436dc"
 
 [[outputs]]
 id = "6SdamYbcevvMWifN9mHAT"
 uri = "file://.local/sync-review/dev-sync-changes.csv"
 type = "table"
 title = "Every proposed change to dev (376 rows)"
+logical_id = "0738c5fd-8c27-4907-8e33-fb62b9549581"
 
 [[outputs]]
 id = "1zU2NcdQCZRu9xV_U8CAR"
 uri = "file://.local/sync-review/dev-sync-summary.csv"
 type = "table"
 title = "Per-table summary + include/exclude list"
+logical_id = "dfaf60e6-02eb-4e9d-bd1e-1f30e02ad717"
 
 [[outputs]]
 id = "7iR5Vc2OcvwyTmJBxSjf6"
 uri = "file://.local/sync-review/dev-sync-changes-CORRECTED.csv"
 type = "table"
 title = "CORRECTED changes (77 'about' reverts removed)"
+logical_id = "16d782fb-f9e9-4ba9-aa1e-560f8eb03cf3"
 
 [[outputs]]
 id = "RK5DHgypyXx3dQdeF-AUy"
 uri = "file://.local/exports/pending-qb-match-worklist.csv"
 type = "table"
 title = "Pending QuickBooks payments — match worklist (271 rows)"
+logical_id = "b3cdee93-a7e6-4aae-abc0-543a0ccd022b"
 
 [[outputs]]
 id = "abdwNG5SUx20492hQYmOg"
 uri = "file://.local/tasks/financial-reconciliation-requirements.md"
 type = "text"
 title = "Financial Record Linking & Reconciliation — Requirements (v2)"
+logical_id = "fc722dba-295a-487b-94ef-b5f5c1ed450d"
 
 [[outputs]]
 id = "rB6IDLDvGAhpfOqpEHoYY"
 uri = "file://.local/tasks/financial-reconciliation-gap-analysis.md"
 type = "text"
 title = "Reconciliation — Gap Analysis (current app vs requirements)"
+logical_id = "7bfdbd7b-6c54-4889-a4cd-9879e0f2f1d7"
 
 [[outputs]]
 id = "DeCRt0qwcp0xQYnysE-XL"
 uri = "file://exports/flagged-pledges-review.csv"
 type = "table"
 title = "Flagged pledges — review list (91 rows)"
+logical_id = "d26403ec-973e-49ff-a2fd-6a346980eaa2"
 
 [[outputs]]
 id = "auA0Q8KZ-kEyTgwrRlvVm"
 uri = "file://exports/flagged-pledges-evidence.csv"
 type = "table"
 title = "Flagged pledges — evidence classification (91 rows)"
+logical_id = "73baea0b-c9a4-468d-9efc-d418a290bdf7"
 
 [[outputs]]
 id = "h2Nc3cajU4NSmRJYI4YhT"
 uri = "file://exports/flagged-pledges-remaining.csv"
 type = "table"
 title = "Remaining review queue (20 rows)"
+logical_id = "acca0143-0eae-4331-a528-acf6161b99bc"
 
 [[outputs]]
 id = "8hq3Wx2ItWmu5e___zxGS"
 uri = "file://exports/stripe-payout-qb-audit.md"
 type = "text"
 title = "Stripe payouts vs QuickBooks — full audit"
+logical_id = "4d1101f1-3dc7-4b20-a7b4-0b6ee8ff011a"
