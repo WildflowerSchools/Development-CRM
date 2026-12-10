@@ -24,6 +24,7 @@ import {
   households,
   people,
   tasks,
+  fundableProjects,
   bulkOperations,
   type NewPledgeAllocation,
 } from "@workspace/db/schema";
@@ -1266,11 +1267,35 @@ router.post(
       );
       if (wp !== null) writeValues.winProbability = wp;
     }
+    const { fundableProjectId, ...opportunityValues } = writeValues;
+    if (fundableProjectId) {
+      const project = await db
+        .select({ id: fundableProjects.id })
+        .from(fundableProjects)
+        .where(eq(fundableProjects.id, fundableProjectId))
+        .then((rows) => rows[0]);
+      if (!project) {
+        res.status(400).json({
+          error: "validation_error",
+          message: "The selected fundable project was not found.",
+        });
+        return;
+      }
+    }
     const [row] = await db
       .insert(opportunitiesAndPledges)
-      .values({ id: newId(), ...writeValues })
+      .values({ id: newId(), ...opportunityValues })
       .returning(oppHeaderColumns);
     if (row) {
+      if (fundableProjectId) {
+        await db.insert(pledgeAllocations).values({
+          id: newId(),
+          pledgeOrOpportunityId: row.id,
+          fundableProjectId,
+          intendedUsage: "project",
+          status: "working",
+        });
+      }
       await applyDerivedOppFields(row.id);
       // New opportunity/pledge is a fresh relationship signal — refresh the
       // donor's cached next-step suggestion (debounced + priority-gated).

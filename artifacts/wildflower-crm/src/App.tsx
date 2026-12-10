@@ -32,6 +32,7 @@ import { AppImprovementsHub, DataCleanupHub } from "@/pages/admin-hubs";
 import RevenueExtractor from "@/pages/revenue-extractor";
 import EnrichmentQueue from "@/pages/enrichment-queue";
 import FundableProjects from "@/pages/fundable-projects";
+import FundableProjectDetail from "@/pages/fundable-project-detail";
 import Campaigns from "@/pages/campaigns";
 import Settings from "@/pages/settings";
 import ReconciliationDeposits from "@/pages/reconciliation-deposits";
@@ -262,6 +263,7 @@ function ClerkProviderWithRoutes() {
           <Route path="/email-intelligence"><ProtectedRoute component={EmailIntelligence} /></Route>
           <Route path="/email-tracking"><ProtectedRoute component={EmailTracking} /></Route>
           <Route path="/fundable-projects"><ProtectedRoute component={FundableProjects} /></Route>
+           <Route path="/fundable-projects/:id"><ProtectedRoute component={FundableProjectDetail} /></Route>
           <Route path="/campaigns"><ProtectedRoute component={Campaigns} /></Route>
           <Route path="/settings"><ProtectedRoute component={Settings} /></Route>
           <Route path="/admin"><ProtectedRoute component={Admin} /></Route>

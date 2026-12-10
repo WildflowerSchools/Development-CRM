@@ -8,8 +8,13 @@ import {
   opportunitiesAndPledges,
   pledgeAllocations,
   fundraisingCampaigns,
+  organizations,
+  people,
+  households,
+  tasks,
+  interactions,
 } from "@workspace/db/schema";
-import { and, asc, desc, eq, gte, isNotNull, isNull, lte, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, isNotNull, isNull, lte, ne, or, sql } from "drizzle-orm";
 import {
   CreateFundableProjectBody,
   UpdateFundableProjectBody,
@@ -27,6 +32,8 @@ import { unresolvedGiftAmountCondition } from "../lib/giftAmountResolution";
 import { deriveGiftQbTieLiveExpr } from "../lib/giftQbTie";
 import { giftHasNoActiveOverpayChild } from "../lib/auditCloseResolution";
 import { pledgeCapacity, pledgeWrittenOffSumText } from "../lib/pledgeCapacity";
+import { getViewer, maskNameSql } from "../lib/identityVisibility";
+import { personDisplayNameSql } from "../lib/personNameSql";
 
 // NOTE: /entities (GET/POST/PATCH) and /fiscal-year-entity-goals routes live
 // in their own files (entities.ts, fiscalYearEntityGoals.ts). This file holds
@@ -34,6 +41,77 @@ import { pledgeCapacity, pledgeWrittenOffSumText } from "../lib/pledgeCapacity";
 // fundraising-campaigns.
 const router: IRouter = Router();
 router.use(requireAuth);
+
+async function projectProgress(projectId: string) {
+  const [received, committed, open] = await Promise.all([
+    db
+      .select({ value: sql<string>`COALESCE(SUM(${giftAllocations.subAmount}), 0)::text` })
+      .from(giftAllocations)
+      .innerJoin(giftsAndPayments, eq(giftsAndPayments.id, giftAllocations.giftId))
+      .where(and(
+        eq(giftAllocations.fundableProjectId, projectId),
+        isNull(giftsAndPayments.archivedAt),
+        eq(giftAllocations.countsTowardGoal, true),
+        or(
+          isNull(giftAllocations.reimbursementType),
+          ne(giftAllocations.reimbursementType, "direct"),
+        ),
+      )),
+    db
+      .select({
+        pledged: sql<string>`COALESCE(SUM(${pledgeAllocations.subAmount}), 0)::text`,
+        paid: sql<string>`COALESCE(SUM((
+          SELECT ga.sub_amount
+          FROM gift_allocations ga
+          JOIN gifts_and_payments gp ON gp.id = ga.gift_id
+          WHERE gp.opportunity_id = ${opportunitiesAndPledges.id}
+            AND gp.archived_at IS NULL
+            AND ga.fundable_project_id = ${projectId}
+            AND ga.counts_toward_goal IS TRUE
+            AND ga.reimbursement_type IS DISTINCT FROM 'direct'
+        )), 0)::text`,
+      })
+      .from(pledgeAllocations)
+      .innerJoin(
+        opportunitiesAndPledges,
+        eq(opportunitiesAndPledges.id, pledgeAllocations.pledgeOrOpportunityId),
+      )
+      .where(and(
+        eq(pledgeAllocations.fundableProjectId, projectId),
+        eq(opportunitiesAndPledges.status, "pledge"),
+        isNull(opportunitiesAndPledges.archivedAt),
+        or(
+          isNull(pledgeAllocations.reimbursementType),
+          ne(pledgeAllocations.reimbursementType, "direct"),
+        ),
+      )),
+    db
+      .select({
+        value: sql<string>`COALESCE(SUM(${pledgeAllocations.subAmount}), 0)::text`,
+        weighted: sql<string>`COALESCE(SUM(${pledgeAllocations.subAmount} * COALESCE(${opportunitiesAndPledges.winProbability}, 0)), 0)::text`,
+      })
+      .from(pledgeAllocations)
+      .innerJoin(
+        opportunitiesAndPledges,
+        eq(opportunitiesAndPledges.id, pledgeAllocations.pledgeOrOpportunityId),
+      )
+      .where(and(
+        eq(pledgeAllocations.fundableProjectId, projectId),
+        eq(opportunitiesAndPledges.status, "open"),
+        isNull(opportunitiesAndPledges.archivedAt),
+        or(
+          isNull(pledgeAllocations.reimbursementType),
+          ne(pledgeAllocations.reimbursementType, "direct"),
+        ),
+      )),
+  ]);
+  return {
+    raised: received[0]?.value ?? "0",
+    committed: Math.max(0, Number(committed[0]?.pledged ?? 0) - Number(committed[0]?.paid ?? 0)).toFixed(2),
+    openAsk: open[0]?.value ?? "0",
+    weightedOpenAsk: open[0]?.weighted ?? "0",
+  };
+}
 
 // ── Fundraising campaigns ──────────────────────────────────────────────────
 // Slug used as the PK / path param throughout (not a numeric id).
@@ -160,26 +238,124 @@ router.get(
   }),
 );
 
-// Amount raised so far per fundable project — sum of gift_allocations.sub_amount
-// grouped by fundable_project_id (follows the analytics line-item summation
-// pattern). Projects with no allocations simply don't appear; the page treats a
-// missing entry as "0 raised".
+// Project campaign totals.  Gift/pledge allocations remain the authoritative
+// money scope; this endpoint is intentionally just a shared read projection.
 router.get(
   "/fundable-projects-progress",
   asyncHandler(async (_req, res) => {
-    const rows = await db
-      .select({
-        fundableProjectId: fundableProjects.id,
-        raised: sql<string>`COALESCE(SUM(${giftAllocations.subAmount}), 0)::text`,
-      })
+    const projects = await db
+      .select({ id: fundableProjects.id })
       .from(fundableProjects)
-      .leftJoin(
-        giftAllocations,
-        eq(giftAllocations.fundableProjectId, fundableProjects.id),
-      )
-      .groupBy(fundableProjects.id)
       .orderBy(asc(fundableProjects.id));
+    const rows = await Promise.all(
+      projects.map(async ({ id }) => ({ fundableProjectId: id, ...(await projectProgress(id)) })),
+    );
     res.json(rows);
+  }),
+);
+
+router.get(
+  "/fundable-projects/:id/campaign",
+  asyncHandler(async (req, res) => {
+    const id = paramId(req);
+    const project = await db
+      .select()
+      .from(fundableProjects)
+      .where(eq(fundableProjects.id, id))
+      .then((rows) => rows[0]);
+    if (!project) return notFound(res, "fundable project");
+
+    const viewer = getViewer(req);
+    const organizationName = maskNameSql(
+      organizations.name,
+      organizations.anonymous,
+      organizations.ownerUserId,
+      viewer,
+    );
+    const personName = maskNameSql(
+      personDisplayNameSql(people),
+      people.anonymous,
+      people.ownerUserId,
+      viewer,
+    );
+    const prospects = await db
+      .select({
+        opportunityId: opportunitiesAndPledges.id,
+        organizationName,
+        personName,
+        householdName: households.name,
+        ownerUserId: opportunitiesAndPledges.ownerUserId,
+        askAmount: opportunitiesAndPledges.askAmount,
+        stage: sql<string | null>`${opportunitiesAndPledges.stage}::text`,
+        status: sql<string>`${opportunitiesAndPledges.status}::text`,
+        winProbability: sql<string | null>`${opportunitiesAndPledges.winProbability}::text`,
+        projectedCloseDate: opportunitiesAndPledges.projectedCloseDate,
+        nextTaskTitle: sql<string | null>`(
+          SELECT t.title FROM tasks t
+          WHERE t.status IN ('open', 'waiting')
+            AND t.opportunity_ids @> ARRAY[${opportunitiesAndPledges.id}]::text[]
+          ORDER BY t.due_date ASC NULLS LAST, t.created_at DESC
+          LIMIT 1
+        )`,
+        nextTaskDueDate: sql<string | null>`(
+          SELECT t.due_date::text FROM tasks t
+          WHERE t.status IN ('open', 'waiting')
+            AND t.opportunity_ids @> ARRAY[${opportunitiesAndPledges.id}]::text[]
+          ORDER BY t.due_date ASC NULLS LAST, t.created_at DESC
+          LIMIT 1
+        )`,
+        nextTaskOwnerUserId: sql<string | null>`(
+          SELECT t.assignee_user_id FROM tasks t
+          WHERE t.status IN ('open', 'waiting')
+            AND t.opportunity_ids @> ARRAY[${opportunitiesAndPledges.id}]::text[]
+          ORDER BY t.due_date ASC NULLS LAST, t.created_at DESC
+          LIMIT 1
+        )`,
+        lastContactDate: sql<string | null>`(
+          SELECT MAX(i.occurred_at)::text FROM interactions i
+          WHERE (
+            ${opportunitiesAndPledges.organizationId} IS NOT NULL
+              AND i.organization_ids @> ARRAY[${opportunitiesAndPledges.organizationId}]::text[]
+          ) OR (
+            ${opportunitiesAndPledges.individualGiverPersonId} IS NOT NULL
+              AND i.person_ids @> ARRAY[${opportunitiesAndPledges.individualGiverPersonId}]::text[]
+          ) OR (
+            ${opportunitiesAndPledges.householdId} IS NOT NULL
+              AND i.household_ids @> ARRAY[${opportunitiesAndPledges.householdId}]::text[]
+          )
+        )`,
+      })
+      .from(opportunitiesAndPledges)
+      .innerJoin(
+        pledgeAllocations,
+        eq(pledgeAllocations.pledgeOrOpportunityId, opportunitiesAndPledges.id),
+      )
+      .leftJoin(organizations, eq(organizations.id, opportunitiesAndPledges.organizationId))
+      .leftJoin(people, eq(people.id, opportunitiesAndPledges.individualGiverPersonId))
+      .leftJoin(households, eq(households.id, opportunitiesAndPledges.householdId))
+      .where(and(
+        eq(pledgeAllocations.fundableProjectId, id),
+        isNull(opportunitiesAndPledges.archivedAt),
+      ))
+      .groupBy(
+        opportunitiesAndPledges.id,
+        organizations.id,
+        people.id,
+        households.id,
+      )
+      .orderBy(desc(opportunitiesAndPledges.updatedAt));
+
+    res.json({
+      project,
+      ...(await projectProgress(id)),
+      prospects: prospects.map((row) => ({
+        ...row,
+        giverName: row.organizationName ?? row.personName ?? row.householdName ?? "Unknown",
+        organizationName: undefined,
+        personName: undefined,
+        householdName: undefined,
+      })),
+    });
   }),
 );
 

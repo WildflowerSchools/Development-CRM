@@ -2251,6 +2251,45 @@ export interface FundableProjectProgress {
   fundableProjectId: string;
   /** Decimal string — sum of gift_allocations.sub_amount for this project. '0' when none. */
   raised: string;
+  /** Decimal string — project-specific pledge amount not yet received. */
+  committed: string;
+  /** Decimal string — project-specific open-opportunity allocation amount. */
+  openAsk: string;
+  /** Decimal string — openAsk multiplied by each opportunity's win probability. */
+  weightedOpenAsk: string;
+}
+
+export interface FundableProjectCampaignProspect {
+  opportunityId: string;
+  giverName: string;
+  /** @nullable */
+  ownerUserId: string | null;
+  /** @nullable */
+  askAmount: string | null;
+  /** @nullable */
+  stage?: string | null;
+  status: string;
+  /** @nullable */
+  winProbability: string | null;
+  /** @nullable */
+  projectedCloseDate?: string | null;
+  /** @nullable */
+  nextTaskTitle?: string | null;
+  /** @nullable */
+  nextTaskDueDate?: string | null;
+  /** @nullable */
+  nextTaskOwnerUserId?: string | null;
+  /** @nullable */
+  lastContactDate?: string | null;
+}
+
+export interface FundableProjectCampaign {
+  project: FundableProject;
+  raised: string;
+  committed: string;
+  openAsk: string;
+  weightedOpenAsk: string;
+  prospects: FundableProjectCampaignProspect[];
 }
 
 export interface FiscalYear {
@@ -4574,6 +4613,8 @@ export interface CreateOpportunityOrPledgeBody {
   grantLetterUploadedAt?: string;
   primaryContactPersonId?: string;
   ownerUserId?: string;
+  /** Optional project allocation to seed on a new opportunity. Creates one working pledge-allocation row. */
+  fundableProjectId?: string;
 }
 
 export interface UpdateOpportunityOrPledgeBody {

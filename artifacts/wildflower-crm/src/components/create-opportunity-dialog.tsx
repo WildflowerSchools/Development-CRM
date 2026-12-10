@@ -3,6 +3,7 @@ import { useLocation } from "wouter";
 import { Plus } from "lucide-react";
 import {
   useCreateOpportunityOrPledge,
+  useGetCurrentUser,
   createManualGrantTermSet,
   getListOpportunitiesAndPledgesQueryKey,
   type CreateOpportunityOrPledgeBody,
@@ -112,12 +113,15 @@ export function CreateOpportunityDialog({
   trigger,
   open: controlledOpen,
   onOpenChange: controlledOnOpenChange,
+  fundableProjectId,
 }: {
   scope?: LinkedRecordsScope;
   mode: "opportunity" | "pledge";
   trigger?: ReactNode;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
+  /** Optional campaign context. The existing create endpoint seeds its working allocation. */
+  fundableProjectId?: string;
 }) {
   const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
   const isControlled = controlledOpen !== undefined;
@@ -137,6 +141,7 @@ export function CreateOpportunityDialog({
   const [, navigate] = useLocation();
   const queryClient = useQueryClient();
   const { toast } = useToast();
+  const currentUser = useGetCurrentUser();
   const isPledge = mode === "pledge";
 
   function resetDonor() {
@@ -157,7 +162,12 @@ export function CreateOpportunityDialog({
   // as the default every launch.
   const scopeKey = JSON.stringify(scope ?? null);
   useEffect(() => {
-    if (open) resetDonor();
+    if (open) {
+      resetDonor();
+      if (fundableProjectId && mode === "opportunity") {
+        setForm((prior) => ({ ...prior, stage: "cold_lead" }));
+      }
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, scopeKey]);
 
@@ -252,6 +262,10 @@ export function CreateOpportunityDialog({
           ? { projectedCloseMonthsOut: Number(monthsOut) }
           : {}),
         reportingRequired: form.reportingRequired === "yes",
+        ...(fundableProjectId ? { fundableProjectId } : {}),
+        ...(fundableProjectId && currentUser.data?.id
+          ? { ownerUserId: currentUser.data.id }
+          : {}),
       },
     });
   }

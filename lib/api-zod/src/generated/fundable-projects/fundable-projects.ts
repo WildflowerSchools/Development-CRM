@@ -119,9 +119,52 @@ export const UpdateFundableProjectResponse = zod.object({
  */
 export const GetFundableProjectsProgressResponseItem = zod.object({
   "fundableProjectId": zod.string(),
-  "raised": zod.string().describe('Decimal string — sum of gift_allocations.sub_amount for this project. \'0\' when none.')
+  "raised": zod.string().describe('Decimal string — sum of gift_allocations.sub_amount for this project. \'0\' when none.'),
+  "committed": zod.string().describe('Decimal string — project-specific pledge amount not yet received.'),
+  "openAsk": zod.string().describe('Decimal string — project-specific open-opportunity allocation amount.'),
+  "weightedOpenAsk": zod.string().describe('Decimal string — openAsk multiplied by each opportunity\'s win probability.')
 })
 export const GetFundableProjectsProgressResponse = zod.array(GetFundableProjectsProgressResponseItem)
+
+export const GetFundableProjectCampaignParams = zod.object({
+  "id": zod.coerce.string()
+})
+
+export const GetFundableProjectCampaignResponse = zod.object({
+  "project": zod.object({
+  "id": zod.string(),
+  "name": zod.string(),
+  "description": zod.string().nullish(),
+  "active": zod.boolean(),
+  "fundraisingStart": zod.iso.date().nullish().describe('Fundraising start date (YYYY-MM-DD). Null on legacy rows; UI prompts to fill in.'),
+  "fundraisingEnd": zod.iso.date().nullish(),
+  "spendingStart": zod.iso.date().nullish(),
+  "spendingEnd": zod.iso.date().nullish(),
+  "fundraisingGoal": zod.string().nullish().describe('Decimal string (numeric(14,2)). Null on legacy rows.'),
+  "locationCode": zod.string().nullish().describe('QuickBooks Revenue Location a project-specific grant codes to when no entity coding rule and no regional hub apply. One of the closed LOCATIONS list; null = fall back to Foundation General (surfaces a project_location_missing review flag).'),
+  "archivedAt": zod.iso.datetime({"offset":true}).nullish().describe('Soft-delete timestamp. Non-null = archived; only admins can view/restore.'),
+  "createdAt": zod.iso.datetime({"offset":true}),
+  "updatedAt": zod.iso.datetime({"offset":true})
+}),
+  "raised": zod.string(),
+  "committed": zod.string(),
+  "openAsk": zod.string(),
+  "weightedOpenAsk": zod.string(),
+  "prospects": zod.array(zod.object({
+  "opportunityId": zod.string(),
+  "giverName": zod.string(),
+  "ownerUserId": zod.string().nullable(),
+  "askAmount": zod.string().nullable(),
+  "stage": zod.string().nullish(),
+  "status": zod.string(),
+  "winProbability": zod.string().nullable(),
+  "projectedCloseDate": zod.iso.date().nullish(),
+  "nextTaskTitle": zod.string().nullish(),
+  "nextTaskDueDate": zod.iso.date().nullish(),
+  "nextTaskOwnerUserId": zod.string().nullish(),
+  "lastContactDate": zod.iso.datetime({"offset":true}).nullish()
+}))
+})
 
 export const ArchiveFundableProjectParams = zod.object({
   "id": zod.coerce.string()

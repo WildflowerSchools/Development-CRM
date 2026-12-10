@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { Link } from "wouter";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   useListFundableProjects,
@@ -365,14 +366,13 @@ function ProjectRow({
   return (
     <TableRow data-testid={`fundable-project-row-${project.id}`}>
       <TableCell>
-        <button
-          type="button"
-          onClick={() => onEdit(project)}
+        <Link
+          href={`/fundable-projects/${project.id}`}
           className="text-left font-medium hover:underline underline-offset-2"
           data-testid={`fundable-project-name-${project.id}`}
         >
           {project.name}
-        </button>
+        </Link>
         <div className="font-mono text-xs text-muted-foreground">{project.id}</div>
         {needsSetup ? (
           <Badge variant="outline" className="mt-1 border-amber-300 text-amber-700">

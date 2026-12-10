@@ -2562,6 +2562,23 @@ paths:
               },
           }
 
+  /fundable-projects/{id}/campaign:
+    get:
+      operationId: getFundableProjectCampaign
+      tags: [fundable-projects]
+      parameters: [{ $ref: "#/components/parameters/IdPath" }]
+      responses:
+        "200":
+          {
+            description: Project fundraising campaign detail,
+            content:
+              {
+                application/json:
+                  { schema: { $ref: "#/components/schemas/FundableProjectCampaign" } },
+              },
+          }
+        "404": { $ref: "#/components/responses/NotFound" }
+
   # ─── Conferences ───────────────────────────────────────────────────────────
   /conference-types:
     get:
@@ -15765,13 +15782,58 @@ components:
           }
     FundableProjectProgress:
       type: object
-      required: [fundableProjectId, raised]
+      required: [fundableProjectId, raised, committed, openAsk, weightedOpenAsk]
       properties:
         fundableProjectId: { type: string }
         raised:
           {
             type: string,
             description: "Decimal string — sum of gift_allocations.sub_amount for this project. '0' when none.",
+          }
+        committed:
+          {
+            type: string,
+            description: "Decimal string — project-specific pledge amount not yet received.",
+          }
+        openAsk:
+          {
+            type: string,
+            description: "Decimal string — project-specific open-opportunity allocation amount.",
+          }
+        weightedOpenAsk:
+          {
+            type: string,
+            description: "Decimal string — openAsk multiplied by each opportunity's win probability.",
+          }
+    FundableProjectCampaignProspect:
+      type: object
+      required: [opportunityId, giverName, ownerUserId, askAmount, status, winProbability]
+      properties:
+        opportunityId: { type: string }
+        giverName: { type: string }
+        ownerUserId: { type: string, nullable: true }
+        askAmount: { type: string, nullable: true }
+        stage: { type: string, nullable: true }
+        status: { type: string }
+        winProbability: { type: string, nullable: true }
+        projectedCloseDate: { type: string, format: date, nullable: true }
+        nextTaskTitle: { type: string, nullable: true }
+        nextTaskDueDate: { type: string, format: date, nullable: true }
+        nextTaskOwnerUserId: { type: string, nullable: true }
+        lastContactDate: { type: string, format: date-time, nullable: true }
+    FundableProjectCampaign:
+      type: object
+      required: [project, raised, committed, openAsk, weightedOpenAsk, prospects]
+      properties:
+        project: { $ref: "#/components/schemas/FundableProject" }
+        raised: { type: string }
+        committed: { type: string }
+        openAsk: { type: string }
+        weightedOpenAsk: { type: string }
+        prospects:
+          {
+            type: array,
+            items: { $ref: "#/components/schemas/FundableProjectCampaignProspect" },
           }
     FiscalYear:
       type: object
@@ -18463,6 +18525,11 @@ components:
         grantLetterUploadedAt: { type: string, format: date-time }
         primaryContactPersonId: { type: string }
         ownerUserId: { type: string }
+        fundableProjectId:
+          {
+            type: string,
+            description: "Optional project allocation to seed on a new opportunity. Creates one working pledge-allocation row.",
+          }
     UpdateOpportunityOrPledgeBody:
       type: object
       properties:

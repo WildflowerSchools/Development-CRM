@@ -24,6 +24,7 @@ import type {
   CreateFundableProjectBody,
   ForbiddenResponse,
   FundableProject,
+  FundableProjectCampaign,
   FundableProjectProgress,
   ListFundableProjectsParams,
   NotFoundResponse,
@@ -425,6 +426,75 @@ export function useGetFundableProjectsProgress<TData = Awaited<ReturnType<typeof
  ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
 
   const queryOptions = getGetFundableProjectsProgressQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getGetFundableProjectCampaignUrl = (id: string,) => {
+
+
+
+
+  return `/api/fundable-projects/${id}/campaign`
+}
+
+export const getFundableProjectCampaign = async (id: string, options?: Parameters<typeof customFetch>[1]): Promise<FundableProjectCampaign> => {
+
+  return customFetch<FundableProjectCampaign>(getGetFundableProjectCampaignUrl(id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetFundableProjectCampaignQueryKey = (id: string,) => {
+    return [
+    `/api/fundable-projects/${id}/campaign`
+    ] as const;
+    }
+
+
+export const getGetFundableProjectCampaignQueryOptions = <TData = Awaited<ReturnType<typeof getFundableProjectCampaign>>, TError = ErrorType<NotFoundResponse>>(id: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getFundableProjectCampaign>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetFundableProjectCampaignQueryKey(id);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getFundableProjectCampaign>>> = ({ signal }) => getFundableProjectCampaign(id, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getFundableProjectCampaign>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetFundableProjectCampaignQueryResult = NonNullable<Awaited<ReturnType<typeof getFundableProjectCampaign>>>
+export type GetFundableProjectCampaignQueryError = ErrorType<NotFoundResponse>
+
+
+export function useGetFundableProjectCampaign<TData = Awaited<ReturnType<typeof getFundableProjectCampaign>>, TError = ErrorType<NotFoundResponse>>(
+ id: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getFundableProjectCampaign>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetFundableProjectCampaignQueryOptions(id,options)
 
   const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
 

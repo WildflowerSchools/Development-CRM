@@ -171,7 +171,8 @@ export const CreateOpportunityOrPledgeBody = zod.object({
   "grantLetterFilename": zod.string().optional(),
   "grantLetterUploadedAt": zod.iso.datetime({"offset":true}).optional(),
   "primaryContactPersonId": zod.string().optional(),
-  "ownerUserId": zod.string().optional()
+  "ownerUserId": zod.string().optional(),
+  "fundableProjectId": zod.string().optional().describe('Optional project allocation to seed on a new opportunity. Creates one working pledge-allocation row.')
 })
 
 export const createOpportunityOrPledgeResponseProjectedCloseMonthsOutMin = 1;
