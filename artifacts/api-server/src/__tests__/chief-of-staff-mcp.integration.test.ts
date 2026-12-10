@@ -22,6 +22,10 @@ const writtenPeople:string[]=[],writtenOrgs:string[]=[],writtenRoles:string[]=[]
 const writtenTrips:string[]=[],writtenEvents:string[]=[],writtenTypes:string[]=[];
 const writtenEmails:string[]=[],writtenPhones:string[]=[],writtenAddresses:string[]=[];
 const writtenOpportunities:string[]=[];
+const frozenFiscalYear = run+"_frozen_fy";
+const frozenActiveOpportunity = run+"_frozen_active";
+const frozenArchivedOpportunity = run+"_frozen_archived";
+const frozenDate = "1990-12-01";
 describe("guarded connector writes (isolated test data only)", () => {
   it("exposes feedback only to active admins with bounded reads and atomic review writes", async () => {
     await proveChiefFeedback(matt, other, run);
@@ -118,6 +122,23 @@ describe("guarded connector writes (isolated test data only)", () => {
       expect(opportunityHistory).toHaveLength(4);
       expect(opportunityHistory.every(h => h.actorUserId === matt && h.metadata?.source === "chief-of-staff")).toBe(true);
 
+      for (const [tool, id] of [
+        ["update_opportunity", frozenActiveOpportunity],
+        ["archive_opportunity", frozenActiveOpportunity],
+        ["restore_opportunity", frozenArchivedOpportunity],
+      ] as const) {
+        const frozen = await invoke(
+          tool,
+          tool === "update_opportunity"
+            ? { id, fields: { usageNotes: "Must remain unchanged" } }
+            : { id },
+        );
+        expect(frozen.body.result).toMatchObject({ isError: true });
+        expect(frozen.body.result.content[0].text).toContain(
+          "This record can't be changed because its fiscal year",
+        );
+      }
+
       const writeArgs: Record<string, unknown> = {
         create_action_item: { fields: { title: "Must never be created" } },
         update_action_item: { id: taskId, fields: { title: "Must never be saved" } },
@@ -179,6 +200,45 @@ beforeAll(async()=>{
     {id:run+"_anonymous",fullName:"Hidden Chief Identity",priority:"top",anonymous:true,ownerUserId:other},
   ]);
   await db.insert(s.organizations).values({id:org,name:"Chief Test Organization",priority:"high"});
+  await db.insert(s.fiscalYears).values({
+    id: frozenFiscalYear,
+    label: `Chief frozen FY ${run}`,
+    startDate: "1990-07-01",
+    endDate: "1991-06-30",
+    auditClosedAt: new Date(),
+    auditClosedByUserId: matt,
+  });
+  await db.insert(s.opportunitiesAndPledges).values([
+    {
+      id: frozenActiveOpportunity,
+      name: "Chief frozen active pledge",
+      organizationId: org,
+      askAmount: "100.00",
+      awardedAmount: "100.00",
+      stage: "verbal_confirmation",
+      commitmentPath: "written_pledge",
+      verbalCommitmentAt: frozenDate,
+      pledgeCommittedAt: frozenDate,
+      actualCompletionDate: frozenDate,
+      writtenPledge: true,
+      grantLetterUrl: "https://example.test/frozen-pledge.pdf",
+    },
+    {
+      id: frozenArchivedOpportunity,
+      name: "Chief frozen archived pledge",
+      organizationId: org,
+      askAmount: "100.00",
+      awardedAmount: "100.00",
+      stage: "verbal_confirmation",
+      commitmentPath: "written_pledge",
+      verbalCommitmentAt: frozenDate,
+      pledgeCommittedAt: frozenDate,
+      actualCompletionDate: frozenDate,
+      writtenPledge: true,
+      grantLetterUrl: "https://example.test/frozen-pledge.pdf",
+      archivedAt: new Date(),
+    },
+  ]);
   await db.insert(s.peopleEntityRoles).values({
     id:run+"_role",personId:person,organizationId:org,entityType:"organization",
     connection:"board_member",externalTitleOrRole:"Board chair",current:"current",
@@ -243,6 +303,8 @@ afterAll(async()=>{
   if(writtenTasks.length) await db.delete(s.tasks).where(inArray(s.tasks.id,writtenTasks));
   if(writtenContacts.length) await db.delete(s.interactions).where(inArray(s.interactions.id,writtenContacts));
    if(writtenOpportunities.length) await db.delete(s.opportunitiesAndPledges).where(inArray(s.opportunitiesAndPledges.id,writtenOpportunities));
+   await db.delete(s.opportunitiesAndPledges).where(inArray(s.opportunitiesAndPledges.id,[frozenActiveOpportunity,frozenArchivedOpportunity]));
+   await db.delete(s.fiscalYears).where(eq(s.fiscalYears.id,frozenFiscalYear));
   await db.delete(s.conferenceEvents).where(eq(s.conferenceEvents.id,event));
   await db.delete(s.conferenceTypes).where(eq(s.conferenceTypes.id,run+"_type"));
   await db.delete(s.tripVisitCandidates).where(eq(s.tripVisitCandidates.tripId,trip));

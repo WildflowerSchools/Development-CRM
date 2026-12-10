@@ -66,7 +66,7 @@ const primaryContact = alias(people, "primary_contact_person");
 // Header projection: all opportunity columns. Responses are plain res.json —
 // no Zod stripping — so every select/returning that reaches the client must go
 // through this projection.
-const oppHeaderColumns = getTableColumns(opportunitiesAndPledges);
+export const oppHeaderColumns = getTableColumns(opportunitiesAndPledges);
 const effectiveCloseDateExpr = effectiveProjectedCloseDateSql(
   opportunitiesAndPledges.projectedCloseDate,
   opportunitiesAndPledges.projectedCloseMonthsOut,
@@ -2528,28 +2528,34 @@ router.post(
   }),
 );
 
+export const archiveOpportunityCommand: ChiefCommand = async (req, res, origin) => {
+  await archiveOne(req, res, {
+    entity: "opportunity",
+    table: opportunitiesAndPledges,
+    responseColumns: oppHeaderColumns,
+    freezeResolver: resolvePledgeFreezeById,
+    origin,
+  });
+};
+
+export const restoreOpportunityCommand: ChiefCommand = async (req, res, origin) => {
+  await unarchiveOne(req, res, {
+    entity: "opportunity",
+    table: opportunitiesAndPledges,
+    responseColumns: oppHeaderColumns,
+    freezeResolver: resolvePledgeFreezeById,
+    origin,
+  });
+};
+
 router.post(
   "/opportunities-and-pledges/:id/archive",
-  asyncHandler(async (req, res) => {
-    await archiveOne(req, res, {
-      entity: "opportunity",
-      table: opportunitiesAndPledges,
-      responseColumns: oppHeaderColumns,
-      freezeResolver: resolvePledgeFreezeById,
-    });
-  }),
+  asyncHandler((req, res) => archiveOpportunityCommand(req, res, "ui")),
 );
 
 router.post(
   "/opportunities-and-pledges/:id/unarchive",
-  asyncHandler(async (req, res) => {
-    await unarchiveOne(req, res, {
-      entity: "opportunity",
-      table: opportunitiesAndPledges,
-      responseColumns: oppHeaderColumns,
-      freezeResolver: resolvePledgeFreezeById,
-    });
-  }),
+  asyncHandler((req, res) => restoreOpportunityCommand(req, res, "ui")),
 );
 
 export default router;

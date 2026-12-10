@@ -16,7 +16,13 @@ export async function invokeChiefCommand(command: ChiefCommand, req: Request) {
     json(value: unknown) { payload = value; return response; },
   };
   await command(req, response as Response, "chief-of-staff");
-  if (status >= 400) throw new ActivityMutationError(status, "The app refused this change. Check record visibility, required fields and concurrent edits.");
+  if (status >= 400) {
+    const message = payload && typeof payload === "object" && "message" in payload
+      && typeof payload.message === "string"
+      ? payload.message
+      : "The app refused this change. Check record visibility, required fields and concurrent edits.";
+    throw new ActivityMutationError(status, message);
+  }
   if (!payload || typeof payload !== "object" || !("id" in payload)) {
     throw new Error("Domain command did not return a record.");
   }
