@@ -81,6 +81,7 @@ import {
 import {
   useListUsers,
   getListUsersQueryKey,
+  useGetCurrentUser,
 } from "@workspace/api-client-react";
 import { useUserNameMap, userDisplayName } from "@/components/user-picker";
 
@@ -111,6 +112,7 @@ interface PanelContext {
   organizationId?: string;
   householdId?: string;
   opportunityId?: string;
+  fundableProjectId?: string;
   giftId?: string;
   grantLeadId?: string;
   /** Additional IDs to pre-fill (checked but removable) when the dialog opens. */
@@ -123,6 +125,7 @@ export function TasksPanel(ctx: PanelContext) {
     organizationId: ctx.organizationId,
     householdId: ctx.householdId,
     opportunityId: ctx.opportunityId,
+    fundableProjectId: ctx.fundableProjectId,
     giftId: ctx.giftId,
     grantLeadId: ctx.grantLeadId,
     limit: 50,
@@ -718,6 +721,7 @@ export function AddTaskDialog({
   const { data: users } = useListUsers({
     query: { queryKey: getListUsersQueryKey(), staleTime: 60_000 },
   });
+  const { data: currentUser } = useGetCurrentUser();
   const userOpts = (users ?? []).map((u) => ({ id: u.id, label: userDisplayName(u) }));
   const create = useCreateTask({
     mutation: {
@@ -750,7 +754,10 @@ export function AddTaskDialog({
       open={open}
       onOpenChange={(v) => {
         if (!create.isPending && !preparing) {
-          if (v) setLinks(linksFromDefault(ctx.defaultLinks));
+          if (v) {
+            setLinks(linksFromDefault(ctx.defaultLinks));
+            setAssigneeUserId(ctx.fundableProjectId ? (currentUser?.id ?? "") : "");
+          }
           setOpen(v);
         }
       }}
@@ -789,11 +796,12 @@ export function AddTaskDialog({
                 kind,
                 description: description.trim() || undefined,
                 dueDate: dueDate || undefined,
-                assigneeUserId: assigneeUserId || undefined,
+                assigneeUserId: assigneeUserId || (ctx.fundableProjectId ? currentUser?.id : undefined),
                 personIds: mergeLinks(pinned.personIds, links.personIds),
                 organizationIds: mergeLinks(pinned.organizationIds, links.organizationIds),
                 householdIds: mergeLinks(pinned.householdIds, links.householdIds),
                 opportunityIds: mergeLinks(pinned.opportunityIds, links.opportunityIds),
+                fundableProjectIds: ctx.fundableProjectId ? [ctx.fundableProjectId] : undefined,
                 giftIds: mergeLinks(pinned.giftIds, links.giftIds),
                 grantLeadIds: mergeLinks(pinned.grantLeadIds, links.grantLeadIds),
                 mentionUserIds: mentions.length > 0 ? mentions : undefined,

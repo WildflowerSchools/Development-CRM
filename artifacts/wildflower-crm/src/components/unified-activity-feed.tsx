@@ -95,6 +95,7 @@ interface NotesContext {
   organizationId?: string;
   householdId?: string;
   opportunityId?: string;
+  fundableProjectId?: string;
   giftId?: string;
   /** Additional IDs to pre-fill (checked but removable) in Add note / Add task dialogs. */
   defaultLinks?: Partial<EntityLinks>;
@@ -393,6 +394,7 @@ export function UnifiedActivityFeed({
     organizationId: nt.organizationId,
     householdId: nt.householdId,
     opportunityId: nt.opportunityId,
+    fundableProjectId: nt.fundableProjectId,
     giftId: nt.giftId,
     limit,
   };
@@ -467,6 +469,7 @@ export function UnifiedActivityFeed({
         organizationIds: pinnedIds([nt.organizationId]),
         householdIds: pinnedIds([nt.householdId]),
         opportunityIds: pinnedIds([nt.opportunityId]),
+        fundableProjectIds: pinnedIds([nt.fundableProjectId]),
         giftIds: pinnedIds([nt.giftId]),
       },
     });

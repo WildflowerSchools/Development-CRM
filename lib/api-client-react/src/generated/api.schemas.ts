@@ -12842,6 +12842,8 @@ export interface Task {
   /** @nullable */
   opportunityIds?: string[] | null;
   /** @nullable */
+  fundableProjectIds?: string[] | null;
+  /** @nullable */
   giftIds?: string[] | null;
   /** @nullable */
   grantLeadIds?: string[] | null;
@@ -13028,6 +13030,8 @@ export interface Note {
   /** @nullable */
   opportunityIds?: string[] | null;
   /** @nullable */
+  fundableProjectIds?: string[] | null;
+  /** @nullable */
   giftIds?: string[] | null;
   /** @nullable */
   mentionUserIds?: string[] | null;
@@ -13053,6 +13057,7 @@ export interface CreateNoteBody {
   organizationIds?: string[];
   householdIds?: string[];
   opportunityIds?: string[];
+  fundableProjectIds?: string[];
   giftIds?: string[];
   mentionUserIds?: string[];
   /** Optional synced calendar meeting this note documents. */
@@ -13069,6 +13074,8 @@ export interface UpdateNoteBody {
   householdIds?: string[] | null;
   /** @nullable */
   opportunityIds?: string[] | null;
+  /** @nullable */
+  fundableProjectIds?: string[] | null;
   /** @nullable */
   giftIds?: string[] | null;
   /** @nullable */
@@ -13173,6 +13180,7 @@ export interface CreateTaskBody {
   organizationIds?: string[];
   householdIds?: string[];
   opportunityIds?: string[];
+  fundableProjectIds?: string[];
   giftIds?: string[];
   grantLeadIds?: string[];
   mentionUserIds?: string[];
@@ -13196,6 +13204,8 @@ export interface UpdateTaskBody {
   householdIds?: string[] | null;
   /** @nullable */
   opportunityIds?: string[] | null;
+  /** @nullable */
+  fundableProjectIds?: string[] | null;
   /** @nullable */
   giftIds?: string[] | null;
   /** @nullable */
@@ -16582,6 +16592,8 @@ export type ListNotesParams = {
   organizationId?: string;
   householdId?: string;
   opportunityId?: string;
+  /** Filter to activity linked directly to this project or one of its prospect opportunities. */
+  fundableProjectId?: string;
   giftId?: string;
   /** Filter to notes mentioning this user. */
   mentionUserId?: string;
@@ -16624,6 +16636,8 @@ export type ListTasksParams = {
   organizationId?: string;
   householdId?: string;
   opportunityId?: string;
+  /** Filter to activity linked directly to this project or one of its prospect opportunities. */
+  fundableProjectId?: string;
   /** Filter to tasks linked to an opportunity/pledge whose donor is this organization (e.g. reporting deadlines by donor). */
   opportunityOrganizationId?: string;
   /** Filter to tasks linked to an opportunity/pledge whose donor is this household. */

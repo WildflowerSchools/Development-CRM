@@ -17,6 +17,7 @@ import {
 } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { CreateOpportunityDialog } from "@/components/create-opportunity-dialog";
+import { UnifiedActivityFeed } from "@/components/unified-activity-feed";
 
 function money(value: string | null | undefined) {
   return new Intl.NumberFormat("en-US", {
@@ -143,6 +144,10 @@ export default function FundableProjectDetail() {
           </Table>
         </CardContent>
       </Card>
+
+      <UnifiedActivityFeed
+        notesContext={{ fundableProjectId: project.id }}
+      />
     </div>
   );
 }

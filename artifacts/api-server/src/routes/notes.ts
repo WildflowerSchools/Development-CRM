@@ -46,6 +46,17 @@ router.get(
     if (q.organizationId) filters.push(sql`${notes.organizationIds} @> ARRAY[${q.organizationId}]::text[]`);
     if (q.householdId) filters.push(sql`${notes.householdIds} @> ARRAY[${q.householdId}]::text[]`);
     if (q.opportunityId) filters.push(sql`${notes.opportunityIds} @> ARRAY[${q.opportunityId}]::text[]`);
+    if (q.fundableProjectId) {
+      filters.push(sql`(
+        ${notes.fundableProjectIds} @> ARRAY[${q.fundableProjectId}]::text[]
+        OR EXISTS (
+          SELECT 1
+          FROM pledge_allocations project_allocation
+          WHERE project_allocation.fundable_project_id = ${q.fundableProjectId}
+            AND project_allocation.pledge_or_opportunity_id = ANY(${notes.opportunityIds})
+        )
+      )`);
+    }
     if (q.giftId) filters.push(sql`${notes.giftIds} @> ARRAY[${q.giftId}]::text[]`);
     if (q.mentionUserId) filters.push(sql`${notes.mentionUserIds} @> ARRAY[${q.mentionUserId}]::text[]`);
     if (q.calendarEventId) {

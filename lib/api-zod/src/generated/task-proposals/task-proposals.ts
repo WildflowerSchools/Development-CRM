@@ -123,6 +123,7 @@ export const AcceptTaskProposalResponse = zod.object({
   "organizationIds": zod.array(zod.string()).nullish(),
   "householdIds": zod.array(zod.string()).nullish(),
   "opportunityIds": zod.array(zod.string()).nullish(),
+  "fundableProjectIds": zod.array(zod.string()).nullish(),
   "giftIds": zod.array(zod.string()).nullish(),
   "grantLeadIds": zod.array(zod.string()).nullish(),
   "mentionUserIds": zod.array(zod.string()).nullish(),

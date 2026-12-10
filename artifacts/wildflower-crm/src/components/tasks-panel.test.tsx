@@ -30,6 +30,7 @@ vi.mock("@/components/entity-links-editor", () => ({
 }));
 vi.mock("@workspace/api-client-react", () => ({
   useListUsers: () => ({ data: [] }),
+  useGetCurrentUser: () => ({ data: { id: "current-user" } }),
   getListUsersQueryKey: () => ["users"],
   getListTasksQueryKey: () => ["tasks"],
   useCreateTask: () => ({ mutate: mocks.create, isPending: false }),

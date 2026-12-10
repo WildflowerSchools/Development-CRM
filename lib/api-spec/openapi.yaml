@@ -6324,6 +6324,12 @@ paths:
         - { name: organizationId, in: query, schema: { type: string } }
         - { name: householdId, in: query, schema: { type: string } }
         - { name: opportunityId, in: query, schema: { type: string } }
+        - {
+            name: fundableProjectId,
+            in: query,
+            schema: { type: string },
+            description: "Filter to activity linked directly to this project or one of its prospect opportunities.",
+          }
         - { name: giftId, in: query, schema: { type: string } }
         - {
             name: mentionUserId,
@@ -6547,6 +6553,12 @@ paths:
         - { name: organizationId, in: query, schema: { type: string } }
         - { name: householdId, in: query, schema: { type: string } }
         - { name: opportunityId, in: query, schema: { type: string } }
+        - {
+            name: fundableProjectId,
+            in: query,
+            schema: { type: string },
+            description: "Filter to activity linked directly to this project or one of its prospect opportunities.",
+          }
         - {
             name: opportunityOrganizationId,
             in: query,
@@ -27757,6 +27769,7 @@ components:
           { type: array, items: { type: string }, nullable: true }
         householdIds: { type: array, items: { type: string }, nullable: true }
         opportunityIds: { type: array, items: { type: string }, nullable: true }
+        fundableProjectIds: { type: array, items: { type: string }, nullable: true }
         giftIds: { type: array, items: { type: string }, nullable: true }
         mentionUserIds: { type: array, items: { type: string }, nullable: true }
         calendarEventId:
@@ -27783,6 +27796,7 @@ components:
         organizationIds: { type: array, items: { type: string } }
         householdIds: { type: array, items: { type: string } }
         opportunityIds: { type: array, items: { type: string } }
+        fundableProjectIds: { type: array, items: { type: string } }
         giftIds: { type: array, items: { type: string } }
         mentionUserIds: { type: array, items: { type: string } }
         calendarEventId:
@@ -27799,6 +27813,7 @@ components:
           { type: array, items: { type: string }, nullable: true }
         householdIds: { type: array, items: { type: string }, nullable: true }
         opportunityIds: { type: array, items: { type: string }, nullable: true }
+        fundableProjectIds: { type: array, items: { type: string }, nullable: true }
         giftIds: { type: array, items: { type: string }, nullable: true }
         mentionUserIds: { type: array, items: { type: string }, nullable: true }
         calendarEventId: { type: string, nullable: true }
@@ -27918,6 +27933,7 @@ components:
           { type: array, items: { type: string }, nullable: true }
         householdIds: { type: array, items: { type: string }, nullable: true }
         opportunityIds: { type: array, items: { type: string }, nullable: true }
+        fundableProjectIds: { type: array, items: { type: string }, nullable: true }
         giftIds: { type: array, items: { type: string }, nullable: true }
         grantLeadIds: { type: array, items: { type: string }, nullable: true }
         mentionUserIds: { type: array, items: { type: string }, nullable: true }
@@ -27944,6 +27960,7 @@ components:
         organizationIds: { type: array, items: { type: string } }
         householdIds: { type: array, items: { type: string } }
         opportunityIds: { type: array, items: { type: string } }
+        fundableProjectIds: { type: array, items: { type: string } }
         giftIds: { type: array, items: { type: string } }
         grantLeadIds: { type: array, items: { type: string } }
         mentionUserIds: { type: array, items: { type: string } }
@@ -27961,6 +27978,7 @@ components:
           { type: array, items: { type: string }, nullable: true }
         householdIds: { type: array, items: { type: string }, nullable: true }
         opportunityIds: { type: array, items: { type: string }, nullable: true }
+        fundableProjectIds: { type: array, items: { type: string }, nullable: true }
         giftIds: { type: array, items: { type: string }, nullable: true }
         grantLeadIds: { type: array, items: { type: string }, nullable: true }
         mentionUserIds: { type: array, items: { type: string }, nullable: true }

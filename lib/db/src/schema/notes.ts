@@ -33,6 +33,7 @@ export const notes = pgTable(
     organizationIds: text("organization_ids").array(),
     householdIds: text("household_ids").array(),
     opportunityIds: text("opportunity_ids").array(),
+    fundableProjectIds: text("fundable_project_ids").array(),
     giftIds: text("gift_ids").array(),
     mentionUserIds: text("mention_user_ids").array(),
     calendarEventId: text("calendar_event_id").references(
@@ -54,6 +55,7 @@ export const notes = pgTable(
     index("notes_organization_ids_gin_idx").using("gin", t.organizationIds),
     index("notes_household_ids_gin_idx").using("gin", t.householdIds),
     index("notes_opportunity_ids_gin_idx").using("gin", t.opportunityIds),
+    index("notes_fundable_project_ids_gin_idx").using("gin", t.fundableProjectIds),
     index("notes_gift_ids_gin_idx").using("gin", t.giftIds),
     index("notes_mention_user_ids_gin_idx").using("gin", t.mentionUserIds),
     index("notes_calendar_event_id_idx").on(t.calendarEventId),

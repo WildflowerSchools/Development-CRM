@@ -62,6 +62,7 @@ interface PanelContext {
   organizationId?: string;
   householdId?: string;
   opportunityId?: string;
+  fundableProjectId?: string;
   giftId?: string;
   /** Additional IDs to pre-fill (checked but removable) when the dialog opens. */
   defaultLinks?: Partial<EntityLinks>;
@@ -73,6 +74,7 @@ export function NotesPanel(ctx: PanelContext) {
     organizationId: ctx.organizationId,
     householdId: ctx.householdId,
     opportunityId: ctx.opportunityId,
+    fundableProjectId: ctx.fundableProjectId,
     giftId: ctx.giftId,
     limit: 50,
   });
@@ -425,6 +427,7 @@ export function AddNoteDialog({ ctx }: { ctx: PanelContext }) {
                 organizationIds: mergeLinks(pinned.organizationIds, links.organizationIds),
                 householdIds: mergeLinks(pinned.householdIds, links.householdIds),
                 opportunityIds: mergeLinks(pinned.opportunityIds, links.opportunityIds),
+                fundableProjectIds: ctx.fundableProjectId ? [ctx.fundableProjectId] : undefined,
                 giftIds: mergeLinks(pinned.giftIds, links.giftIds),
                 mentionUserIds: mentions.length > 0 ? mentions : undefined,
                 calendarEventId:

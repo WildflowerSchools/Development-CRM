@@ -66,6 +66,17 @@ router.get(
     if (q.organizationId) filters.push(sql`${tasks.organizationIds} @> ARRAY[${q.organizationId}]::text[]`);
     if (q.householdId) filters.push(sql`${tasks.householdIds} @> ARRAY[${q.householdId}]::text[]`);
     if (q.opportunityId) filters.push(sql`${tasks.opportunityIds} @> ARRAY[${q.opportunityId}]::text[]`);
+    if (q.fundableProjectId) {
+      filters.push(sql`(
+        ${tasks.fundableProjectIds} @> ARRAY[${q.fundableProjectId}]::text[]
+        OR EXISTS (
+          SELECT 1
+          FROM pledge_allocations project_allocation
+          WHERE project_allocation.fundable_project_id = ${q.fundableProjectId}
+            AND project_allocation.pledge_or_opportunity_id = ANY(${tasks.opportunityIds})
+        )
+      )`);
+    }
     // Donor filter — matches tasks (e.g. reporting deadlines) linked to an
     // opportunity/pledge whose donor is the requested org / individual /
     // household. Donors live on the opportunity, not the task, so we EXISTS
