@@ -40,6 +40,7 @@ export * from "./calendarEventInclusionRestores";
 export * from "./calendarSyncState";
 export * from "./emailProposals";
 export * from "./emailContactCandidates";
+export * from "./newsletterInsights";
 export * from "./emailIntelPrompts";
 export * from "./correspondentIgnore";
 export * from "./notes";

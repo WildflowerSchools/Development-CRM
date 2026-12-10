@@ -671,6 +671,9 @@ export const emailProposalKindEnum = pgEnum("email_proposal_kind", [
   // relationship in the CRM. The proposal is review-only: accepting it
   // requires the reviewer to create a person first.
   "contact_candidate",
+  // A curated, non-promotional insight extracted from a bulk newsletter.
+  // This is intentionally separate from grant_opportunity mining.
+  "newsletter_insight",
 ]);
 
 // Lifecycle of an email_proposals row. `pending` is the review queue;
