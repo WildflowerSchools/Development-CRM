@@ -29,6 +29,8 @@ import type {
   ApplyRuleToPendingBody,
   ApplyRuleToPendingResult,
   BadRequestResponse,
+  ContactCandidateScanStart,
+  ContactCandidateSuppression,
   CreateEntityCodingRuleBody,
   CreateQuickbooksRuleBody,
   DerivationHealthReport,
@@ -96,7 +98,222 @@ const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKe
   return result;
 };
 
-export const getAdminListEmailIntelPromptsUrl = () => {
+export const getAdminListContactCandidateSuppressionsUrl = () => {
+
+
+
+
+  return `/api/admin/contact-candidate-suppressions`
+}
+
+/**
+ * @summary List People worth knowing sender suppressions (admin only).
+ */
+export const adminListContactCandidateSuppressions = async ( options?: Parameters<typeof customFetch>[1]): Promise<ContactCandidateSuppression[]> => {
+
+  return customFetch<ContactCandidateSuppression[]>(getAdminListContactCandidateSuppressionsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getAdminListContactCandidateSuppressionsQueryKey = () => {
+    return [
+    `/api/admin/contact-candidate-suppressions`
+    ] as const;
+    }
+
+
+export const getAdminListContactCandidateSuppressionsQueryOptions = <TData = Awaited<ReturnType<typeof adminListContactCandidateSuppressions>>, TError = ErrorType<void>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof adminListContactCandidateSuppressions>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getAdminListContactCandidateSuppressionsQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof adminListContactCandidateSuppressions>>> = ({ signal }) => adminListContactCandidateSuppressions({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof adminListContactCandidateSuppressions>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type AdminListContactCandidateSuppressionsQueryResult = NonNullable<Awaited<ReturnType<typeof adminListContactCandidateSuppressions>>>
+export type AdminListContactCandidateSuppressionsQueryError = ErrorType<void>
+
+
+/** @summary List People worth knowing sender suppressions (admin only). */
+export function useAdminListContactCandidateSuppressions<TData = Awaited<ReturnType<typeof adminListContactCandidateSuppressions>>, TError = ErrorType<void>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof adminListContactCandidateSuppressions>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getAdminListContactCandidateSuppressionsQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getAdminDeleteContactCandidateSuppressionUrl = (senderEmail: string,) => {
+
+
+
+
+  return `/api/admin/contact-candidate-suppressions/${senderEmail}`
+}
+
+/**
+ * @summary Remove a People worth knowing sender suppression (admin only).
+ */
+export const adminDeleteContactCandidateSuppression = async (senderEmail: string, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+  return customFetch<void>(getAdminDeleteContactCandidateSuppressionUrl(senderEmail),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+
+export const getAdminDeleteContactCandidateSuppressionMutationKey = () => ['adminDeleteContactCandidateSuppression'] as const;
+
+export const getAdminDeleteContactCandidateSuppressionMutationOptions = <TError = ErrorType<void | NotFoundResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof adminDeleteContactCandidateSuppression>>, TError,AdminDeleteContactCandidateSuppressionMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof adminDeleteContactCandidateSuppression>>, TError,AdminDeleteContactCandidateSuppressionMutationVariables, TContext> => {
+
+const mutationKey = getAdminDeleteContactCandidateSuppressionMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof adminDeleteContactCandidateSuppression>>, AdminDeleteContactCandidateSuppressionMutationVariables> = (props) => {
+          const {senderEmail} = props ?? {};
+
+          return  adminDeleteContactCandidateSuppression(senderEmail,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type AdminDeleteContactCandidateSuppressionMutationResult = NonNullable<Awaited<ReturnType<typeof adminDeleteContactCandidateSuppression>>>
+
+    export type AdminDeleteContactCandidateSuppressionMutationError = ErrorType<void | NotFoundResponse>
+    export type AdminDeleteContactCandidateSuppressionMutationVariables = {senderEmail: string}
+
+    /** @summary Remove a People worth knowing sender suppression (admin only). */
+export const useAdminDeleteContactCandidateSuppression = <TError = ErrorType<void | NotFoundResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof adminDeleteContactCandidateSuppression>>, TError,AdminDeleteContactCandidateSuppressionMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof adminDeleteContactCandidateSuppression>>,
+        TError,
+        AdminDeleteContactCandidateSuppressionMutationVariables,
+        TContext
+      > => {
+      return useMutation(getAdminDeleteContactCandidateSuppressionMutationOptions(options));
+    }
+    export const getAdminScanRecentContactCandidatesUrl = () => {
+
+
+
+
+  return `/api/admin/contact-candidates/scan-recent`
+}
+
+/**
+ * @summary Start a bounded background scan of the last 30 days of skipped received mail (admin only).
+ */
+export const adminScanRecentContactCandidates = async ( options?: Parameters<typeof customFetch>[1]): Promise<ContactCandidateScanStart> => {
+
+  return customFetch<ContactCandidateScanStart>(getAdminScanRecentContactCandidatesUrl(),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getAdminScanRecentContactCandidatesMutationKey = () => ['adminScanRecentContactCandidates'] as const;
+
+export const getAdminScanRecentContactCandidatesMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof adminScanRecentContactCandidates>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof adminScanRecentContactCandidates>>, TError,void, TContext> => {
+
+const mutationKey = getAdminScanRecentContactCandidatesMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof adminScanRecentContactCandidates>>, void> = () => {
+
+
+          return  adminScanRecentContactCandidates(requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type AdminScanRecentContactCandidatesMutationResult = NonNullable<Awaited<ReturnType<typeof adminScanRecentContactCandidates>>>
+
+    export type AdminScanRecentContactCandidatesMutationError = ErrorType<void>
+
+
+    /** @summary Start a bounded background scan of the last 30 days of skipped received mail (admin only). */
+export const useAdminScanRecentContactCandidates = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof adminScanRecentContactCandidates>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof adminScanRecentContactCandidates>>,
+        TError,
+        void,
+        TContext
+      > => {
+      return useMutation(getAdminScanRecentContactCandidatesMutationOptions(options));
+    }
+    export const getAdminListEmailIntelPromptsUrl = () => {
 
 
 

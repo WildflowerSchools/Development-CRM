@@ -12587,6 +12587,7 @@ export const EmailProposalKind = {
   grant_opportunity: 'grant_opportunity',
   thank_you_acknowledgment: 'thank_you_acknowledgment',
   wildflower_update: 'wildflower_update',
+  contact_candidate: 'contact_candidate',
 } as const;
 
 export type EmailProposalStatus = typeof EmailProposalStatus[keyof typeof EmailProposalStatus];
@@ -12599,7 +12600,57 @@ export const EmailProposalStatus = {
   ignored: 'ignored',
 } as const;
 
-export type EmailProposalPayload = { [key: string]: unknown };
+export type ContactCandidateProposalPayloadCategory = typeof ContactCandidateProposalPayloadCategory[keyof typeof ContactCandidateProposalPayloadCategory];
+
+
+export const ContactCandidateProposalPayloadCategory = {
+  program_officer_or_foundation_staff: 'program_officer_or_foundation_staff',
+  government_or_congressional_staff: 'government_or_congressional_staff',
+  policy_partner_or_coalition_ask: 'policy_partner_or_coalition_ask',
+  potential_individual_donor: 'potential_individual_donor',
+  school_or_network_partner: 'school_or_network_partner',
+  vendor_or_sales: 'vendor_or_sales',
+  other: 'other',
+} as const;
+
+export interface ContactCandidateSourceMessage {
+  mailboxUserId: string;
+  gmailMessageId: string;
+  /** @nullable */
+  subject?: string | null;
+  sentAt: string;
+  /** @nullable */
+  excerpt?: string | null;
+  /** @nullable */
+  signatureBlock?: string | null;
+}
+
+export interface ContactCandidateProposalPayload {
+  /**
+     * @minimum 0
+     * @maximum 100
+     */
+  likelihood: number;
+  category: ContactCandidateProposalPayloadCategory;
+  /** @nullable */
+  suggestedFirstName?: string | null;
+  /** @nullable */
+  suggestedLastName?: string | null;
+  /** @nullable */
+  suggestedTitle?: string | null;
+  /** @nullable */
+  suggestedOrganizationName?: string | null;
+  /** @nullable */
+  suggestedOrganizationId?: string | null;
+  /** @maxLength 800 */
+  rationale: string;
+  model: string;
+  scoredAt: string;
+  sourceMessages: ContactCandidateSourceMessage[];
+  [key: string]: unknown;
+ }
+
+export type EmailProposalPayload = ContactCandidateProposalPayload | { [key: string]: unknown };
 
 export type ProposedActionType = typeof ProposedActionType[keyof typeof ProposedActionType];
 
@@ -12721,6 +12772,11 @@ export interface AcceptEmailProposalBody {
   reviewerNote?: string | null;
   /** @nullable */
   selectedActionIndexes?: number[] | null;
+  /**
+     * Required only when accepting a contact_candidate after the reviewer has created the person through the normal form.
+     * @nullable
+     */
+  createdPersonId?: string | null;
   [key: string]: unknown;
  }
 
@@ -12732,6 +12788,24 @@ export interface RejectEmailProposalBody {
 export interface ReviseEmailProposalBody {
   /** @minLength 1 */
   reviewerGuidance: string;
+}
+
+export interface ContactCandidateSuppression {
+  senderEmail: string;
+  /** @nullable */
+  createdByUserId: string | null;
+  /** @nullable */
+  reason: string | null;
+  createdAt: string;
+}
+
+export interface ContactCandidateScanStart {
+  started: boolean;
+  days: number;
+  scanned: number;
+  queued: number;
+  skipped: number;
+  errors: number;
 }
 
 export type TaskProposalStatus = typeof TaskProposalStatus[keyof typeof TaskProposalStatus];

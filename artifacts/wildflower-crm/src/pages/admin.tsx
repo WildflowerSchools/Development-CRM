@@ -1932,6 +1932,7 @@ const PROMPT_KIND_LABELS: Record<EmailProposalKind, string> = {
   grant_opportunity: "Grant opportunity",
   thank_you_acknowledgment: "Thank-you ack",
   wildflower_update: "Wildflower update",
+  contact_candidate: "Person worth knowing",
 };
 
 const ORIGIN_LABELS: Record<EmailIntelPrompt["origin"], string> = {

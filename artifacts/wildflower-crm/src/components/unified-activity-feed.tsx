@@ -208,6 +208,7 @@ const PROPOSAL_KIND_LABEL: Record<EmailProposalKind, string> = {
   grant_opportunity: "Grant opportunity",
   thank_you_acknowledgment: "Thank-you acknowledgment",
   wildflower_update: "Wildflower update",
+  contact_candidate: "Person worth knowing",
 };
 
 const TASK_STATUS_LABEL: Record<TaskStatus, string> = {

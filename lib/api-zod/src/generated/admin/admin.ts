@@ -9,6 +9,38 @@ import * as zod from 'zod';
 
 
 /**
+ * @summary List People worth knowing sender suppressions (admin only).
+ */
+export const AdminListContactCandidateSuppressionsResponseItem = zod.object({
+  "senderEmail": zod.email(),
+  "createdByUserId": zod.string().nullable(),
+  "reason": zod.string().nullable(),
+  "createdAt": zod.iso.datetime({"offset":true})
+})
+export const AdminListContactCandidateSuppressionsResponse = zod.array(AdminListContactCandidateSuppressionsResponseItem)
+
+/**
+ * @summary Remove a People worth knowing sender suppression (admin only).
+ */
+export const AdminDeleteContactCandidateSuppressionParams = zod.object({
+  "senderEmail": zod.email()
+})
+
+export const AdminDeleteContactCandidateSuppressionResponse = zod.void()
+
+/**
+ * @summary Start a bounded background scan of the last 30 days of skipped received mail (admin only).
+ */
+export const AdminScanRecentContactCandidatesResponse = zod.object({
+  "started": zod.boolean(),
+  "days": zod.int(),
+  "scanned": zod.int(),
+  "queued": zod.int(),
+  "skipped": zod.int(),
+  "errors": zod.int()
+})
+
+/**
  * @summary Per-(signal type, review phase) review prompts — active + draft + history (admin only)
  */
 export const AdminListEmailIntelPromptsResponse = zod.object({
@@ -168,7 +200,7 @@ export const adminListEmailIntelFeedbackQueryPageMin = 1;
 
 
 export const AdminListEmailIntelFeedbackQueryParams = zod.object({
-  "kind": zod.enum(['linkedin_job_change', 'auto_responder_move', 'bounce_invalid', 'bounce_soft', 'signature_update', 'grant_opportunity', 'thank_you_acknowledgment', 'wildflower_update']).optional(),
+  "kind": zod.enum(['linkedin_job_change', 'auto_responder_move', 'bounce_invalid', 'bounce_soft', 'signature_update', 'grant_opportunity', 'thank_you_acknowledgment', 'wildflower_update', 'contact_candidate']).optional(),
   "status": zod.enum(['pending', 'applied', 'rejected', 'ignored']).optional(),
   "reviewerSource": zod.enum(['all', 'real']).default(adminListEmailIntelFeedbackQueryReviewerSourceDefault).describe('Filter the feed by who resolved each proposal. `all` (default) returns every resolved proposal. `real` excludes feedback authored by automated test accounts (the "Test Dev"/"Test Admin" users auto-provisioned during end-to-end test runs), leaving only feedback from real human reviewers.\n'),
   "limit": zod.coerce.number().int().min(adminListEmailIntelFeedbackQueryLimitMin).max(adminListEmailIntelFeedbackQueryLimitMax).default(adminListEmailIntelFeedbackQueryLimitDefault),
@@ -178,7 +210,7 @@ export const AdminListEmailIntelFeedbackQueryParams = zod.object({
 export const AdminListEmailIntelFeedbackResponse = zod.object({
   "data": zod.array(zod.object({
   "id": zod.string(),
-  "kind": zod.enum(['linkedin_job_change', 'auto_responder_move', 'bounce_invalid', 'bounce_soft', 'signature_update', 'grant_opportunity', 'thank_you_acknowledgment', 'wildflower_update']),
+  "kind": zod.enum(['linkedin_job_change', 'auto_responder_move', 'bounce_invalid', 'bounce_soft', 'signature_update', 'grant_opportunity', 'thank_you_acknowledgment', 'wildflower_update', 'contact_candidate']),
   "status": zod.enum(['pending', 'applied', 'rejected', 'ignored']),
   "reviewerNote": zod.string().nullish(),
   "mailboxUserId": zod.string(),

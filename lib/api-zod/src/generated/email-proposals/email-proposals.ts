@@ -18,7 +18,7 @@ export const listEmailProposalsQueryPageMin = 1;
 
 
 export const ListEmailProposalsQueryParams = zod.object({
-  "kind": zod.enum(['linkedin_job_change', 'auto_responder_move', 'bounce_invalid', 'bounce_soft', 'signature_update', 'grant_opportunity', 'thank_you_acknowledgment', 'wildflower_update']).optional(),
+  "kind": zod.enum(['linkedin_job_change', 'auto_responder_move', 'bounce_invalid', 'bounce_soft', 'signature_update', 'grant_opportunity', 'thank_you_acknowledgment', 'wildflower_update', 'contact_candidate']).optional(),
   "status": zod.enum(['pending', 'applied', 'rejected', 'ignored']).optional(),
   "mailboxUserId": zod.coerce.string().optional(),
   "allMailboxes": zod.coerce.boolean().optional().describe('Admin-only: when true, list proposals across ALL synced mailboxes (each row carries mailboxUserName). Ignored for non-admins — they only ever see their own mailbox.'),
@@ -29,12 +29,19 @@ export const ListEmailProposalsQueryParams = zod.object({
   "page": zod.coerce.number().int().min(listEmailProposalsQueryPageMin).default(listEmailProposalsQueryPageDefault)
 })
 
+export const listEmailProposalsResponseDataItemPayloadOneLikelihoodMin = 0;
+export const listEmailProposalsResponseDataItemPayloadOneLikelihoodMax = 100;
+
+export const listEmailProposalsResponseDataItemPayloadOneRationaleMax = 800;
+
+
+
 export const ListEmailProposalsResponse = zod.object({
   "data": zod.array(zod.object({
   "id": zod.string(),
   "mailboxUserId": zod.string(),
   "mailboxUserName": zod.string().nullish().describe('Denormalized display name of the mailbox user.'),
-  "kind": zod.enum(['linkedin_job_change', 'auto_responder_move', 'bounce_invalid', 'bounce_soft', 'signature_update', 'grant_opportunity', 'thank_you_acknowledgment', 'wildflower_update']),
+  "kind": zod.enum(['linkedin_job_change', 'auto_responder_move', 'bounce_invalid', 'bounce_soft', 'signature_update', 'grant_opportunity', 'thank_you_acknowledgment', 'wildflower_update', 'contact_candidate']),
   "status": zod.enum(['pending', 'applied', 'rejected', 'ignored']),
   "sourceMessageId": zod.string().nullish(),
   "targetPersonId": zod.string().nullish(),
@@ -44,7 +51,26 @@ export const ListEmailProposalsResponse = zod.object({
   "subjectName": zod.string().nullish(),
   "subjectDomain": zod.string().nullish(),
   "emailSentAt": zod.iso.datetime({"offset":true}).nullish(),
-  "payload": zod.record(zod.string(), zod.unknown()),
+  "payload": zod.union([zod.looseObject({
+  "likelihood": zod.int().min(listEmailProposalsResponseDataItemPayloadOneLikelihoodMin).max(listEmailProposalsResponseDataItemPayloadOneLikelihoodMax),
+  "category": zod.enum(['program_officer_or_foundation_staff', 'government_or_congressional_staff', 'policy_partner_or_coalition_ask', 'potential_individual_donor', 'school_or_network_partner', 'vendor_or_sales', 'other']),
+  "suggestedFirstName": zod.string().nullish(),
+  "suggestedLastName": zod.string().nullish(),
+  "suggestedTitle": zod.string().nullish(),
+  "suggestedOrganizationName": zod.string().nullish(),
+  "suggestedOrganizationId": zod.string().nullish(),
+  "rationale": zod.string().max(listEmailProposalsResponseDataItemPayloadOneRationaleMax),
+  "model": zod.string(),
+  "scoredAt": zod.iso.datetime({"offset":true}),
+  "sourceMessages": zod.array(zod.object({
+  "mailboxUserId": zod.string(),
+  "gmailMessageId": zod.string(),
+  "subject": zod.string().nullish(),
+  "sentAt": zod.iso.datetime({"offset":true}),
+  "excerpt": zod.string().nullish(),
+  "signatureBlock": zod.string().nullish()
+}))
+}),zod.record(zod.string(), zod.unknown())]),
   "proposedActions": zod.array(zod.looseObject({
   "type": zod.enum(['deactivate_per', 'create_per', 'create_person_with_per', 'add_email', 'set_primary_email', 'mark_email_invalid', 'create_grant_opportunity']),
   "reason": zod.string()
@@ -74,7 +100,7 @@ export const ListEmailProposalsResponse = zod.object({
 
 export const GetEmailProposalSummaryResponse = zod.object({
   "byKind": zod.array(zod.object({
-  "kind": zod.enum(['linkedin_job_change', 'auto_responder_move', 'bounce_invalid', 'bounce_soft', 'signature_update', 'grant_opportunity', 'thank_you_acknowledgment', 'wildflower_update']),
+  "kind": zod.enum(['linkedin_job_change', 'auto_responder_move', 'bounce_invalid', 'bounce_soft', 'signature_update', 'grant_opportunity', 'thank_you_acknowledgment', 'wildflower_update', 'contact_candidate']),
   "pending": zod.int()
 })),
   "totalPending": zod.int()
@@ -86,14 +112,22 @@ export const AcceptEmailProposalParams = zod.object({
 
 export const AcceptEmailProposalBody = zod.looseObject({
   "reviewerNote": zod.string().nullish(),
-  "selectedActionIndexes": zod.array(zod.int()).nullish()
+  "selectedActionIndexes": zod.array(zod.int()).nullish(),
+  "createdPersonId": zod.string().nullish().describe('Required only when accepting a contact_candidate after the reviewer has created the person through the normal form.')
 })
+
+export const acceptEmailProposalResponsePayloadOneLikelihoodMin = 0;
+export const acceptEmailProposalResponsePayloadOneLikelihoodMax = 100;
+
+export const acceptEmailProposalResponsePayloadOneRationaleMax = 800;
+
+
 
 export const AcceptEmailProposalResponse = zod.object({
   "id": zod.string(),
   "mailboxUserId": zod.string(),
   "mailboxUserName": zod.string().nullish().describe('Denormalized display name of the mailbox user.'),
-  "kind": zod.enum(['linkedin_job_change', 'auto_responder_move', 'bounce_invalid', 'bounce_soft', 'signature_update', 'grant_opportunity', 'thank_you_acknowledgment', 'wildflower_update']),
+  "kind": zod.enum(['linkedin_job_change', 'auto_responder_move', 'bounce_invalid', 'bounce_soft', 'signature_update', 'grant_opportunity', 'thank_you_acknowledgment', 'wildflower_update', 'contact_candidate']),
   "status": zod.enum(['pending', 'applied', 'rejected', 'ignored']),
   "sourceMessageId": zod.string().nullish(),
   "targetPersonId": zod.string().nullish(),
@@ -103,7 +137,26 @@ export const AcceptEmailProposalResponse = zod.object({
   "subjectName": zod.string().nullish(),
   "subjectDomain": zod.string().nullish(),
   "emailSentAt": zod.iso.datetime({"offset":true}).nullish(),
-  "payload": zod.record(zod.string(), zod.unknown()),
+  "payload": zod.union([zod.looseObject({
+  "likelihood": zod.int().min(acceptEmailProposalResponsePayloadOneLikelihoodMin).max(acceptEmailProposalResponsePayloadOneLikelihoodMax),
+  "category": zod.enum(['program_officer_or_foundation_staff', 'government_or_congressional_staff', 'policy_partner_or_coalition_ask', 'potential_individual_donor', 'school_or_network_partner', 'vendor_or_sales', 'other']),
+  "suggestedFirstName": zod.string().nullish(),
+  "suggestedLastName": zod.string().nullish(),
+  "suggestedTitle": zod.string().nullish(),
+  "suggestedOrganizationName": zod.string().nullish(),
+  "suggestedOrganizationId": zod.string().nullish(),
+  "rationale": zod.string().max(acceptEmailProposalResponsePayloadOneRationaleMax),
+  "model": zod.string(),
+  "scoredAt": zod.iso.datetime({"offset":true}),
+  "sourceMessages": zod.array(zod.object({
+  "mailboxUserId": zod.string(),
+  "gmailMessageId": zod.string(),
+  "subject": zod.string().nullish(),
+  "sentAt": zod.iso.datetime({"offset":true}),
+  "excerpt": zod.string().nullish(),
+  "signatureBlock": zod.string().nullish()
+}))
+}),zod.record(zod.string(), zod.unknown())]),
   "proposedActions": zod.array(zod.looseObject({
   "type": zod.enum(['deactivate_per', 'create_per', 'create_person_with_per', 'add_email', 'set_primary_email', 'mark_email_invalid', 'create_grant_opportunity']),
   "reason": zod.string()
@@ -133,11 +186,18 @@ export const RejectEmailProposalBody = zod.object({
   "reviewerNote": zod.string().nullish()
 })
 
+export const rejectEmailProposalResponsePayloadOneLikelihoodMin = 0;
+export const rejectEmailProposalResponsePayloadOneLikelihoodMax = 100;
+
+export const rejectEmailProposalResponsePayloadOneRationaleMax = 800;
+
+
+
 export const RejectEmailProposalResponse = zod.object({
   "id": zod.string(),
   "mailboxUserId": zod.string(),
   "mailboxUserName": zod.string().nullish().describe('Denormalized display name of the mailbox user.'),
-  "kind": zod.enum(['linkedin_job_change', 'auto_responder_move', 'bounce_invalid', 'bounce_soft', 'signature_update', 'grant_opportunity', 'thank_you_acknowledgment', 'wildflower_update']),
+  "kind": zod.enum(['linkedin_job_change', 'auto_responder_move', 'bounce_invalid', 'bounce_soft', 'signature_update', 'grant_opportunity', 'thank_you_acknowledgment', 'wildflower_update', 'contact_candidate']),
   "status": zod.enum(['pending', 'applied', 'rejected', 'ignored']),
   "sourceMessageId": zod.string().nullish(),
   "targetPersonId": zod.string().nullish(),
@@ -147,7 +207,26 @@ export const RejectEmailProposalResponse = zod.object({
   "subjectName": zod.string().nullish(),
   "subjectDomain": zod.string().nullish(),
   "emailSentAt": zod.iso.datetime({"offset":true}).nullish(),
-  "payload": zod.record(zod.string(), zod.unknown()),
+  "payload": zod.union([zod.looseObject({
+  "likelihood": zod.int().min(rejectEmailProposalResponsePayloadOneLikelihoodMin).max(rejectEmailProposalResponsePayloadOneLikelihoodMax),
+  "category": zod.enum(['program_officer_or_foundation_staff', 'government_or_congressional_staff', 'policy_partner_or_coalition_ask', 'potential_individual_donor', 'school_or_network_partner', 'vendor_or_sales', 'other']),
+  "suggestedFirstName": zod.string().nullish(),
+  "suggestedLastName": zod.string().nullish(),
+  "suggestedTitle": zod.string().nullish(),
+  "suggestedOrganizationName": zod.string().nullish(),
+  "suggestedOrganizationId": zod.string().nullish(),
+  "rationale": zod.string().max(rejectEmailProposalResponsePayloadOneRationaleMax),
+  "model": zod.string(),
+  "scoredAt": zod.iso.datetime({"offset":true}),
+  "sourceMessages": zod.array(zod.object({
+  "mailboxUserId": zod.string(),
+  "gmailMessageId": zod.string(),
+  "subject": zod.string().nullish(),
+  "sentAt": zod.iso.datetime({"offset":true}),
+  "excerpt": zod.string().nullish(),
+  "signatureBlock": zod.string().nullish()
+}))
+}),zod.record(zod.string(), zod.unknown())]),
   "proposedActions": zod.array(zod.looseObject({
   "type": zod.enum(['deactivate_per', 'create_per', 'create_person_with_per', 'add_email', 'set_primary_email', 'mark_email_invalid', 'create_grant_opportunity']),
   "reason": zod.string()
@@ -176,11 +255,18 @@ export const RetryEmailProposalParams = zod.object({
   "id": zod.coerce.string()
 })
 
+export const retryEmailProposalResponsePayloadOneLikelihoodMin = 0;
+export const retryEmailProposalResponsePayloadOneLikelihoodMax = 100;
+
+export const retryEmailProposalResponsePayloadOneRationaleMax = 800;
+
+
+
 export const RetryEmailProposalResponse = zod.object({
   "id": zod.string(),
   "mailboxUserId": zod.string(),
   "mailboxUserName": zod.string().nullish().describe('Denormalized display name of the mailbox user.'),
-  "kind": zod.enum(['linkedin_job_change', 'auto_responder_move', 'bounce_invalid', 'bounce_soft', 'signature_update', 'grant_opportunity', 'thank_you_acknowledgment', 'wildflower_update']),
+  "kind": zod.enum(['linkedin_job_change', 'auto_responder_move', 'bounce_invalid', 'bounce_soft', 'signature_update', 'grant_opportunity', 'thank_you_acknowledgment', 'wildflower_update', 'contact_candidate']),
   "status": zod.enum(['pending', 'applied', 'rejected', 'ignored']),
   "sourceMessageId": zod.string().nullish(),
   "targetPersonId": zod.string().nullish(),
@@ -190,7 +276,26 @@ export const RetryEmailProposalResponse = zod.object({
   "subjectName": zod.string().nullish(),
   "subjectDomain": zod.string().nullish(),
   "emailSentAt": zod.iso.datetime({"offset":true}).nullish(),
-  "payload": zod.record(zod.string(), zod.unknown()),
+  "payload": zod.union([zod.looseObject({
+  "likelihood": zod.int().min(retryEmailProposalResponsePayloadOneLikelihoodMin).max(retryEmailProposalResponsePayloadOneLikelihoodMax),
+  "category": zod.enum(['program_officer_or_foundation_staff', 'government_or_congressional_staff', 'policy_partner_or_coalition_ask', 'potential_individual_donor', 'school_or_network_partner', 'vendor_or_sales', 'other']),
+  "suggestedFirstName": zod.string().nullish(),
+  "suggestedLastName": zod.string().nullish(),
+  "suggestedTitle": zod.string().nullish(),
+  "suggestedOrganizationName": zod.string().nullish(),
+  "suggestedOrganizationId": zod.string().nullish(),
+  "rationale": zod.string().max(retryEmailProposalResponsePayloadOneRationaleMax),
+  "model": zod.string(),
+  "scoredAt": zod.iso.datetime({"offset":true}),
+  "sourceMessages": zod.array(zod.object({
+  "mailboxUserId": zod.string(),
+  "gmailMessageId": zod.string(),
+  "subject": zod.string().nullish(),
+  "sentAt": zod.iso.datetime({"offset":true}),
+  "excerpt": zod.string().nullish(),
+  "signatureBlock": zod.string().nullish()
+}))
+}),zod.record(zod.string(), zod.unknown())]),
   "proposedActions": zod.array(zod.looseObject({
   "type": zod.enum(['deactivate_per', 'create_per', 'create_person_with_per', 'add_email', 'set_primary_email', 'mark_email_invalid', 'create_grant_opportunity']),
   "reason": zod.string()
@@ -227,11 +332,18 @@ export const ReviseEmailProposalBody = zod.object({
   "reviewerGuidance": zod.string().min(reviseEmailProposalBodyReviewerGuidanceMin)
 })
 
+export const reviseEmailProposalResponsePayloadOneLikelihoodMin = 0;
+export const reviseEmailProposalResponsePayloadOneLikelihoodMax = 100;
+
+export const reviseEmailProposalResponsePayloadOneRationaleMax = 800;
+
+
+
 export const ReviseEmailProposalResponse = zod.object({
   "id": zod.string(),
   "mailboxUserId": zod.string(),
   "mailboxUserName": zod.string().nullish().describe('Denormalized display name of the mailbox user.'),
-  "kind": zod.enum(['linkedin_job_change', 'auto_responder_move', 'bounce_invalid', 'bounce_soft', 'signature_update', 'grant_opportunity', 'thank_you_acknowledgment', 'wildflower_update']),
+  "kind": zod.enum(['linkedin_job_change', 'auto_responder_move', 'bounce_invalid', 'bounce_soft', 'signature_update', 'grant_opportunity', 'thank_you_acknowledgment', 'wildflower_update', 'contact_candidate']),
   "status": zod.enum(['pending', 'applied', 'rejected', 'ignored']),
   "sourceMessageId": zod.string().nullish(),
   "targetPersonId": zod.string().nullish(),
@@ -241,7 +353,26 @@ export const ReviseEmailProposalResponse = zod.object({
   "subjectName": zod.string().nullish(),
   "subjectDomain": zod.string().nullish(),
   "emailSentAt": zod.iso.datetime({"offset":true}).nullish(),
-  "payload": zod.record(zod.string(), zod.unknown()),
+  "payload": zod.union([zod.looseObject({
+  "likelihood": zod.int().min(reviseEmailProposalResponsePayloadOneLikelihoodMin).max(reviseEmailProposalResponsePayloadOneLikelihoodMax),
+  "category": zod.enum(['program_officer_or_foundation_staff', 'government_or_congressional_staff', 'policy_partner_or_coalition_ask', 'potential_individual_donor', 'school_or_network_partner', 'vendor_or_sales', 'other']),
+  "suggestedFirstName": zod.string().nullish(),
+  "suggestedLastName": zod.string().nullish(),
+  "suggestedTitle": zod.string().nullish(),
+  "suggestedOrganizationName": zod.string().nullish(),
+  "suggestedOrganizationId": zod.string().nullish(),
+  "rationale": zod.string().max(reviseEmailProposalResponsePayloadOneRationaleMax),
+  "model": zod.string(),
+  "scoredAt": zod.iso.datetime({"offset":true}),
+  "sourceMessages": zod.array(zod.object({
+  "mailboxUserId": zod.string(),
+  "gmailMessageId": zod.string(),
+  "subject": zod.string().nullish(),
+  "sentAt": zod.iso.datetime({"offset":true}),
+  "excerpt": zod.string().nullish(),
+  "signatureBlock": zod.string().nullish()
+}))
+}),zod.record(zod.string(), zod.unknown())]),
   "proposedActions": zod.array(zod.looseObject({
   "type": zod.enum(['deactivate_per', 'create_per', 'create_person_with_per', 'add_email', 'set_primary_email', 'mark_email_invalid', 'create_grant_opportunity']),
   "reason": zod.string()
@@ -270,11 +401,18 @@ export const ReopenEmailProposalParams = zod.object({
   "id": zod.coerce.string()
 })
 
+export const reopenEmailProposalResponsePayloadOneLikelihoodMin = 0;
+export const reopenEmailProposalResponsePayloadOneLikelihoodMax = 100;
+
+export const reopenEmailProposalResponsePayloadOneRationaleMax = 800;
+
+
+
 export const ReopenEmailProposalResponse = zod.object({
   "id": zod.string(),
   "mailboxUserId": zod.string(),
   "mailboxUserName": zod.string().nullish().describe('Denormalized display name of the mailbox user.'),
-  "kind": zod.enum(['linkedin_job_change', 'auto_responder_move', 'bounce_invalid', 'bounce_soft', 'signature_update', 'grant_opportunity', 'thank_you_acknowledgment', 'wildflower_update']),
+  "kind": zod.enum(['linkedin_job_change', 'auto_responder_move', 'bounce_invalid', 'bounce_soft', 'signature_update', 'grant_opportunity', 'thank_you_acknowledgment', 'wildflower_update', 'contact_candidate']),
   "status": zod.enum(['pending', 'applied', 'rejected', 'ignored']),
   "sourceMessageId": zod.string().nullish(),
   "targetPersonId": zod.string().nullish(),
@@ -284,7 +422,26 @@ export const ReopenEmailProposalResponse = zod.object({
   "subjectName": zod.string().nullish(),
   "subjectDomain": zod.string().nullish(),
   "emailSentAt": zod.iso.datetime({"offset":true}).nullish(),
-  "payload": zod.record(zod.string(), zod.unknown()),
+  "payload": zod.union([zod.looseObject({
+  "likelihood": zod.int().min(reopenEmailProposalResponsePayloadOneLikelihoodMin).max(reopenEmailProposalResponsePayloadOneLikelihoodMax),
+  "category": zod.enum(['program_officer_or_foundation_staff', 'government_or_congressional_staff', 'policy_partner_or_coalition_ask', 'potential_individual_donor', 'school_or_network_partner', 'vendor_or_sales', 'other']),
+  "suggestedFirstName": zod.string().nullish(),
+  "suggestedLastName": zod.string().nullish(),
+  "suggestedTitle": zod.string().nullish(),
+  "suggestedOrganizationName": zod.string().nullish(),
+  "suggestedOrganizationId": zod.string().nullish(),
+  "rationale": zod.string().max(reopenEmailProposalResponsePayloadOneRationaleMax),
+  "model": zod.string(),
+  "scoredAt": zod.iso.datetime({"offset":true}),
+  "sourceMessages": zod.array(zod.object({
+  "mailboxUserId": zod.string(),
+  "gmailMessageId": zod.string(),
+  "subject": zod.string().nullish(),
+  "sentAt": zod.iso.datetime({"offset":true}),
+  "excerpt": zod.string().nullish(),
+  "signatureBlock": zod.string().nullish()
+}))
+}),zod.record(zod.string(), zod.unknown())]),
   "proposedActions": zod.array(zod.looseObject({
   "type": zod.enum(['deactivate_per', 'create_per', 'create_person_with_per', 'add_email', 'set_primary_email', 'mark_email_invalid', 'create_grant_opportunity']),
   "reason": zod.string()

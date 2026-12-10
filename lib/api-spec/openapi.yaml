@@ -1227,6 +1227,46 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ErrorResponse" }
+  /admin/contact-candidate-suppressions:
+    get:
+      operationId: adminListContactCandidateSuppressions
+      tags: [admin]
+      summary: List People worth knowing sender suppressions (admin only).
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/ContactCandidateSuppression" }
+        "403": { description: Admin required }
+  /admin/contact-candidate-suppressions/{senderEmail}:
+    delete:
+      operationId: adminDeleteContactCandidateSuppression
+      tags: [admin]
+      summary: Remove a People worth knowing sender suppression (admin only).
+      parameters:
+        - name: senderEmail
+          in: path
+          required: true
+          schema: { type: string, format: email }
+      responses:
+        "204": { description: Removed }
+        "403": { description: Admin required }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /admin/contact-candidates/scan-recent:
+    post:
+      operationId: adminScanRecentContactCandidates
+      tags: [admin]
+      summary: Start a bounded background scan of the last 30 days of skipped received mail (admin only).
+      responses:
+        "202":
+          description: Scan started, or an existing scan remains in progress.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ContactCandidateScanStart" }
+        "403": { description: Admin required }
 
   # ─── Task intelligence (AI-suggested next-step cultivation tasks) ────────────
   /task-proposals:
@@ -27321,6 +27361,7 @@ components:
           grant_opportunity,
           thank_you_acknowledgment,
           wildflower_update,
+          contact_candidate,
         ]
     EmailProposalStatus:
       type: string
@@ -27365,7 +27406,10 @@ components:
         # see when the email actually arrived. Nullable: legacy rows /
         # messages without a parseable Date fall back to createdAt.
         emailSentAt: { type: string, format: date-time, nullable: true }
-        payload: { type: object, additionalProperties: true }
+        payload:
+          anyOf:
+            - { $ref: "#/components/schemas/ContactCandidateProposalPayload" }
+            - { type: object, additionalProperties: true }
         proposedActions:
           {
             type: array,
@@ -27471,6 +27515,10 @@ components:
           type: array
           nullable: true
           items: { type: integer }
+        createdPersonId:
+          type: string
+          nullable: true
+          description: Required only when accepting a contact_candidate after the reviewer has created the person through the normal form.
     RejectEmailProposalBody:
       # Optional reviewer feedback captured at reject time. The whole
       # body is optional so existing clients that POST with no body keep
@@ -27487,6 +27535,61 @@ components:
       required: [reviewerGuidance]
       properties:
         reviewerGuidance: { type: string, minLength: 1 }
+    ContactCandidateSourceMessage:
+      type: object
+      required: [mailboxUserId, gmailMessageId, sentAt]
+      properties:
+        mailboxUserId: { type: string }
+        gmailMessageId: { type: string }
+        subject: { type: string, nullable: true }
+        sentAt: { type: string, format: date-time }
+        excerpt: { type: string, nullable: true }
+        signatureBlock: { type: string, nullable: true }
+    ContactCandidateProposalPayload:
+      type: object
+      additionalProperties: true
+      required: [likelihood, category, rationale, sourceMessages, model, scoredAt]
+      properties:
+        likelihood: { type: integer, minimum: 0, maximum: 100 }
+        category:
+          type: string
+          enum:
+            - program_officer_or_foundation_staff
+            - government_or_congressional_staff
+            - policy_partner_or_coalition_ask
+            - potential_individual_donor
+            - school_or_network_partner
+            - vendor_or_sales
+            - other
+        suggestedFirstName: { type: string, nullable: true }
+        suggestedLastName: { type: string, nullable: true }
+        suggestedTitle: { type: string, nullable: true }
+        suggestedOrganizationName: { type: string, nullable: true }
+        suggestedOrganizationId: { type: string, nullable: true }
+        rationale: { type: string, maxLength: 800 }
+        model: { type: string }
+        scoredAt: { type: string, format: date-time }
+        sourceMessages:
+          type: array
+          items: { $ref: "#/components/schemas/ContactCandidateSourceMessage" }
+    ContactCandidateSuppression:
+      type: object
+      required: [senderEmail, createdByUserId, reason, createdAt]
+      properties:
+        senderEmail: { type: string, format: email }
+        createdByUserId: { type: string, nullable: true }
+        reason: { type: string, nullable: true }
+        createdAt: { type: string, format: date-time }
+    ContactCandidateScanStart:
+      type: object
+      required: [started, days, scanned, queued, skipped, errors]
+      properties:
+        started: { type: boolean }
+        days: { type: integer }
+        scanned: { type: integer }
+        queued: { type: integer }
+        skipped: { type: integer }
+        errors: { type: integer }
 
     # ─── Task intelligence ──────────────────────────────────────────────────────
     TaskProposalStatus:

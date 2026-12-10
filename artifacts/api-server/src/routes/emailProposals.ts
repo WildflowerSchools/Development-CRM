@@ -2,6 +2,7 @@ import { Router, type IRouter } from "express";
 import { nonDraftEmailSql } from "../lib/emailDeliveryState";
 import { db } from "@workspace/db";
 import {
+  emailContactCandidateSuppressions,
   emailProposals,
   emails,
   people,
@@ -29,6 +30,11 @@ import { invalidateStaffDefaultSuppressionCache } from "../lib/emailMatcher";
 import { emailMessages, giftsAndPayments } from "@workspace/db/schema";
 import { proposeActionsForProposal } from "../lib/proposeActions";
 import { organizationActivityScalarScope } from "../lib/organizationActivityScope";
+import { requireAdmin } from "../lib/archive";
+import {
+  CONTACT_CANDIDATE_SCAN_DAYS,
+  startRecentContactCandidateScan,
+} from "../lib/contactCandidateScan";
 
 /**
  * Email-intelligence proposal queue.
@@ -254,6 +260,65 @@ router.post(
     // race deterministically. Action dispatcher errors abort the
     // transaction so partial mutations never land.
     const outcome = await db.transaction(async (tx) => {
+      const proposalId = paramId(req);
+      const [candidateForAcceptance] = await tx
+        .select({
+          id: emailProposals.id,
+          kind: emailProposals.kind,
+          subjectEmail: emailProposals.subjectEmail,
+        })
+        .from(emailProposals)
+        .where(and(...proposalMutationScope(user, proposalId)))
+        .limit(1);
+      if (candidateForAcceptance?.kind === "contact_candidate") {
+        const contactCandidateBody = body as Record<string, unknown>;
+        const createdPersonIdValue = contactCandidateBody.createdPersonId;
+        const createdPersonId =
+          typeof createdPersonIdValue === "string" ? createdPersonIdValue.trim() : "";
+        if (!createdPersonId || !candidateForAcceptance.subjectEmail) {
+          throw new ProposalSelectionError(
+            "A contact candidate can be accepted only after selecting the person created with the candidate email.",
+          );
+        }
+        const [personEmail] = await tx
+          .select({ id: emails.id })
+          .from(emails)
+          .where(
+            and(
+              eq(emails.personId, createdPersonId),
+              eq(
+                sql<string>`lower(trim(${emails.email}))`,
+                candidateForAcceptance.subjectEmail.trim().toLowerCase(),
+              ),
+            ),
+          )
+          .limit(1);
+        if (!personEmail) {
+          throw new ProposalSelectionError(
+            "The selected person does not have the candidate's email address.",
+          );
+        }
+        const [accepted] = await tx
+          .update(emailProposals)
+          .set({
+            status: "applied",
+            resolvedAt: new Date(),
+            resolvedByUserId: user.id,
+            ...(reviewerNote
+              ? { reviewerNote: appendReviewerNoteSql(reviewerNote) }
+              : {}),
+            updatedAt: new Date(),
+          })
+          .where(
+            and(
+              ...proposalMutationScope(user, proposalId),
+              eq(emailProposals.status, "pending"),
+            ),
+          )
+          .returning();
+        if (!accepted) return undefined;
+        return { proposal: accepted, applyResults: [] as ApplyActionResult[] };
+      }
       const [claimed] = await tx
         .update(emailProposals)
         .set({
@@ -269,7 +334,7 @@ router.post(
         })
         .where(
           and(
-            ...proposalMutationScope(user, paramId(req)),
+            ...proposalMutationScope(user, proposalId),
             eq(emailProposals.status, "pending"),
           ),
         )
@@ -502,28 +567,69 @@ router.post(
       ? rawNote.trim()
       : null;
     const [row] = await db
-      .update(emailProposals)
-      .set({
-        status: "rejected",
-        resolvedAt: new Date(),
-        resolvedByUserId: user.id,
-        // Append so earlier "propose alternative" comments survive the
-        // verdict; leave the column untouched when no note was given.
-        ...(reviewerNote
-          ? { reviewerNote: appendReviewerNoteSql(reviewerNote) }
-          : {}),
-        updatedAt: new Date(),
-      })
-      .where(
-        and(
-          ...proposalMutationScope(user, paramId(req)),
-          eq(emailProposals.status, "pending"),
-        ),
-      )
-      .returning();
-    if (row) {
-      res.json(row);
-      return;
+      .select()
+      .from(emailProposals)
+      .where(and(...proposalMutationScope(user, paramId(req))))
+      .limit(1);
+    if (row?.kind === "contact_candidate") {
+      const dismissed = await db.transaction(async (tx) => {
+        const [updated] = await tx
+          .update(emailProposals)
+          .set({
+            status: "rejected",
+            resolvedAt: new Date(),
+            resolvedByUserId: user.id,
+            ...(reviewerNote
+              ? { reviewerNote: appendReviewerNoteSql(reviewerNote) }
+              : {}),
+            updatedAt: new Date(),
+          })
+          .where(
+            and(
+              ...proposalMutationScope(user, paramId(req)),
+              eq(emailProposals.status, "pending"),
+            ),
+          )
+          .returning();
+        if (updated?.subjectEmail) {
+          await tx
+            .insert(emailContactCandidateSuppressions)
+            .values({
+              senderEmail: updated.subjectEmail.trim().toLowerCase(),
+              createdByUserId: user.id,
+              reason: reviewerNote,
+            })
+            .onConflictDoNothing();
+        }
+        return updated;
+      });
+      if (dismissed) {
+        res.json(dismissed);
+        return;
+      }
+    } else {
+      const [rejected] = await db
+        .update(emailProposals)
+        .set({
+          status: "rejected",
+          resolvedAt: new Date(),
+          resolvedByUserId: user.id,
+          ...(reviewerNote
+            ? { reviewerNote: appendReviewerNoteSql(reviewerNote) }
+            : {}),
+          updatedAt: new Date(),
+        })
+        .where(
+          and(
+            ...proposalMutationScope(user, paramId(req)),
+            eq(emailProposals.status, "pending"),
+          ),
+        )
+        .returning();
+      if (rejected) {
+        res.json(rejected);
+        return;
+      }
     }
     // Same idempotency story as accept: re-reject of an already-rejected
     // row is a no-op; other terminal states get a clear 409.
@@ -541,6 +647,56 @@ router.post(
       error: "proposal_not_pending",
       status: existing.status,
       message: `Cannot reject proposal in status '${existing.status}'.`,
+    });
+  }),
+);
+
+router.get(
+  "/admin/contact-candidate-suppressions",
+  asyncHandler(async (req, res) => {
+    if (!requireAdmin(req, res)) return;
+    const rows = await db
+      .select()
+      .from(emailContactCandidateSuppressions)
+      .orderBy(desc(emailContactCandidateSuppressions.createdAt));
+    res.json(rows);
+  }),
+);
+
+router.delete(
+  "/admin/contact-candidate-suppressions/:senderEmail",
+  asyncHandler(async (req, res) => {
+    if (!requireAdmin(req, res)) return;
+    const senderEmail = decodeURIComponent(String(req.params.senderEmail ?? ""))
+      .trim()
+      .toLowerCase();
+    if (!senderEmail) {
+      res.status(400).json({ error: "invalid_sender_email" });
+      return;
+    }
+    const [deleted] = await db
+      .delete(emailContactCandidateSuppressions)
+      .where(eq(emailContactCandidateSuppressions.senderEmail, senderEmail))
+      .returning({ senderEmail: emailContactCandidateSuppressions.senderEmail });
+    if (!deleted) return notFound(res, "contact candidate suppression");
+    res.sendStatus(204);
+  }),
+);
+
+router.post(
+  "/admin/contact-candidates/scan-recent",
+  asyncHandler(async (req, res) => {
+    if (!requireAdmin(req, res)) return;
+    const started = startRecentContactCandidateScan();
+    res.status(202).json({
+      started,
+      days: CONTACT_CANDIDATE_SCAN_DAYS,
+      // Work intentionally continues after the response. Detailed final
+      // counters are emitted to the structured application log.
+      scanned: 0,
+      queued: 0,
+      skipped: 0,
+      errors: 0,
     });
   }),
 );
