@@ -16,6 +16,7 @@ describe("prefilterContactCandidate", () => {
     [{ sender: "no-reply@example.org" }, "bulk_sender"],
     [{ sender: "news@wildflowerschools.org" }, "internal_domain"],
     [{ sender: "mailer-daemon@example.org" }, "bounce"],
+    [{ headers: { "Auto-Submitted": "auto-replied" } }, "auto_reply"],
     [{ subject: "Automatic reply: away", bodyText: "" }, "auto_reply"],
     [{ isSuppressed: true }, "suppressed"],
     [{ hasPendingCandidate: true }, "pending_exists"],

@@ -125,7 +125,19 @@ export async function getMessage(
   if (format === "metadata") {
     // Bare minimum to do participant matching + display. Anything
     // else is wasted bytes at scale.
-    for (const h of ["From", "To", "Cc", "Bcc", "Subject", "Date", "Message-ID"]) {
+    for (const h of [
+      "From",
+      "To",
+      "Cc",
+      "Bcc",
+      "Subject",
+      "Date",
+      "Message-ID",
+      "List-Unsubscribe",
+      "List-Id",
+      "Precedence",
+      "Auto-Submitted",
+    ]) {
       sp.append("metadataHeaders", h);
     }
   }

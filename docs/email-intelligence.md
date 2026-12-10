@@ -257,6 +257,12 @@ This is the heart of the feature, and it differs by path.
 
 - Most unmatched mail is just skipped (its metadata is recorded so it can
   be "promoted" later if a matching contact is ever added).
+- Received mail from an unknown individual may also pass the separate
+  **People worth knowing** screen. A deterministic bulk/internal/suppression
+  filter runs first; only eligible mail is scored by the inexpensive
+  classifier, and only scores of 50 or above retain a short evidence excerpt
+  in one team-wide pending candidate per sender. This does not retain ordinary
+  unmatched messages or change the normal matching, grant-lead, or Feed paths.
 - **But** a few senders carry signal even though they aren't contacts —
   LinkedIn notifications, mailer-daemon bounces, and grant newsletters.
   Only for those specific sender/subject patterns do we pay the extra cost

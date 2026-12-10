@@ -48,6 +48,7 @@ import {
   isScheduledBankReportEmail,
   processScheduledBankReportMessage,
 } from "./scheduledBankReport";
+import { queueUnmatchedContactCandidate } from "./contactCandidatePipeline";
 
 /**
  * Per-mailbox Gmail sync orchestrator.
@@ -534,6 +535,13 @@ async function recordPermanentSkip(
     .onConflictDoNothing();
 }
 
+function senderNameFromHeader(raw: string | undefined): string | null {
+  if (!raw) return null;
+  const bracket = raw.match(/^\s*"?([^"<]+?)"?\s*<[^>]+>/);
+  const name = (bracket?.[1] ?? "").trim().replace(/^["']|["']$/g, "");
+  return name || null;
+}
+
 /**
  * Returns true if the message was fully processed (or was already
  * stored — in which case we still try to top up missing attachments
@@ -801,6 +809,35 @@ async function processOneMessage(
         sentAt,
       })
       .onConflictDoNothing();
+
+    // People-worth-knowing is intentionally outside the cursor-critical
+    // unmatched path. It may fetch a body and call AI, so queue a bounded
+    // best-effort job only after this message is safely recorded as skipped.
+    // Candidate processing retains evidence only for reviewable candidates;
+    // it never promotes unmatched mail into email_messages.
+    const senderEmail = fromFirst?.trim().toLowerCase() ?? null;
+    const received = !fromAddrs.includes(grant.googleEmail.toLowerCase());
+    if (!gmailIsDraft(meta.labelIds) && !summaryOnly && received && senderEmail) {
+      queueUnmatchedContactCandidate({
+        mailboxUserId: grant.userId,
+        gmailMessageId: gmailId,
+        senderEmail,
+        senderName: senderNameFromHeader(getHeader(meta.payload, "From")),
+        subject,
+        sentAt: sentAt ?? messageDate,
+        headers: {
+          "List-Unsubscribe": getHeader(meta.payload, "List-Unsubscribe") ?? null,
+          "List-Id": getHeader(meta.payload, "List-Id") ?? null,
+          Precedence: getHeader(meta.payload, "Precedence") ?? null,
+          "Auto-Submitted": getHeader(meta.payload, "Auto-Submitted") ?? null,
+        },
+        fetchContent: async () => {
+          const full = await getMessage(grant.accessToken, gmailId, "full");
+          const parts = extractMessageParts(full.payload);
+          return { bodyText: parts.bodyText, bodyHtml: parts.bodyHtml };
+        },
+      });
+    }
     report.skipped++;
     return true;
   }

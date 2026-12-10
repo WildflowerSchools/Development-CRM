@@ -49,6 +49,10 @@ export function prefilterContactCandidate(
   const internalDomains = input.internalDomains ?? new Set(DEFAULT_INTERNAL_DOMAINS);
   if (internalDomains.has(domain)) return { eligible: false, reason: "internal_domain" };
   if (isBounceSender(sender)) return { eligible: false, reason: "bounce" };
+  const autoSubmitted = header(input, "Auto-Submitted").trim().toLowerCase();
+  if (autoSubmitted && autoSubmitted !== "no") {
+    return { eligible: false, reason: "auto_reply" };
+  }
   if (isAutoResponder(input.subject ?? null, input.bodyText ?? null)) {
     return { eligible: false, reason: "auto_reply" };
   }

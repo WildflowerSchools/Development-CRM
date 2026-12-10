@@ -78,7 +78,7 @@ export async function scoreContactCandidate(input: ContactCandidateScoringInput)
   try {
     const response = await anthropic.messages.create({
       model: MODEL,
-      max_tokens: 8192,
+      max_tokens: 1024,
       tools: [SCORE_TOOL as never],
       tool_choice: { type: "tool", name: "score_contact_candidate" },
       messages: [{ role: "user", content: contactCandidatePrompt(input) }],
@@ -94,7 +94,9 @@ export async function scoreContactCandidate(input: ContactCandidateScoringInput)
 }
 
 export function contactCandidateDailyCap(): number {
-  const parsed = Number(process.env.CONTACT_CANDIDATE_DAILY_CAP);
+  const configured = process.env.CONTACT_CANDIDATE_DAILY_CAP?.trim();
+  if (!configured) return 200;
+  const parsed = Number(configured);
   return Number.isInteger(parsed) && parsed >= 0 ? parsed : 200;
 }
 
@@ -102,6 +104,13 @@ let loggedCapDay: string | null = null;
 export async function tryConsumeScoringBudget(now = new Date()): Promise<boolean> {
   const usageDate = now.toISOString().slice(0, 10);
   const cap = contactCandidateDailyCap();
+  if (cap === 0) {
+    if (loggedCapDay !== usageDate) {
+      loggedCapDay = usageDate;
+      logger.info({ cap, usageDate }, "Contact candidate scoring daily cap reached");
+    }
+    return false;
+  }
   const [row] = await db.insert(emailContactCandidateDailyUsage).values({ usageDate, scoringCalls: 1 })
     .onConflictDoUpdate({
       target: emailContactCandidateDailyUsage.usageDate,
