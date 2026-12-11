@@ -60,3 +60,6 @@ lib/api-spec/.codegen-out/
 # Private curated CRM import inputs remain in Replit.
 docs/imports/wildflower-news-batch-*.json
 docs/imports/wildflower-update-source-register.json
+
+# dev-sync status and loop lock (scripts/dev-sync.mjs)
+.dev-sync/
