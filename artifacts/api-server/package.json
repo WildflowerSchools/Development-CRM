@@ -5,7 +5,7 @@
   "type": "module",
   "main": "app.mjs",
   "scripts": {
-    "dev": "export NODE_ENV=development && pnpm run build && pnpm run start",
+    "dev": "node ../../scripts/dev-sync.mjs --once; node ../../scripts/dev-sync.mjs --loop & export NODE_ENV=development && while :; do pnpm run build && pnpm run start; echo '[dev] API stopped; rebuilding in 3s'; sleep 3; done",
     "build": "node ./build.mjs",
     "start": "node --enable-source-maps ./dist/index.mjs",
     "conference-research:once": "node --enable-source-maps ./dist/conference-research-once.mjs",
