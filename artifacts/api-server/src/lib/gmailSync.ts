@@ -44,11 +44,16 @@ import {
   processIntelForUnmatched,
   shouldFetchFullForIntel,
 } from "./emailIntelligence";
+import { isLikelyGrantDigest } from "./intelDetectors";
 import {
   isScheduledBankReportEmail,
   processScheduledBankReportMessage,
 } from "./scheduledBankReport";
 import { queueUnmatchedContactCandidate } from "./contactCandidatePipeline";
+import {
+  queueNewsletterInsight,
+  shouldQueueNewsletterInsight,
+} from "./newsletterInsightPipeline";
 
 /**
  * Per-mailbox Gmail sync orchestrator.
@@ -831,6 +836,39 @@ async function processOneMessage(
           Precedence: getHeader(meta.payload, "Precedence") ?? null,
           "Auto-Submitted": getHeader(meta.payload, "Auto-Submitted") ?? null,
         },
+        fetchContent: async () => {
+          const full = await getMessage(grant.accessToken, gmailId, "full");
+          const parts = extractMessageParts(full.payload);
+          return { bodyText: parts.bodyText, bodyHtml: parts.bodyHtml };
+        },
+      });
+    }
+
+    // Bulk-newsletter insight work is deliberately independent from the
+    // cursor-critical path, and never overlaps grant-digest mining. Claiming
+    // the cross-mailbox identity happens inside the queued pipeline.
+    const newsletterHeaders = {
+      "List-Unsubscribe": getHeader(meta.payload, "List-Unsubscribe") ?? null,
+      "List-Id": getHeader(meta.payload, "List-Id") ?? null,
+      Precedence: getHeader(meta.payload, "Precedence") ?? null,
+    };
+    const queueNewsletter = shouldQueueNewsletterInsight({
+      isDraft: gmailIsDraft(meta.labelIds),
+      summaryOnly,
+      received,
+      sender: senderEmail,
+      headers: newsletterHeaders,
+      isGrantDigest: !!senderEmail && isLikelyGrantDigest(senderEmail, subject),
+    });
+    if (queueNewsletter && senderEmail) {
+      queueNewsletterInsight({
+        mailboxUserId: grant.userId,
+        gmailMessageId: gmailId,
+        sender: senderEmail,
+        subject,
+        snippet: meta.snippet ?? null,
+        sentAt: sentAt ?? messageDate,
+        messageIdHeader: getHeader(meta.payload, "Message-ID") ?? null,
         fetchContent: async () => {
           const full = await getMessage(grant.accessToken, gmailId, "full");
           const parts = extractMessageParts(full.payload);
