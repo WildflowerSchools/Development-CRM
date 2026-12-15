@@ -46,6 +46,9 @@ describe("fundraising terminology", () => {
       "Edit verbal or email commitment to make a formal written pledge…",
     );
     expect(source("pages/opportunity-detail.tsx")).toContain(
+      "Record a verbal or email commitment to make a formal written pledge…",
+    );
+    expect(source("pages/opportunity-detail.tsx")).toContain(
       "Edit verbal gift commitment…",
     );
     expect(source("pages/moves.tsx")).toContain('colKey="openAsks"');

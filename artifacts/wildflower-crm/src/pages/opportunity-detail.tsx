@@ -100,6 +100,7 @@ import {
   formatProjectedCloseTiming,
 } from "@/lib/format";
 import { opportunityStatusLabel } from "@/lib/opportunity-status";
+import { isSignedPledgeRecordingEligible } from "@/lib/signed-pledge";
 import { useToast } from "@/hooks/use-toast";
 
 const STAGE_OPTIONS = [
@@ -603,12 +604,7 @@ function OppView({ opp }: { opp: OpportunityOrPledgeDetail }) {
             ? "the one payment must fully equal the pledge"
             : null;
   const canRevertPledge = viewerIsAdmin && linkedPayments.length === 0;
-  const canRecordSignedPledge =
-    !isPledge &&
-    !opp.isWriteOff &&
-    !opp.archivedAt &&
-    !opp.lossType &&
-    linkedPayments.length === 0;
+  const canRecordSignedPledge = isSignedPledgeRecordingEligible(opp);
 
   const reopenOpportunity = () =>
     patch({
