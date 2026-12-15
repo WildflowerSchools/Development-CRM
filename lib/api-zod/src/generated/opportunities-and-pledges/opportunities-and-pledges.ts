@@ -1550,3 +1550,78 @@ export const FinalizePledgeResponse = zod.object({
   "promptForReportingDeadlines": zod.boolean().nullish()
 })
 
+/**
+ * @summary Record a signed written pledge, its document, allocation plan, and payment schedule in one transaction.
+ */
+export const RecordSignedPledgeParams = zod.object({
+  "id": zod.coerce.string()
+})
+
+export const recordSignedPledgeBodyGrantLetterUrlMin = 1;
+
+export const recordSignedPledgeBodyGrantLetterFilenameMin = 1;
+
+export const recordSignedPledgeBodyPledgeAmountRegExp = new RegExp('^[0-9]+(\\.[0-9]{1,2})?$');
+export const recordSignedPledgeBodyAllocationsMin = 1;
+
+export const recordSignedPledgeBodyExpectedPaymentsItemRepeatCountMin = 2;
+export const recordSignedPledgeBodyExpectedPaymentsItemRepeatCountMax = 100;
+
+export const recordSignedPledgeBodyExpectedPaymentsItemRepeatIntervalMonthsMin = 1;
+export const recordSignedPledgeBodyExpectedPaymentsItemRepeatIntervalMonthsMax = 60;
+
+export const recordSignedPledgeBodyExpectedPaymentsMin = 1;
+
+
+
+export const RecordSignedPledgeBody = zod.object({
+  "grantLetterUrl": zod.string().min(recordSignedPledgeBodyGrantLetterUrlMin),
+  "grantLetterFilename": zod.string().min(recordSignedPledgeBodyGrantLetterFilenameMin),
+  "pledgeAmount": zod.string().regex(recordSignedPledgeBodyPledgeAmountRegExp),
+  "pledgeCommittedAt": zod.iso.date(),
+  "allocations": zod.array(zod.object({
+  "pledgeOrOpportunityId": zod.string().optional(),
+  "subAmount": zod.string().optional(),
+  "grantYear": zod.string().optional(),
+  "entityId": zod.string().optional(),
+  "intendedUsage": zod.enum(['gen_ops', 'growth', 'school_startup', 'teacher_training', 'project']).optional(),
+  "fundableProjectId": zod.string().optional(),
+  "directToSchool": zod.boolean().optional(),
+  "schoolRecipientId": zod.string().optional(),
+  "regionalRestrictionType": zod.enum(['donor_restricted', 'wf_restricted', 'unrestricted']).optional().describe('Per-axis restriction taxonomy applied independently to the regional / fund-use / time axes of an allocation. donor_restricted = the funder imposed it (a true GAAP restriction); wf_restricted = Wildflower board-designated (NOT a GAAP restriction — counts as unrestricted for restriction rollups); unrestricted = none.'),
+  "otherRestrictionType": zod.enum(['donor_restricted', 'wf_restricted', 'unrestricted']).optional().describe('Per-axis restriction taxonomy applied independently to the regional / fund-use / time axes of an allocation. donor_restricted = the funder imposed it (a true GAAP restriction); wf_restricted = Wildflower board-designated (NOT a GAAP restriction — counts as unrestricted for restriction rollups); unrestricted = none.'),
+  "timeRestrictionType": zod.enum(['donor_restricted', 'wf_restricted', 'unrestricted']).optional().describe('Per-axis restriction taxonomy applied independently to the regional / fund-use / time axes of an allocation. donor_restricted = the funder imposed it (a true GAAP restriction); wf_restricted = Wildflower board-designated (NOT a GAAP restriction — counts as unrestricted for restriction rollups); unrestricted = none.'),
+  "reimbursementType": zod.enum(['direct', 'indirect']).optional().describe('Direct vs indirect share on a reimbursable grant allocation. DIRECT-tagged allocations are excluded from goal analytics (received, committed, open ask, weighted); untagged (null) and indirect both count. Never changes opportunity-status or pledge paid-amount derivation. (Renamed from ReimbursableShare in Task #449.)'),
+  "conditional": zod.enum(['unconditional', 'conditional_unspecified', 'conditional_on_funder_determination', 'conditional_on_target']).optional(),
+  "conditionsMet": zod.enum(['no', 'partial', 'yes']).optional().describe('Tri-state record of whether a grant\'s conditions have been met:\n\'no\' (none met), \'partial\' (some met), or \'yes\' (fully met).\nReplaces the prior boolean flag (false→\'no\', true→\'yes\').\n'),
+  "status": zod.enum(['working', 'committed', 'committed_with_conditions', 'abandoned']).optional(),
+  "contingent": zod.boolean().optional(),
+  "conditions": zod.string().optional(),
+  "notes": zod.string().optional(),
+  "regionIds": zod.array(zod.string()).optional(),
+  "purposeVerbatim": zod.string().optional(),
+  "restrictionDescription": zod.string().optional()
+})).min(recordSignedPledgeBodyAllocationsMin),
+  "expectedPayments": zod.array(zod.object({
+  "pledgeOrOpportunityId": zod.string(),
+  "expectedDate": zod.iso.date(),
+  "amount": zod.string().optional(),
+  "notes": zod.string().optional(),
+  "repeatCount": zod.int().min(recordSignedPledgeBodyExpectedPaymentsItemRepeatCountMin).max(recordSignedPledgeBodyExpectedPaymentsItemRepeatCountMax).optional().describe('Optional schedule generation: TOTAL number of installments to create including this first one. Requires repeatIntervalMonths. All rows share this amount and notes; dates advance by the interval (month-end clamped). Created atomically; the first row is returned.'),
+  "repeatIntervalMonths": zod.int().min(recordSignedPledgeBodyExpectedPaymentsItemRepeatIntervalMonthsMin).max(recordSignedPledgeBodyExpectedPaymentsItemRepeatIntervalMonthsMax).optional().describe('Months between installments (1 = monthly, 3 = quarterly, 12 = annual). Requires repeatCount.')
+})).min(recordSignedPledgeBodyExpectedPaymentsMin)
+})
+
+export const RecordSignedPledgeResponse = zod.object({
+  "id": zod.string(),
+  "commitmentPath": zod.union([zod.enum(['gift', 'written_pledge', 'verbal_pledge']).describe('The positive outcome the donor verbally confirmed; not itself an actual pledge or gift.'),zod.null()]).optional(),
+  "verbalCommitmentAt": zod.iso.date().nullish(),
+  "pledgeCommittedAt": zod.iso.date().nullish(),
+  "outcomeType": zod.union([zod.enum(['gift', 'pledge']).describe('Actual positive outcome, derived from pledge finalization or received money.'),zod.null()]).optional(),
+  "status": zod.union([zod.enum(['open', 'pledge', 'cash_in', 'dormant', 'lost']).describe('Read-only lifecycle status derived from lossType, pledgeCommittedAt,\nlinked money, awarded amount, and the disbursement model:\n  lossType set                         → dormant or lost\n  finalized pledge, not fully collected → pledge\n  fully collected pledge               → cash_in\n  direct gift fully received            → cash_in\n  otherwise                             → open\nA pledge exists only when pledgeCommittedAt is populated. The deprecated\nwrittenPledge field is a read-only compatibility mirror.\n'),zod.null()]).optional(),
+  "stage": zod.union([zod.enum(['cold_lead', 'warm_lead', 'in_conversation', 'convince', 'conditional_commitment', 'probable_renewal', 'verbal_confirmation', 'written_commitment', 'cash_in', 'complete']).describe('Cultivation funnel position, separate from commitment and actual outcome.\nActive stages end at verbal_confirmation. Pledge finalization and payment\ndo not overwrite the recorded stage. conditional_commitment,\nwritten_commitment, cash_in, and complete remain only for historical API\ncompatibility and are normalized to verbal_confirmation by migration 0224.\n'),zod.null()]).optional(),
+  "awardedAmount": zod.string().nullish(),
+  "paidAmount": zod.string(),
+  "promptForReportingDeadlines": zod.boolean().nullish()
+})
+

@@ -3943,6 +3943,63 @@ export interface FinalizePledgeBody {
   pledgeCommittedAt: string;
 }
 
+export interface CreatePledgeAllocationBody {
+  pledgeOrOpportunityId?: string;
+  subAmount?: string;
+  grantYear?: string;
+  entityId?: string;
+  intendedUsage?: IntendedUsage;
+  fundableProjectId?: string;
+  directToSchool?: boolean;
+  schoolRecipientId?: string;
+  regionalRestrictionType?: RestrictionAxis;
+  otherRestrictionType?: RestrictionAxis;
+  timeRestrictionType?: RestrictionAxis;
+  reimbursementType?: ReimbursementType;
+  conditional?: OpportunityConditionalWritable;
+  conditionsMet?: OpportunityConditionsMet;
+  status?: PledgeAllocationStatus;
+  contingent?: boolean;
+  conditions?: string;
+  notes?: string;
+  regionIds?: string[];
+  purposeVerbatim?: string;
+  restrictionDescription?: string;
+}
+
+export interface CreatePledgeExpectedPaymentBody {
+  pledgeOrOpportunityId: string;
+  expectedDate: string;
+  amount?: string;
+  notes?: string;
+  /**
+     * Optional schedule generation: TOTAL number of installments to create including this first one. Requires repeatIntervalMonths. All rows share this amount and notes; dates advance by the interval (month-end clamped). Created atomically; the first row is returned.
+     * @minimum 2
+     * @maximum 100
+     */
+  repeatCount?: number;
+  /**
+     * Months between installments (1 = monthly, 3 = quarterly, 12 = annual). Requires repeatCount.
+     * @minimum 1
+     * @maximum 60
+     */
+  repeatIntervalMonths?: number;
+}
+
+export interface SignedPledgeInput {
+  /** @minLength 1 */
+  grantLetterUrl: string;
+  /** @minLength 1 */
+  grantLetterFilename: string;
+  /** @pattern ^[0-9]+(\.[0-9]{1,2})?$ */
+  pledgeAmount: string;
+  pledgeCommittedAt: string;
+  /** @minItems 1 */
+  allocations: CreatePledgeAllocationBody[];
+  /** @minItems 1 */
+  expectedPayments: CreatePledgeExpectedPaymentBody[];
+}
+
 export interface CorrectionReasonBody {
   /**
      * Optional explanation stored in the audit history.
@@ -5003,30 +5060,6 @@ export interface PledgeAllocationList {
   pagination: Pagination;
 }
 
-export interface CreatePledgeAllocationBody {
-  pledgeOrOpportunityId?: string;
-  subAmount?: string;
-  grantYear?: string;
-  entityId?: string;
-  intendedUsage?: IntendedUsage;
-  fundableProjectId?: string;
-  directToSchool?: boolean;
-  schoolRecipientId?: string;
-  regionalRestrictionType?: RestrictionAxis;
-  otherRestrictionType?: RestrictionAxis;
-  timeRestrictionType?: RestrictionAxis;
-  reimbursementType?: ReimbursementType;
-  conditional?: OpportunityConditionalWritable;
-  conditionsMet?: OpportunityConditionsMet;
-  status?: PledgeAllocationStatus;
-  contingent?: boolean;
-  conditions?: string;
-  notes?: string;
-  regionIds?: string[];
-  purposeVerbatim?: string;
-  restrictionDescription?: string;
-}
-
 /**
  * Allocation template cross-applied to every scheduled expected payment
  * of the pledge. Same fields as CreatePledgeAllocationBody EXCEPT
@@ -5098,25 +5131,6 @@ export interface UpdatePledgeAllocationBody {
 export interface PledgeExpectedPaymentList {
   data: PledgeExpectedPayment[];
   pagination: Pagination;
-}
-
-export interface CreatePledgeExpectedPaymentBody {
-  pledgeOrOpportunityId: string;
-  expectedDate: string;
-  amount?: string;
-  notes?: string;
-  /**
-     * Optional schedule generation: TOTAL number of installments to create including this first one. Requires repeatIntervalMonths. All rows share this amount and notes; dates advance by the interval (month-end clamped). Created atomically; the first row is returned.
-     * @minimum 2
-     * @maximum 100
-     */
-  repeatCount?: number;
-  /**
-     * Months between installments (1 = monthly, 3 = quarterly, 12 = annual). Requires repeatCount.
-     * @minimum 1
-     * @maximum 60
-     */
-  repeatIntervalMonths?: number;
 }
 
 export interface UpdatePledgeExpectedPaymentBody {

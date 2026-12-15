@@ -48,6 +48,7 @@ import type {
   ReduceOpportunityPlanBody,
   RevertPledgeToOpportunityBody,
   RevertPledgeToVerbalGiftBody,
+  SignedPledgeInput,
   UpdateOpportunityOrPledgeBody,
   WriteOffPledgeBody
 } from '../api.schemas';
@@ -1723,4 +1724,76 @@ export const useFinalizePledge = <TError = ErrorType<BadRequestResponse | NotFou
         TContext
       > => {
       return useMutation(getFinalizePledgeMutationOptions(options));
+    }
+    export const getRecordSignedPledgeUrl = (id: string,) => {
+
+
+
+
+  return `/api/opportunities-and-pledges/${id}/record-signed-pledge`
+}
+
+/**
+ * @summary Record a signed written pledge, its document, allocation plan, and payment schedule in one transaction.
+ */
+export const recordSignedPledge = async (id: string,
+    signedPledgeInput: SignedPledgeInput, options?: Parameters<typeof customFetch>[1]): Promise<OpportunityCommitmentResult> => {
+
+  return customFetch<OpportunityCommitmentResult>(getRecordSignedPledgeUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(signedPledgeInput)
+  }
+);}
+
+
+
+
+
+export const getRecordSignedPledgeMutationKey = () => ['recordSignedPledge'] as const;
+
+export const getRecordSignedPledgeMutationOptions = <TError = ErrorType<BadRequestResponse | NotFoundResponse | void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof recordSignedPledge>>, TError,RecordSignedPledgeMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof recordSignedPledge>>, TError,RecordSignedPledgeMutationVariables, TContext> => {
+
+const mutationKey = getRecordSignedPledgeMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof recordSignedPledge>>, RecordSignedPledgeMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  recordSignedPledge(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RecordSignedPledgeMutationResult = NonNullable<Awaited<ReturnType<typeof recordSignedPledge>>>
+    export type RecordSignedPledgeMutationBody = BodyType<SignedPledgeInput>
+    export type RecordSignedPledgeMutationError = ErrorType<BadRequestResponse | NotFoundResponse | void>
+    export type RecordSignedPledgeMutationVariables = {id: string;data: BodyType<SignedPledgeInput>}
+
+    /** @summary Record a signed written pledge, its document, allocation plan, and payment schedule in one transaction. */
+export const useRecordSignedPledge = <TError = ErrorType<BadRequestResponse | NotFoundResponse | void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof recordSignedPledge>>, TError,RecordSignedPledgeMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof recordSignedPledge>>,
+        TError,
+        RecordSignedPledgeMutationVariables,
+        TContext
+      > => {
+      return useMutation(getRecordSignedPledgeMutationOptions(options));
     }

@@ -677,8 +677,8 @@ function OppView({ opp }: { opp: OpportunityOrPledgeDetail }) {
                     onSelect={() => setCommitmentPathOpen("written_pledge")}
                   >
                     {opp.commitmentPath === "written_pledge"
-                      ? "Edit written-pledge commitment…"
-                      : "Record verbal commitment to make a written pledge…"}
+                      ? "Edit verbal or email commitment to make a formal written pledge…"
+                      : "Record a verbal or email commitment to make a formal written pledge…"}
                   </DropdownMenuItem>
                   <DropdownMenuItem
                     onSelect={() => setCommitmentPathOpen("verbal_pledge")}

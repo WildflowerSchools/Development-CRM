@@ -23,7 +23,8 @@ import { useToast } from "@/hooks/use-toast";
 
 const PATH_TITLE: Record<OpportunityCommitmentPath, string> = {
   gift: "Record verbal commitment to make a gift",
-  written_pledge: "Record verbal commitment to make a written pledge",
+  written_pledge:
+    "Record a verbal or email commitment to make a formal written pledge",
   verbal_pledge: "Set up informal verbal pledge",
 };
 

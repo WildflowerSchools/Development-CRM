@@ -13739,6 +13739,33 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           description: Pledge finalization requirements are incomplete.
+  /opportunities-and-pledges/{id}/record-signed-pledge:
+    post:
+      operationId: recordSignedPledge
+      tags:
+        - opportunities-and-pledges
+      summary: Record a signed written pledge, its document, allocation plan, and payment schedule in one transaction.
+      parameters:
+        - $ref: "#/components/parameters/IdPath"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SignedPledgeInput"
+      responses:
+        "200":
+          description: Signed pledge recorded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OpportunityCommitmentResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: The opportunity is ineligible, frozen, or its pledge plan is incomplete.
 
   # ─── Newsletter history (Flodesk spreadsheet import + engagement) ────────
   /newsletter-overview:
@@ -18051,6 +18078,32 @@ components:
         pledgeCommittedAt:
           type: string
           format: date
+    SignedPledgeInput:
+      type: object
+      required:
+        - grantLetterUrl
+        - grantLetterFilename
+        - pledgeAmount
+        - pledgeCommittedAt
+        - allocations
+        - expectedPayments
+      properties:
+        grantLetterUrl: { type: string, minLength: 1 }
+        grantLetterFilename: { type: string, minLength: 1 }
+        pledgeAmount:
+          type: string
+          pattern: ^[0-9]+(\.[0-9]{1,2})?$
+        pledgeCommittedAt: { type: string, format: date }
+        allocations:
+          type: array
+          minItems: 1
+          items:
+            $ref: "#/components/schemas/CreatePledgeAllocationBody"
+        expectedPayments:
+          type: array
+          minItems: 1
+          items:
+            $ref: "#/components/schemas/CreatePledgeExpectedPaymentBody"
     CorrectionReasonBody:
       type: object
       properties:
