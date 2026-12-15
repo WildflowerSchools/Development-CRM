@@ -33,6 +33,10 @@ export async function activityCommandResponse(res: Response, command: () => Prom
   try { await command(); }
   catch (error) {
     if (!(error instanceof ActivityMutationError)) throw error;
-    res.status(error.status).json({ error: error.message });
+    res.status(error.status).json(
+      error.errorCode
+        ? { error: error.errorCode, message: error.message }
+        : { error: error.message },
+    );
   }
 }

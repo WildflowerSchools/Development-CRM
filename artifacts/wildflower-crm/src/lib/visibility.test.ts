@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   canSeeIdentity,
   canManageIdentity,
+  identityMutationErrorMessage,
   displayOrganizationName,
   displayPersonName,
   ANONYMOUS_LABEL,
@@ -48,6 +49,19 @@ describe("canManageIdentity", () => {
     expect(canManageIdentity(rec, admin)).toBe(true);
     expect(canManageIdentity(rec, otherUser)).toBe(false);
     expect(canManageIdentity(rec, null)).toBe(false);
+  });
+});
+
+describe("identityMutationErrorMessage", () => {
+  it("uses the API's human-readable permission message", () => {
+    expect(
+      identityMutationErrorMessage({
+        data: {
+          error: "anonymous_change_not_allowed",
+          message: "Only an admin or this record's owner can change whether it is anonymous.",
+        },
+      }),
+    ).toBe("Only an admin or this record's owner can change whether it is anonymous.");
   });
 });
 

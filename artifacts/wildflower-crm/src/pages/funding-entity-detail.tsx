@@ -27,6 +27,7 @@ import { FlagForResearchDialog } from "@/components/flag-for-research-dialog";
 import {
   canSeeIdentity,
   canManageIdentity,
+  identityMutationErrorMessage,
   displayOrganizationName,
   ANONYMOUS_LABEL,
 } from "@/lib/visibility";
@@ -298,7 +299,9 @@ function OrganizationView({ org }: { org: OrganizationDetail }) {
       onError: (err: unknown) => {
         toast({
           title: "Update failed",
-          description: err instanceof Error ? err.message : String(err),
+          description:
+            identityMutationErrorMessage(err) ??
+            (err instanceof Error ? err.message : String(err)),
           variant: "destructive",
         });
       },

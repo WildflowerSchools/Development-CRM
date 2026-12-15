@@ -42,6 +42,19 @@ export function canSeeIdentity(entity: Anonymizable, viewer: Viewer): boolean {
   return viewer.id === entity.ownerUserId;
 }
 
+/**
+ * Whether `viewer` may change a record's anonymity. This deliberately ignores
+ * the record's current anonymous value: only its owner or an admin may either
+ * hide or reveal the identity.
+ */
+export function canManageIdentity(
+  entity: Pick<Anonymizable, "ownerUserId">,
+  viewer: Viewer,
+): boolean {
+  if (viewer.role === "admin") return true;
+  return !!viewer.id && viewer.id === entity.ownerUserId;
+}
+
 /** SQL counterpart for readers that must filter before selecting emails/names. */
 export function identityVisibleSql(anonymous: SQLWrapper, owner: SQLWrapper, viewer: Viewer): SQL {
   if (canSeeIdentity({anonymous:true,ownerUserId:null},viewer)) return sql`true`;

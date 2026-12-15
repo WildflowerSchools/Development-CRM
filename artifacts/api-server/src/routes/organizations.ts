@@ -61,7 +61,7 @@ import {
   peopleEntityRolesQuery,
   maskPeopleEntityRoles,
 } from "../lib/peopleRolesSelect";
-import { canSeeIdentity, getViewer, maskName, maskNameSql, type Viewer } from "../lib/identityVisibility";
+import { canManageIdentity, canSeeIdentity, getViewer, maskName, maskNameSql, type Viewer } from "../lib/identityVisibility";
 import { ActivityMutationError, auditActivityMutation, guardConnectorEdit, requireMutationActor, requireVisibleReferences, type MutationOrigin } from "../lib/activityMutations";
 import { activityCommandResponse } from "../lib/chiefCommand";
 import { isFlaggedForResearch } from "../lib/flaggedForResearch";
@@ -738,6 +738,18 @@ export async function updateOrganizationCommand(req: Request, res: Response, ori
       const [auditBefore]=await tx.select().from(organizations).where(eq(organizations.id,id)).for("update");
       if (expected && (!auditBefore || (auditBefore as unknown as Record<string, unknown>)[expected.field] !== expected.value))
         throw new ActivityMutationError(409, "This profile value changed. Review the current record before applying the proposal.");
+       if (
+         auditBefore &&
+         "anonymous" in body &&
+         body.anonymous !== auditBefore.anonymous &&
+         !canManageIdentity(auditBefore, getViewer(req))
+       ) {
+         throw new ActivityMutationError(
+           403,
+           "Only an admin or this record's owner can change whether it is anonymous.",
+           "anonymous_change_not_allowed",
+         );
+       }
       if (origin==="chief-of-staff") {
         if(!auditBefore || auditBefore.archivedAt || !canSeeIdentity(auditBefore,getViewer(req))) throw new ActivityMutationError(404,"Organization not found.");
         guardConnectorEdit(body,auditBefore);

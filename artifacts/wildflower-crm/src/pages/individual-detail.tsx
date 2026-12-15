@@ -166,6 +166,7 @@ import { personDisplayName } from "@/lib/person";
 import {
   canSeeIdentity,
   canManageIdentity,
+  identityMutationErrorMessage,
   ANONYMOUS_LABEL,
 } from "@/lib/visibility";
 import { Badge } from "@/components/ui/badge";
@@ -276,7 +277,9 @@ function PersonView({ person }: { person: PersonDetail }) {
       onError: (err: unknown) => {
         toast({
           title: "Update failed",
-          description: err instanceof Error ? err.message : String(err),
+          description:
+            identityMutationErrorMessage(err) ??
+            (err instanceof Error ? err.message : String(err)),
           variant: "destructive",
         });
       },

@@ -40,6 +40,16 @@ export function canManageIdentity(
   return !!viewer.id && viewer.id === entity.ownerUserId;
 }
 
+/** Return the server's human-readable identity-permission rejection, if any. */
+export function identityMutationErrorMessage(error: unknown): string | null {
+  if (!error || typeof error !== "object") return null;
+  const body = (error as { data?: unknown; response?: { data?: unknown } }).data
+    ?? (error as { response?: { data?: unknown } }).response?.data;
+  if (!body || typeof body !== "object") return null;
+  const message = (body as { message?: unknown }).message;
+  return typeof message === "string" && message.trim() ? message : null;
+}
+
 export function displayOrganizationName(
   org: Pick<Organization, "name" | "anonymous" | "ownerUserId">,
   viewer: Viewer,

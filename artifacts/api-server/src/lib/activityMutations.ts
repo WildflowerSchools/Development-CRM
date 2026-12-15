@@ -11,7 +11,13 @@ import { resolveMeetingOwner } from "./meetingTaskOwnership";
 
 export type MutationOrigin = "ui" | "chief-of-staff";
 export class ActivityMutationError extends Error {
-  constructor(public readonly status: number, message: string) { super(message); }
+  constructor(
+    public readonly status: number,
+    message: string,
+    public readonly errorCode?: string,
+  ) {
+    super(message);
+  }
 }
 
 /** Connector edits may replace values, but never clear fields or remove links.
