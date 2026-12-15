@@ -26,6 +26,7 @@ import {
   type PeopleEntityRole,
   type DisbursementModel,
   useGetCurrentUser,
+  useRecordSignedPledge,
   analyzeGrantAgreement,
   getGetGrantTermsWorkspaceQueryKey,
 } from "@workspace/api-client-react";
@@ -50,6 +51,7 @@ import {
   FinalizePledgeDialog,
   VerbalCommitmentDialog,
 } from "@/components/commitment-action-dialogs";
+import { SignedPledgeDialog } from "@/components/signed-pledge-dialog";
 import { PaymentEvidencePickerDialog } from "@/components/payment-evidence-picker-dialog";
 import {
   ConvertPledgeToGiftDialog,
@@ -224,6 +226,7 @@ function OppView({ opp }: { opp: OpportunityOrPledgeDetail }) {
   const [commitmentPathOpen, setCommitmentPathOpen] =
     useState<OpportunityCommitmentPath | null>(null);
   const [finalizeOpen, setFinalizeOpen] = useState(false);
+  const [signedPledgeOpen, setSignedPledgeOpen] = useState(false);
   const [convertToGiftOpen, setConvertToGiftOpen] = useState(false);
   const [revertVerbalGiftOpen, setRevertVerbalGiftOpen] = useState(false);
   const [revertOpportunityOpen, setRevertOpportunityOpen] = useState(false);
@@ -263,6 +266,23 @@ function OppView({ opp }: { opp: OpportunityOrPledgeDetail }) {
           variant: "destructive",
         });
       },
+    },
+  });
+  const recordSignedPledge = useRecordSignedPledge({
+    mutation: {
+      onSuccess: async () => {
+        await queryClient.invalidateQueries({
+          queryKey: getGetOpportunityOrPledgeQueryKey(opp.id),
+        });
+        toast({ title: "Signed written pledge recorded" });
+        navigate(`/pledges/${opp.id}`);
+      },
+      onError: (err: unknown) =>
+        toast({
+          title: "Could not record signed pledge",
+          description: err instanceof Error ? err.message : String(err),
+          variant: "destructive",
+        }),
     },
   });
   const reducePlan = useReduceOpportunityPlanProportionally({
@@ -545,6 +565,12 @@ function OppView({ opp }: { opp: OpportunityOrPledgeDetail }) {
             ? "the one payment must fully equal the pledge"
             : null;
   const canRevertPledge = viewerIsAdmin && linkedPayments.length === 0;
+  const canRecordSignedPledge =
+    !isPledge &&
+    !opp.isWriteOff &&
+    !opp.archivedAt &&
+    !opp.lossType &&
+    linkedPayments.length === 0;
 
   const reopenOpportunity = () =>
     patch({
@@ -680,6 +706,11 @@ function OppView({ opp }: { opp: OpportunityOrPledgeDetail }) {
                       ? "Edit verbal or email commitment to make a formal written pledge…"
                       : "Record a verbal or email commitment to make a formal written pledge…"}
                   </DropdownMenuItem>
+                  {canRecordSignedPledge ? (
+                    <DropdownMenuItem onSelect={() => setSignedPledgeOpen(true)}>
+                      Record signed pledge from grant letter…
+                    </DropdownMenuItem>
+                  ) : null}
                   <DropdownMenuItem
                     onSelect={() => setCommitmentPathOpen("verbal_pledge")}
                   >
@@ -847,6 +878,37 @@ function OppView({ opp }: { opp: OpportunityOrPledgeDetail }) {
         open={commitmentPathOpen !== null}
         onOpenChange={(open) => {
           if (!open) setCommitmentPathOpen(null);
+        }}
+      />
+      <SignedPledgeDialog
+        opp={opp}
+        open={signedPledgeOpen}
+        onOpenChange={setSignedPledgeOpen}
+        onSubmit={async (submission) => {
+          await recordSignedPledge.mutateAsync({
+            id: opp.id,
+            data: {
+              grantLetterUrl: submission.document.url,
+              grantLetterFilename: submission.document.filename,
+              pledgeAmount: submission.pledgeAmount,
+              pledgeCommittedAt: submission.signedDate,
+              allocations: submission.allocations.map((allocation) => ({
+                pledgeOrOpportunityId: opp.id,
+                subAmount: allocation.amount,
+                conditional: allocation.conditional
+                  ? "conditional_unspecified"
+                  : "unconditional",
+                conditions: allocation.conditionText || undefined,
+                notes: allocation.description || undefined,
+              })),
+              expectedPayments: submission.payments.map((payment) => ({
+                pledgeOrOpportunityId: opp.id,
+                expectedDate: payment.expectedDate,
+                amount: payment.amount,
+              })),
+            },
+          });
+          setSignedPledgeOpen(false);
         }}
       />
       <FinalizePledgeDialog

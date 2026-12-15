@@ -8,12 +8,14 @@ import {
 import {
   RecordVerbalCommitmentBody,
   FinalizePledgeBody,
+  RecordSignedPledgeBody,
 } from "@workspace/api-zod";
 import { eq } from "drizzle-orm";
 import { requireAuth } from "../middlewares/requireAuth";
 import {
   asyncHandler,
   notFound,
+  newId,
   paramId,
   parseOrBadRequest,
 } from "../lib/helpers";
@@ -62,6 +64,199 @@ function lifecycleResult(row: typeof opportunitiesAndPledges.$inferSelect) {
     awardedAmount: row.awardedAmount,
     paidAmount: row.paid,
   };
+}
+
+type FinalizationError = { error: string; message: string; details?: unknown };
+type TransactionExecutor = Pick<typeof db, "select" | "update">;
+
+/**
+ * The sole transactional finalization boundary for an already-configured
+ * pledge. Callers must hold the opportunity row lock. It intentionally does
+ * not derive status or audit: those happen after the enclosing transaction
+ * commits.
+ */
+async function finalizePledgeInTransaction(
+  tx: TransactionExecutor,
+  before: typeof opportunitiesAndPledges.$inferSelect,
+  pledgeCommittedAt: string,
+): Promise<
+  | { freeze: Extract<FreezeDecision, { frozen: true }> }
+  | { error: FinalizationError }
+  | { ok: true }
+> {
+  const freeze = await resolvePledgeFreeze(
+    before.actualCompletionDate,
+    before.actualCompletionDate ?? pledgeCommittedAt,
+  );
+  if (freeze.frozen) return { freeze };
+  if (before.archivedAt) {
+    return {
+      error: {
+        error: "opportunity_archived",
+        message: "Restore this opportunity before finalizing the pledge.",
+      },
+    };
+  }
+  if (before.lossType) {
+    return {
+      error: {
+        error: "opportunity_closed",
+        message: "Reopen this opportunity before finalizing the pledge.",
+      },
+    };
+  }
+  if (before.pledgeCommittedAt) return { ok: true };
+  if (
+    before.commitmentPath !== "written_pledge" &&
+    before.commitmentPath !== "verbal_pledge"
+  ) {
+    return {
+      error: {
+        error: "pledge_path_required",
+        message:
+          "Record a written-pledge or verbal-pledge commitment before finalizing.",
+      },
+    };
+  }
+  if (before.commitmentPath === "written_pledge" && !before.grantLetterUrl) {
+    return {
+      error: {
+        error: "pledge_document_required",
+        message:
+          "A written pledge requires an uploaded pledge document before it can be finalized.",
+      },
+    };
+  }
+
+  const awarded = money(before.awardedAmount);
+  if (awarded <= 0) {
+    return {
+      error: {
+        error: "awarded_amount_required",
+        message: "Enter the confirmed pledge amount before finalizing.",
+      },
+    };
+  }
+
+  const allocations = await tx
+    .select()
+    .from(pledgeAllocations)
+    .where(eq(pledgeAllocations.pledgeOrOpportunityId, before.id));
+  const retiredStatuses = new Set<string>(RETIRED_ALLOCATION_STATUSES);
+  const activeAllocations = allocations.filter(
+    (row) => !row.status || !retiredStatuses.has(row.status),
+  );
+  if (activeAllocations.length === 0) {
+    return {
+      error: {
+        error: "pledge_allocations_required",
+        message: "Add at least one allocation before finalizing the pledge.",
+      },
+    };
+  }
+  const allocationTotal = activeAllocations.reduce(
+    (sum, row) => sum + money(row.subAmount),
+    0,
+  );
+  if (before.disbursementModel === "cost_reimbursement") {
+    if (allocationTotal <= 0 || allocationTotal > awarded + 0.005) {
+      return {
+        error: {
+          error: "invalid_reimbursement_plan",
+          message:
+            "Cost-reimbursement allocations must total more than zero and may not exceed the award ceiling.",
+        },
+      };
+    }
+  } else if (!sameMoney(allocationTotal, awarded)) {
+    return {
+      error: {
+        error: "allocation_total_mismatch",
+        message:
+          "Allocation amounts must total the confirmed pledge amount before finalizing.",
+        details: {
+          awardedAmount: awarded.toFixed(2),
+          allocationTotal: allocationTotal.toFixed(2),
+        },
+      },
+    };
+  }
+  const missingCondition = activeAllocations.find(
+    (row) => isConditionalPledge(row.conditional) && !row.conditions?.trim(),
+  );
+  if (missingCondition) {
+    return {
+      error: {
+        error: "condition_details_required",
+        message:
+          "Every conditional allocation must describe its conditions before finalizing.",
+        details: { allocationId: missingCondition.id },
+      },
+    };
+  }
+  if (before.disbursementModel !== "cost_reimbursement") {
+    const expected = await tx
+      .select()
+      .from(pledgeExpectedPayments)
+      .where(eq(pledgeExpectedPayments.pledgeOrOpportunityId, before.id));
+    if (expected.length === 0) {
+      return {
+        error: {
+          error: "payment_schedule_required",
+          message:
+            "Add at least one expected payment before finalizing this fixed commitment.",
+        },
+      };
+    }
+    if (expected.some((row) => money(row.amount) <= 0)) {
+      return {
+        error: {
+          error: "payment_schedule_amount_required",
+          message:
+            "Every expected payment needs an amount greater than zero.",
+        },
+      };
+    }
+    const expectedTotal = expected.reduce(
+      (sum, row) => sum + money(row.amount),
+      0,
+    );
+    if (!sameMoney(expectedTotal, awarded)) {
+      return {
+        error: {
+          error: "payment_schedule_total_mismatch",
+          message:
+            "Expected payment amounts must total the confirmed pledge amount.",
+          details: {
+            awardedAmount: awarded.toFixed(2),
+            expectedPaymentTotal: expectedTotal.toFixed(2),
+          },
+        },
+      };
+    }
+  }
+  for (const allocation of activeAllocations) {
+    await tx
+      .update(pledgeAllocations)
+      .set({
+        status: isConditionalPledge(allocation.conditional)
+          ? "committed_with_conditions"
+          : "committed",
+        updatedAt: new Date(),
+      })
+      .where(eq(pledgeAllocations.id, allocation.id));
+  }
+  await tx
+    .update(opportunitiesAndPledges)
+    .set({
+      pledgeCommittedAt,
+      actualCompletionDate: before.actualCompletionDate ?? pledgeCommittedAt,
+      writtenPledge: true,
+      stage: before.stage === "complete" ? "verbal_confirmation" : before.stage,
+      updatedAt: new Date(),
+    })
+    .where(eq(opportunitiesAndPledges.id, before.id));
+  return { ok: true };
 }
 
 export const recordVerbalCommitmentCommand: ChiefCommand = async (req, res, origin) => {
@@ -173,9 +368,7 @@ export const finalizePledgeCommand: ChiefCommand = async (req, res, origin) => {
     const id = paramId(req);
 
     let before: typeof opportunitiesAndPledges.$inferSelect | undefined;
-    let finalizationError:
-      | { error: string; message: string; details?: unknown }
-      | undefined;
+    let finalizationError: FinalizationError | undefined;
     let freezeDecision: Extract<FreezeDecision, { frozen: true }> | undefined;
 
     await db.transaction(async (tx) => {
@@ -187,184 +380,13 @@ export const finalizePledgeCommand: ChiefCommand = async (req, res, origin) => {
         .then((rows) => rows[0]);
       if (!before) return;
 
-      const freeze = await resolvePledgeFreeze(
-        before.actualCompletionDate,
-        before.actualCompletionDate ?? body.pledgeCommittedAt,
+      const result = await finalizePledgeInTransaction(
+        tx,
+        before,
+        body.pledgeCommittedAt,
       );
-      if (freeze.frozen) {
-        freezeDecision = freeze;
-        return;
-      }
-
-      if (before.archivedAt) {
-        finalizationError = {
-          error: "opportunity_archived",
-          message: "Restore this opportunity before finalizing the pledge.",
-        };
-        return;
-      }
-      if (before.lossType) {
-        finalizationError = {
-          error: "opportunity_closed",
-          message: "Reopen this opportunity before finalizing the pledge.",
-        };
-        return;
-      }
-      if (before.pledgeCommittedAt) return;
-      if (
-        before.commitmentPath !== "written_pledge" &&
-        before.commitmentPath !== "verbal_pledge"
-      ) {
-        finalizationError = {
-          error: "pledge_path_required",
-          message:
-            "Record a written-pledge or verbal-pledge commitment before finalizing.",
-        };
-        return;
-      }
-      if (
-        before.commitmentPath === "written_pledge" &&
-        !before.grantLetterUrl
-      ) {
-        finalizationError = {
-          error: "pledge_document_required",
-          message:
-            "A written pledge requires an uploaded pledge document before it can be finalized.",
-        };
-        return;
-      }
-
-      const awarded = money(before.awardedAmount);
-      if (awarded <= 0) {
-        finalizationError = {
-          error: "awarded_amount_required",
-          message: "Enter the confirmed pledge amount before finalizing.",
-        };
-        return;
-      }
-
-      const allocations = await tx
-        .select()
-        .from(pledgeAllocations)
-        .where(eq(pledgeAllocations.pledgeOrOpportunityId, id));
-      const retiredStatuses = new Set<string>(RETIRED_ALLOCATION_STATUSES);
-      const activeAllocations = allocations.filter(
-        (row) => !row.status || !retiredStatuses.has(row.status),
-      );
-      if (activeAllocations.length === 0) {
-        finalizationError = {
-          error: "pledge_allocations_required",
-          message: "Add at least one allocation before finalizing the pledge.",
-        };
-        return;
-      }
-
-      const allocationTotal = activeAllocations.reduce(
-        (sum, row) => sum + money(row.subAmount),
-        0,
-      );
-      if (before.disbursementModel === "cost_reimbursement") {
-        if (allocationTotal <= 0 || allocationTotal > awarded + 0.005) {
-          finalizationError = {
-            error: "invalid_reimbursement_plan",
-            message:
-              "Cost-reimbursement allocations must total more than zero and may not exceed the award ceiling.",
-          };
-          return;
-        }
-      } else if (!sameMoney(allocationTotal, awarded)) {
-        finalizationError = {
-          error: "allocation_total_mismatch",
-          message:
-            "Allocation amounts must total the confirmed pledge amount before finalizing.",
-          details: {
-            awardedAmount: awarded.toFixed(2),
-            allocationTotal: allocationTotal.toFixed(2),
-          },
-        };
-        return;
-      }
-
-      const missingCondition = activeAllocations.find(
-        (row) =>
-          isConditionalPledge(row.conditional) &&
-          !row.conditions?.trim(),
-      );
-      if (missingCondition) {
-        finalizationError = {
-          error: "condition_details_required",
-          message:
-            "Every conditional allocation must describe its conditions before finalizing.",
-          details: { allocationId: missingCondition.id },
-        };
-        return;
-      }
-
-      if (before.disbursementModel !== "cost_reimbursement") {
-        const expected = await tx
-          .select()
-          .from(pledgeExpectedPayments)
-          .where(eq(pledgeExpectedPayments.pledgeOrOpportunityId, id));
-        if (expected.length === 0) {
-          finalizationError = {
-            error: "payment_schedule_required",
-            message:
-              "Add at least one expected payment before finalizing this fixed commitment.",
-          };
-          return;
-        }
-        if (expected.some((row) => money(row.amount) <= 0)) {
-          finalizationError = {
-            error: "payment_schedule_amount_required",
-            message:
-              "Every expected payment needs an amount greater than zero.",
-          };
-          return;
-        }
-        const expectedTotal = expected.reduce(
-          (sum, row) => sum + money(row.amount),
-          0,
-        );
-        if (!sameMoney(expectedTotal, awarded)) {
-          finalizationError = {
-            error: "payment_schedule_total_mismatch",
-            message:
-              "Expected payment amounts must total the confirmed pledge amount.",
-            details: {
-              awardedAmount: awarded.toFixed(2),
-              expectedPaymentTotal: expectedTotal.toFixed(2),
-            },
-          };
-          return;
-        }
-      }
-
-      for (const allocation of activeAllocations) {
-        await tx
-          .update(pledgeAllocations)
-          .set({
-            status: isConditionalPledge(allocation.conditional)
-              ? "committed_with_conditions"
-              : "committed",
-            updatedAt: new Date(),
-          })
-          .where(eq(pledgeAllocations.id, allocation.id));
-      }
-
-      await tx
-        .update(opportunitiesAndPledges)
-        .set({
-          pledgeCommittedAt: body.pledgeCommittedAt,
-          actualCompletionDate:
-            before.actualCompletionDate ?? body.pledgeCommittedAt,
-          writtenPledge: true,
-          stage:
-            before.stage === "complete"
-              ? "verbal_confirmation"
-              : before.stage,
-          updatedAt: new Date(),
-        })
-        .where(eq(opportunitiesAndPledges.id, id));
+      if ("freeze" in result) freezeDecision = result.freeze;
+      if ("error" in result) finalizationError = result.error;
     });
 
     if (!before) return notFound(res, "opportunity");
@@ -407,6 +429,175 @@ export const finalizePledgeCommand: ChiefCommand = async (req, res, origin) => {
 router.post(
   "/opportunities-and-pledges/:id/finalize-pledge",
   asyncHandler((req, res) => finalizePledgeCommand(req, res, "ui")),
+);
+
+class SignedPledgeAbort extends Error {
+  constructor(
+    readonly result:
+      | { freeze: Extract<FreezeDecision, { frozen: true }> }
+      | { error: FinalizationError },
+  ) {
+    super("signed_pledge_validation_failed");
+  }
+}
+
+router.post(
+  "/opportunities-and-pledges/:id/record-signed-pledge",
+  asyncHandler(async (req, res) => {
+    const body = parseOrBadRequest(RecordSignedPledgeBody, req.body, res);
+    if (!body) return;
+    const id = paramId(req);
+    let before: typeof opportunitiesAndPledges.$inferSelect | undefined;
+    try {
+      await db.transaction(async (tx) => {
+        before = await tx
+          .select()
+          .from(opportunitiesAndPledges)
+          .where(eq(opportunitiesAndPledges.id, id))
+          .for("update")
+          .then((rows) => rows[0]);
+        if (!before) return;
+        if (before.archivedAt) {
+          throw new SignedPledgeAbort({
+            error: {
+              error: "opportunity_archived",
+              message: "Restore this opportunity before finalizing the pledge.",
+            },
+          });
+        }
+        if (before.lossType) {
+          throw new SignedPledgeAbort({
+            error: {
+              error: "opportunity_closed",
+              message: "Reopen this opportunity before finalizing the pledge.",
+            },
+          });
+        }
+        if (before.pledgeCommittedAt || before.writtenPledge) {
+          throw new SignedPledgeAbort({
+            error: {
+              error: "pledge_already_finalized",
+              message:
+                "This record is already a pledge. Use an audited correction rather than changing its commitment path.",
+            },
+          });
+        }
+        if (money(before.paid) > 0) {
+          throw new SignedPledgeAbort({
+            error: {
+              error: "gift_already_received",
+              message:
+                "Money has already arrived, so this opportunity has completed as a gift.",
+            },
+          });
+        }
+
+        await tx
+          .update(opportunitiesAndPledges)
+          .set({
+            commitmentPath: "written_pledge",
+            verbalCommitmentAt: body.pledgeCommittedAt,
+            awardedAmount: body.pledgeAmount,
+            grantLetterUrl: body.grantLetterUrl,
+            grantLetterFilename: body.grantLetterFilename,
+            grantLetterUploadedAt: new Date().toISOString(),
+            stage: "verbal_confirmation",
+            writtenPledge: false,
+            updatedAt: new Date(),
+          })
+          .where(eq(opportunitiesAndPledges.id, id));
+
+        await tx.insert(pledgeAllocations).values(
+          body.allocations.map((allocation) => ({
+            id: newId(),
+            pledgeOrOpportunityId: id,
+            subAmount: allocation.subAmount ?? null,
+            grantYear: allocation.grantYear ?? null,
+            entityId: allocation.entityId ?? null,
+            intendedUsage: allocation.intendedUsage ?? null,
+            fundableProjectId: allocation.fundableProjectId ?? null,
+            directToSchool: allocation.directToSchool ?? false,
+            schoolRecipientId: allocation.schoolRecipientId ?? null,
+            regionalRestrictionType:
+              allocation.regionalRestrictionType ?? "unrestricted",
+            otherRestrictionType: allocation.otherRestrictionType ?? "unrestricted",
+            timeRestrictionType: allocation.timeRestrictionType ?? "unrestricted",
+            reimbursementType: allocation.reimbursementType ?? null,
+            status: "working" as const,
+            contingent: allocation.contingent ?? false,
+            conditions: allocation.conditions ?? null,
+            conditional: allocation.conditional ?? "unconditional",
+            conditionsMet: allocation.conditionsMet ?? "no",
+            notes: allocation.notes ?? null,
+            regionIds: allocation.regionIds ?? null,
+            purposeVerbatim: allocation.purposeVerbatim ?? null,
+            restrictionDescription: allocation.restrictionDescription ?? null,
+          })),
+        );
+        await tx.insert(pledgeExpectedPayments).values(
+          body.expectedPayments.map((payment) => ({
+            id: newId(),
+            pledgeOrOpportunityId: id,
+            expectedDate: payment.expectedDate,
+            amount: payment.amount ?? null,
+            notes: payment.notes ?? null,
+          })),
+        );
+
+        const configured = {
+          ...before,
+          commitmentPath: "written_pledge" as const,
+          verbalCommitmentAt: body.pledgeCommittedAt,
+          awardedAmount: body.pledgeAmount,
+          grantLetterUrl: body.grantLetterUrl,
+          grantLetterFilename: body.grantLetterFilename,
+          writtenPledge: false,
+          stage: "verbal_confirmation" as const,
+        };
+        const finalization = await finalizePledgeInTransaction(
+          tx,
+          configured,
+          body.pledgeCommittedAt,
+        );
+        if (!("ok" in finalization)) throw new SignedPledgeAbort(finalization);
+      });
+    } catch (error) {
+      if (error instanceof SignedPledgeAbort) {
+        if ("freeze" in error.result) return respondFrozen(res, error.result.freeze);
+        return res.status(409).json(error.result.error);
+      }
+      throw error;
+    }
+    if (!before) return notFound(res, "opportunity");
+    await applyDerivedOppFields(id);
+    const [after] = await db
+      .select()
+      .from(opportunitiesAndPledges)
+      .where(eq(opportunitiesAndPledges.id, id))
+      .limit(1);
+    if (!after) return notFound(res, "opportunity");
+    await auditUpdate(
+      req,
+      "pledge",
+      id,
+      before as Record<string, unknown>,
+      after as Record<string, unknown>,
+      [
+        "commitmentPath",
+        "verbalCommitmentAt",
+        "awardedAmount",
+        "grantLetterUrl",
+        "grantLetterFilename",
+        "pledgeCommittedAt",
+        "status",
+      ],
+      "Recorded signed written pledge",
+    );
+    return res.json({
+      ...lifecycleResult(after),
+      promptForReportingDeadlines: true,
+    });
+  }),
 );
 
 export default router;
