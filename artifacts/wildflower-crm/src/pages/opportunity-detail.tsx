@@ -29,6 +29,7 @@ import {
   useRecordSignedPledge,
   analyzeGrantAgreement,
   getGetGrantTermsWorkspaceQueryKey,
+  type GrantTermSet,
 } from "@workspace/api-client-react";
 import {
   PlanningBadge,
@@ -52,6 +53,7 @@ import {
   VerbalCommitmentDialog,
 } from "@/components/commitment-action-dialogs";
 import { SignedPledgeDialog } from "@/components/signed-pledge-dialog";
+import type { SignedPledgeSuggestions } from "@/components/signed-pledge-dialog";
 import { PaymentEvidencePickerDialog } from "@/components/payment-evidence-picker-dialog";
 import {
   ConvertPledgeToGiftDialog,
@@ -136,6 +138,32 @@ const AWARD_CLOSE_REASON_LABELS: Record<string, string> = {
   unused_balance: "Unused balance",
   terminated: "Terminated",
 };
+
+function signedPledgeSuggestionsFromAnalysis(
+  analysis: GrantTermSet,
+  hasExistingExpectedPayments: boolean,
+): SignedPledgeSuggestions {
+  if (hasExistingExpectedPayments) return {};
+
+  const payments = analysis.terms
+    .filter(
+      (term) =>
+        term.kind === "payment_requirement" &&
+        term.amount != null &&
+        term.dueDate != null,
+    )
+    .map((term) => ({
+      expectedDate: term.dueDate!,
+      amount: term.amount!,
+    }));
+  if (!payments.length) return {};
+
+  const pledgeAmount = payments
+    .reduce((sum, payment) => sum + Number(payment.amount), 0)
+    .toFixed(2);
+
+  return { pledgeAmount, payments };
+}
 
 const CONDITIONS_MET_LABELS: Record<OpportunityConditionsMet, string> = {
   no: "No",
@@ -227,6 +255,12 @@ function OppView({ opp }: { opp: OpportunityOrPledgeDetail }) {
     useState<OpportunityCommitmentPath | null>(null);
   const [finalizeOpen, setFinalizeOpen] = useState(false);
   const [signedPledgeOpen, setSignedPledgeOpen] = useState(false);
+  const [signedPledgeSuggestions, setSignedPledgeSuggestions] =
+    useState<SignedPledgeSuggestions | null>(null);
+  const [signedPledgeAnalyzing, setSignedPledgeAnalyzing] = useState(false);
+  const [signedPledgeError, setSignedPledgeError] = useState<string | null>(
+    null,
+  );
   const [convertToGiftOpen, setConvertToGiftOpen] = useState(false);
   const [revertVerbalGiftOpen, setRevertVerbalGiftOpen] = useState(false);
   const [revertOpportunityOpen, setRevertOpportunityOpen] = useState(false);
@@ -278,11 +312,15 @@ function OppView({ opp }: { opp: OpportunityOrPledgeDetail }) {
         navigate(`/pledges/${opp.id}`);
       },
       onError: (err: unknown) =>
-        toast({
-          title: "Could not record signed pledge",
-          description: err instanceof Error ? err.message : String(err),
-          variant: "destructive",
-        }),
+        {
+          const message = err instanceof Error ? err.message : String(err);
+          setSignedPledgeError(message);
+          toast({
+            title: "Could not record signed pledge",
+            description: message,
+            variant: "destructive",
+          });
+        },
     },
   });
   const reducePlan = useReduceOpportunityPlanProportionally({
@@ -707,7 +745,13 @@ function OppView({ opp }: { opp: OpportunityOrPledgeDetail }) {
                       : "Record a verbal or email commitment to make a formal written pledge…"}
                   </DropdownMenuItem>
                   {canRecordSignedPledge ? (
-                    <DropdownMenuItem onSelect={() => setSignedPledgeOpen(true)}>
+                    <DropdownMenuItem
+                      onSelect={() => {
+                        setSignedPledgeSuggestions(null);
+                        setSignedPledgeError(null);
+                        setSignedPledgeOpen(true);
+                      }}
+                    >
                       Record signed pledge from grant letter…
                     </DropdownMenuItem>
                   ) : null}
@@ -883,8 +927,44 @@ function OppView({ opp }: { opp: OpportunityOrPledgeDetail }) {
       <SignedPledgeDialog
         opp={opp}
         open={signedPledgeOpen}
-        onOpenChange={setSignedPledgeOpen}
+        onOpenChange={(open) => {
+          setSignedPledgeOpen(open);
+          if (!open) {
+            setSignedPledgeSuggestions(null);
+            setSignedPledgeError(null);
+          }
+        }}
+        suggestions={signedPledgeSuggestions}
+        analyzing={signedPledgeAnalyzing}
+        serverError={signedPledgeError}
+        onDocumentUploaded={async (document) => {
+          setSignedPledgeError(null);
+          setSignedPledgeSuggestions(null);
+          setSignedPledgeAnalyzing(true);
+          try {
+            await patch({
+              grantLetterUrl: document.url,
+              grantLetterFilename: document.filename,
+            });
+            const analysis = await analyzeGrantAgreement(opp.id, {
+              documentUrl: document.url,
+              documentFilename: document.filename,
+              source: "grant_agreement",
+            });
+            setSignedPledgeSuggestions(
+              signedPledgeSuggestionsFromAnalysis(
+                analysis,
+                (opp.expectedPayments ?? []).length > 0,
+              ),
+            );
+          } catch {
+            setSignedPledgeSuggestions({});
+          } finally {
+            setSignedPledgeAnalyzing(false);
+          }
+        }}
         onSubmit={async (submission) => {
+          setSignedPledgeError(null);
           await recordSignedPledge.mutateAsync({
             id: opp.id,
             data: {
@@ -893,6 +973,7 @@ function OppView({ opp }: { opp: OpportunityOrPledgeDetail }) {
               pledgeAmount: submission.pledgeAmount,
               pledgeCommittedAt: submission.signedDate,
               allocations: submission.allocations.map((allocation) => ({
+                id: allocation.id,
                 pledgeOrOpportunityId: opp.id,
                 subAmount: allocation.amount,
                 conditional: allocation.conditional
@@ -902,6 +983,7 @@ function OppView({ opp }: { opp: OpportunityOrPledgeDetail }) {
                 notes: allocation.description || undefined,
               })),
               expectedPayments: submission.payments.map((payment) => ({
+                id: payment.id,
                 pledgeOrOpportunityId: opp.id,
                 expectedDate: payment.expectedDate,
                 amount: payment.amount,

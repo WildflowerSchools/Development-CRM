@@ -26,6 +26,7 @@ import { formatCurrency } from "@/lib/format";
 
 export interface SignedPledgeAllocationDraft {
   key: string;
+  id?: string;
   amount: string;
   description: string;
   conditional: boolean;
@@ -34,6 +35,7 @@ export interface SignedPledgeAllocationDraft {
 
 export interface SignedPledgePaymentDraft {
   key: string;
+  id?: string;
   expectedDate: string;
   amount: string;
 }
@@ -70,6 +72,7 @@ export interface SignedPledgeDialogProps {
   /** Fired whenever suggestions are applied into the form. */
   onSuggestionsApplied?: (s: SignedPledgeSuggestions) => void;
   analyzing?: boolean;
+  serverError?: string | null;
 }
 
 let keySeq = 0;
@@ -110,6 +113,7 @@ export function SignedPledgeDialog({
   suggestions,
   onSuggestionsApplied,
   analyzing,
+  serverError,
 }: SignedPledgeDialogProps) {
   const [doc, setDoc] = useState<SignedPledgeDocument | null>(null);
   const [amount, setAmount] = useState("");
@@ -123,14 +127,53 @@ export function SignedPledgeDialog({
   useEffect(() => {
     if (!open) return;
     const start = opp.awardedAmount ?? opp.askAmount ?? "";
+    const activeAllocations = (opp.allocations ?? []).filter(
+      (allocation) => allocation.status !== "abandoned",
+    );
+    const existingPayments = opp.expectedPayments ?? [];
     setDoc(null);
     setAmount(start);
     setSignedDate(new Date().toISOString().slice(0, 10));
-    setAllocations([{ key: nextKey(), amount: start, description: "", conditional: false, conditionText: "" }]);
-    setPayments([]);
+    setAllocations(
+      activeAllocations.length
+        ? activeAllocations.map((allocation) => ({
+            key: nextKey(),
+            id: allocation.id,
+            amount: allocation.subAmount ?? "",
+            description: allocation.notes ?? "",
+            conditional:
+              allocation.conditional != null &&
+              allocation.conditional !== "unconditional",
+            conditionText: allocation.conditions ?? "",
+          }))
+        : [
+            {
+              key: nextKey(),
+              amount: start,
+              description: "",
+              conditional: false,
+              conditionText: "",
+            },
+          ],
+    );
+    setPayments(
+      existingPayments.map((payment) => ({
+        key: nextKey(),
+        id: payment.id,
+        expectedDate: payment.expectedDate,
+        amount: payment.amount ?? "",
+      })),
+    );
     setRepeatInterval("none");
     setRepeatCount("4");
-  }, [open, opp.id, opp.awardedAmount, opp.askAmount]);
+  }, [
+    open,
+    opp.id,
+    opp.awardedAmount,
+    opp.askAmount,
+    opp.allocations,
+    opp.expectedPayments,
+  ]);
 
   useEffect(() => {
     if (!suggestions) return;
@@ -256,6 +299,11 @@ export function SignedPledgeDialog({
                   Reading the document for suggested terms...
                 </p>
               )}
+              {!analyzing && doc && suggestions && !suggestions.payments?.length && (
+                <p className="text-xs text-muted-foreground" data-testid="status-pledge-analysis-empty">
+                  Couldn't read the schedule from the letter; enter it below.
+                </p>
+              )}
             </section>
 
             <section className="grid grid-cols-2 gap-3">
@@ -282,6 +330,16 @@ export function SignedPledgeDialog({
                 />
               </div>
             </section>
+
+            {serverError ? (
+              <p
+                className="rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm text-destructive"
+                role="alert"
+                data-testid="error-signed-pledge-server"
+              >
+                {serverError}
+              </p>
+            ) : null}
 
             <section className="space-y-2">
               <div className="flex items-baseline justify-between">

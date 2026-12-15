@@ -631,48 +631,6 @@ router.post(
             });
           }
         }
-        /*
-         * New plan rows are inserted above and listed existing rows are
-         * updated in place. The shared finalizer below sees exactly the plan
-         * the user submitted.
-         */
-        /* await tx.insert(pledgeAllocations).values(
-          body.allocations.map((allocation) => ({
-            id: newId(),
-            pledgeOrOpportunityId: id,
-            subAmount: allocation.subAmount ?? null,
-            grantYear: allocation.grantYear ?? null,
-            entityId: allocation.entityId ?? null,
-            intendedUsage: allocation.intendedUsage ?? null,
-            fundableProjectId: allocation.fundableProjectId ?? null,
-            directToSchool: allocation.directToSchool ?? false,
-            schoolRecipientId: allocation.schoolRecipientId ?? null,
-            regionalRestrictionType:
-              allocation.regionalRestrictionType ?? "unrestricted",
-            otherRestrictionType: allocation.otherRestrictionType ?? "unrestricted",
-            timeRestrictionType: allocation.timeRestrictionType ?? "unrestricted",
-            reimbursementType: allocation.reimbursementType ?? null,
-            status: "working" as const,
-            contingent: allocation.contingent ?? false,
-            conditions: allocation.conditions ?? null,
-            conditional: allocation.conditional ?? "unconditional",
-            conditionsMet: allocation.conditionsMet ?? "no",
-            notes: allocation.notes ?? null,
-            regionIds: allocation.regionIds ?? null,
-            purposeVerbatim: allocation.purposeVerbatim ?? null,
-            restrictionDescription: allocation.restrictionDescription ?? null,
-          })),
-        ); */
-        /* await tx.insert(pledgeExpectedPayments).values(
-          body.expectedPayments.map((payment) => ({
-            id: newId(),
-            pledgeOrOpportunityId: id,
-            expectedDate: payment.expectedDate,
-            amount: payment.amount ?? null,
-            notes: payment.notes ?? null,
-          })),
-        ); */
-
         const configured = {
           ...before,
           commitmentPath: "written_pledge" as const,

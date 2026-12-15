@@ -43,7 +43,7 @@ describe("fundraising terminology", () => {
 
   it("retains lifecycle wording and technical keys", () => {
     expect(source("pages/opportunity-detail.tsx")).toContain(
-      "Edit written-pledge commitment…",
+      "Edit verbal or email commitment to make a formal written pledge…",
     );
     expect(source("pages/opportunity-detail.tsx")).toContain(
       "Edit verbal gift commitment…",
