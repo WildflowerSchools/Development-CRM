@@ -3967,6 +3967,11 @@ export interface CreatePledgeAllocationBody {
   restrictionDescription?: string;
 }
 
+export type SignedPledgeInputAllocationsItem = CreatePledgeAllocationBody & {
+  /** Existing allocation id to update. It must belong to this opportunity. */
+  id?: string;
+};
+
 export interface CreatePledgeExpectedPaymentBody {
   pledgeOrOpportunityId: string;
   expectedDate: string;
@@ -3986,6 +3991,11 @@ export interface CreatePledgeExpectedPaymentBody {
   repeatIntervalMonths?: number;
 }
 
+export type SignedPledgeInputExpectedPaymentsItem = CreatePledgeExpectedPaymentBody & {
+  /** Existing expected-payment id to update. It must belong to this opportunity. */
+  id?: string;
+};
+
 export interface SignedPledgeInput {
   /** @minLength 1 */
   grantLetterUrl: string;
@@ -3995,9 +4005,9 @@ export interface SignedPledgeInput {
   pledgeAmount: string;
   pledgeCommittedAt: string;
   /** @minItems 1 */
-  allocations: CreatePledgeAllocationBody[];
+  allocations: SignedPledgeInputAllocationsItem[];
   /** @minItems 1 */
-  expectedPayments: CreatePledgeExpectedPaymentBody[];
+  expectedPayments: SignedPledgeInputExpectedPaymentsItem[];
 }
 
 export interface CorrectionReasonBody {

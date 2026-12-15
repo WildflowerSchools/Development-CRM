@@ -1564,11 +1564,11 @@ export const recordSignedPledgeBodyGrantLetterFilenameMin = 1;
 export const recordSignedPledgeBodyPledgeAmountRegExp = new RegExp('^[0-9]+(\\.[0-9]{1,2})?$');
 export const recordSignedPledgeBodyAllocationsMin = 1;
 
-export const recordSignedPledgeBodyExpectedPaymentsItemRepeatCountMin = 2;
-export const recordSignedPledgeBodyExpectedPaymentsItemRepeatCountMax = 100;
+export const recordSignedPledgeBodyExpectedPaymentsItemOneRepeatCountMin = 2;
+export const recordSignedPledgeBodyExpectedPaymentsItemOneRepeatCountMax = 100;
 
-export const recordSignedPledgeBodyExpectedPaymentsItemRepeatIntervalMonthsMin = 1;
-export const recordSignedPledgeBodyExpectedPaymentsItemRepeatIntervalMonthsMax = 60;
+export const recordSignedPledgeBodyExpectedPaymentsItemOneRepeatIntervalMonthsMin = 1;
+export const recordSignedPledgeBodyExpectedPaymentsItemOneRepeatIntervalMonthsMax = 60;
 
 export const recordSignedPledgeBodyExpectedPaymentsMin = 1;
 
@@ -1601,15 +1601,19 @@ export const RecordSignedPledgeBody = zod.object({
   "regionIds": zod.array(zod.string()).optional(),
   "purposeVerbatim": zod.string().optional(),
   "restrictionDescription": zod.string().optional()
-})).min(recordSignedPledgeBodyAllocationsMin),
+}).and(zod.object({
+  "id": zod.string().optional().describe('Existing allocation id to update. It must belong to this opportunity.')
+}))).min(recordSignedPledgeBodyAllocationsMin),
   "expectedPayments": zod.array(zod.object({
   "pledgeOrOpportunityId": zod.string(),
   "expectedDate": zod.iso.date(),
   "amount": zod.string().optional(),
   "notes": zod.string().optional(),
-  "repeatCount": zod.int().min(recordSignedPledgeBodyExpectedPaymentsItemRepeatCountMin).max(recordSignedPledgeBodyExpectedPaymentsItemRepeatCountMax).optional().describe('Optional schedule generation: TOTAL number of installments to create including this first one. Requires repeatIntervalMonths. All rows share this amount and notes; dates advance by the interval (month-end clamped). Created atomically; the first row is returned.'),
-  "repeatIntervalMonths": zod.int().min(recordSignedPledgeBodyExpectedPaymentsItemRepeatIntervalMonthsMin).max(recordSignedPledgeBodyExpectedPaymentsItemRepeatIntervalMonthsMax).optional().describe('Months between installments (1 = monthly, 3 = quarterly, 12 = annual). Requires repeatCount.')
-})).min(recordSignedPledgeBodyExpectedPaymentsMin)
+  "repeatCount": zod.int().min(recordSignedPledgeBodyExpectedPaymentsItemOneRepeatCountMin).max(recordSignedPledgeBodyExpectedPaymentsItemOneRepeatCountMax).optional().describe('Optional schedule generation: TOTAL number of installments to create including this first one. Requires repeatIntervalMonths. All rows share this amount and notes; dates advance by the interval (month-end clamped). Created atomically; the first row is returned.'),
+  "repeatIntervalMonths": zod.int().min(recordSignedPledgeBodyExpectedPaymentsItemOneRepeatIntervalMonthsMin).max(recordSignedPledgeBodyExpectedPaymentsItemOneRepeatIntervalMonthsMax).optional().describe('Months between installments (1 = monthly, 3 = quarterly, 12 = annual). Requires repeatCount.')
+}).and(zod.object({
+  "id": zod.string().optional().describe('Existing expected-payment id to update. It must belong to this opportunity.')
+}))).min(recordSignedPledgeBodyExpectedPaymentsMin)
 })
 
 export const RecordSignedPledgeResponse = zod.object({
