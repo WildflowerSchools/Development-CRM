@@ -435,7 +435,7 @@ class SignedPledgeAbort extends Error {
   constructor(
     readonly result:
       | { freeze: Extract<FreezeDecision, { frozen: true }> }
-      | { error: FinalizationError },
+      | { error: FinalizationError; status?: 400 | 409 },
   ) {
     super("signed_pledge_validation_failed");
   }
@@ -492,6 +492,72 @@ router.post(
           });
         }
 
+        const existingAllocations = (
+          await tx
+            .select()
+            .from(pledgeAllocations)
+            .where(eq(pledgeAllocations.pledgeOrOpportunityId, id))
+        ).filter(
+          (allocation) =>
+            !allocation.status ||
+            !RETIRED_ALLOCATION_STATUSES.includes(
+              allocation.status as (typeof RETIRED_ALLOCATION_STATUSES)[number],
+            ),
+        );
+        const existingPayments = await tx
+          .select()
+          .from(pledgeExpectedPayments)
+          .where(eq(pledgeExpectedPayments.pledgeOrOpportunityId, id));
+        const existingAllocationIds = new Set(
+          existingAllocations.map((allocation) => allocation.id),
+        );
+        const existingPaymentIds = new Set(
+          existingPayments.map((payment) => payment.id),
+        );
+        const requestedAllocationIds = new Set(
+          body.allocations.flatMap((allocation) =>
+            allocation.id ? [allocation.id] : [],
+          ),
+        );
+        const requestedPaymentIds = new Set(
+          body.expectedPayments.flatMap((payment) =>
+            payment.id ? [payment.id] : [],
+          ),
+        );
+        if (
+          [...requestedAllocationIds].some(
+            (allocationId) => !existingAllocationIds.has(allocationId),
+          ) ||
+          [...requestedPaymentIds].some(
+            (paymentId) => !existingPaymentIds.has(paymentId),
+          )
+        ) {
+          throw new SignedPledgeAbort({
+            error: {
+              error: "plan_row_not_found",
+              message:
+                "A selected allocation or expected payment does not belong to this opportunity.",
+            },
+            status: 400,
+          });
+        }
+        if (
+          existingAllocations.some(
+            (allocation) => !requestedAllocationIds.has(allocation.id),
+          ) ||
+          existingPayments.some(
+            (payment) => !requestedPaymentIds.has(payment.id),
+          )
+        ) {
+          throw new SignedPledgeAbort({
+            error: {
+              error: "unlisted_existing_plan_rows",
+              message:
+                "This opportunity already has allocations or expected payments that aren't in the form. Remove them on the opportunity first, or include them.",
+            },
+          });
+        }
+
         await tx
           .update(opportunitiesAndPledges)
           .set({
@@ -507,7 +573,70 @@ router.post(
           })
           .where(eq(opportunitiesAndPledges.id, id));
 
-        await tx.insert(pledgeAllocations).values(
+        for (const allocation of body.allocations) {
+          const values = {
+            subAmount: allocation.subAmount ?? null,
+            grantYear: allocation.grantYear ?? null,
+            entityId: allocation.entityId ?? null,
+            intendedUsage: allocation.intendedUsage ?? null,
+            fundableProjectId: allocation.fundableProjectId ?? null,
+            directToSchool: allocation.directToSchool ?? false,
+            schoolRecipientId: allocation.schoolRecipientId ?? null,
+            regionalRestrictionType:
+              allocation.regionalRestrictionType ?? "unrestricted",
+            otherRestrictionType: allocation.otherRestrictionType ?? "unrestricted",
+            timeRestrictionType: allocation.timeRestrictionType ?? "unrestricted",
+            reimbursementType: allocation.reimbursementType ?? null,
+            status: "working" as const,
+            contingent: allocation.contingent ?? false,
+            conditions: allocation.conditions ?? null,
+            conditional: allocation.conditional ?? "unconditional",
+            conditionsMet: allocation.conditionsMet ?? "no",
+            notes: allocation.notes ?? null,
+            regionIds: allocation.regionIds ?? null,
+            purposeVerbatim: allocation.purposeVerbatim ?? null,
+            restrictionDescription: allocation.restrictionDescription ?? null,
+            updatedAt: new Date(),
+          };
+          if (allocation.id) {
+            await tx
+              .update(pledgeAllocations)
+              .set(values)
+              .where(eq(pledgeAllocations.id, allocation.id));
+          } else {
+            await tx.insert(pledgeAllocations).values({
+              id: newId(),
+              pledgeOrOpportunityId: id,
+              ...values,
+            });
+          }
+        }
+        for (const payment of body.expectedPayments) {
+          const values = {
+            expectedDate: payment.expectedDate,
+            amount: payment.amount ?? null,
+            notes: payment.notes ?? null,
+            updatedAt: new Date(),
+          };
+          if (payment.id) {
+            await tx
+              .update(pledgeExpectedPayments)
+              .set(values)
+              .where(eq(pledgeExpectedPayments.id, payment.id));
+          } else {
+            await tx.insert(pledgeExpectedPayments).values({
+              id: newId(),
+              pledgeOrOpportunityId: id,
+              ...values,
+            });
+          }
+        }
+        /*
+         * New plan rows are inserted above and listed existing rows are
+         * updated in place. The shared finalizer below sees exactly the plan
+         * the user submitted.
+         */
+        /* await tx.insert(pledgeAllocations).values(
           body.allocations.map((allocation) => ({
             id: newId(),
             pledgeOrOpportunityId: id,
@@ -533,8 +662,8 @@ router.post(
             purposeVerbatim: allocation.purposeVerbatim ?? null,
             restrictionDescription: allocation.restrictionDescription ?? null,
           })),
-        );
-        await tx.insert(pledgeExpectedPayments).values(
+        ); */
+        /* await tx.insert(pledgeExpectedPayments).values(
           body.expectedPayments.map((payment) => ({
             id: newId(),
             pledgeOrOpportunityId: id,
@@ -542,7 +671,7 @@ router.post(
             amount: payment.amount ?? null,
             notes: payment.notes ?? null,
           })),
-        );
+        ); */
 
         const configured = {
           ...before,
@@ -564,7 +693,7 @@ router.post(
     } catch (error) {
       if (error instanceof SignedPledgeAbort) {
         if ("freeze" in error.result) return respondFrozen(res, error.result.freeze);
-        return res.status(409).json(error.result.error);
+        return res.status(error.result.status ?? 409).json(error.result.error);
       }
       throw error;
     }
