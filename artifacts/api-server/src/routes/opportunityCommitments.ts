@@ -47,6 +47,13 @@ function sameMoney(a: number, b: number): boolean {
   return Math.abs(a - b) < 0.005;
 }
 
+function hasOwn(
+  value: object,
+  key: PropertyKey,
+): boolean {
+  return Object.prototype.hasOwnProperty.call(value, key);
+}
+
 function lifecycleResult(row: typeof opportunitiesAndPledges.$inferSelect) {
   return {
     id: row.id,
@@ -574,7 +581,7 @@ router.post(
           .where(eq(opportunitiesAndPledges.id, id));
 
         for (const allocation of body.allocations) {
-          const values = {
+          const insertValues = {
             subAmount: allocation.subAmount ?? null,
             grantYear: allocation.grantYear ?? null,
             entityId: allocation.entityId ?? null,
@@ -599,6 +606,81 @@ router.post(
             updatedAt: new Date(),
           };
           if (allocation.id) {
+            // Existing rows may carry scope/restriction coding the signed-pledge
+            // dialog does not edit. Only overwrite fields explicitly supplied by
+            // this request; defaults belong to the new-row path below.
+            const values = {
+              ...(hasOwn(allocation, "subAmount")
+                ? { subAmount: allocation.subAmount ?? null }
+                : {}),
+              ...(hasOwn(allocation, "grantYear")
+                ? { grantYear: allocation.grantYear ?? null }
+                : {}),
+              ...(hasOwn(allocation, "entityId")
+                ? { entityId: allocation.entityId ?? null }
+                : {}),
+              ...(hasOwn(allocation, "intendedUsage")
+                ? { intendedUsage: allocation.intendedUsage ?? null }
+                : {}),
+              ...(hasOwn(allocation, "fundableProjectId")
+                ? { fundableProjectId: allocation.fundableProjectId ?? null }
+                : {}),
+              ...(hasOwn(allocation, "directToSchool")
+                ? { directToSchool: allocation.directToSchool ?? false }
+                : {}),
+              ...(hasOwn(allocation, "schoolRecipientId")
+                ? { schoolRecipientId: allocation.schoolRecipientId ?? null }
+                : {}),
+              ...(hasOwn(allocation, "regionalRestrictionType")
+                ? {
+                    regionalRestrictionType:
+                      allocation.regionalRestrictionType ?? "unrestricted",
+                  }
+                : {}),
+              ...(hasOwn(allocation, "otherRestrictionType")
+                ? {
+                    otherRestrictionType:
+                      allocation.otherRestrictionType ?? "unrestricted",
+                  }
+                : {}),
+              ...(hasOwn(allocation, "timeRestrictionType")
+                ? {
+                    timeRestrictionType:
+                      allocation.timeRestrictionType ?? "unrestricted",
+                  }
+                : {}),
+              ...(hasOwn(allocation, "reimbursementType")
+                ? { reimbursementType: allocation.reimbursementType ?? null }
+                : {}),
+              ...(hasOwn(allocation, "contingent")
+                ? { contingent: allocation.contingent ?? false }
+                : {}),
+              ...(hasOwn(allocation, "conditions")
+                ? { conditions: allocation.conditions ?? null }
+                : {}),
+              ...(hasOwn(allocation, "conditional")
+                ? { conditional: allocation.conditional ?? "unconditional" }
+                : {}),
+              ...(hasOwn(allocation, "conditionsMet")
+                ? { conditionsMet: allocation.conditionsMet ?? "no" }
+                : {}),
+              ...(hasOwn(allocation, "notes")
+                ? { notes: allocation.notes ?? null }
+                : {}),
+              ...(hasOwn(allocation, "regionIds")
+                ? { regionIds: allocation.regionIds ?? null }
+                : {}),
+              ...(hasOwn(allocation, "purposeVerbatim")
+                ? { purposeVerbatim: allocation.purposeVerbatim ?? null }
+                : {}),
+              ...(hasOwn(allocation, "restrictionDescription")
+                ? {
+                    restrictionDescription:
+                      allocation.restrictionDescription ?? null,
+                  }
+                : {}),
+              updatedAt: new Date(),
+            };
             await tx
               .update(pledgeAllocations)
               .set(values)
@@ -607,18 +689,30 @@ router.post(
             await tx.insert(pledgeAllocations).values({
               id: newId(),
               pledgeOrOpportunityId: id,
-              ...values,
+              ...insertValues,
             });
           }
         }
         for (const payment of body.expectedPayments) {
-          const values = {
+          const insertValues = {
             expectedDate: payment.expectedDate,
             amount: payment.amount ?? null,
             notes: payment.notes ?? null,
             updatedAt: new Date(),
           };
           if (payment.id) {
+            const values = {
+              ...(hasOwn(payment, "expectedDate")
+                ? { expectedDate: payment.expectedDate }
+                : {}),
+              ...(hasOwn(payment, "amount")
+                ? { amount: payment.amount ?? null }
+                : {}),
+              ...(hasOwn(payment, "notes")
+                ? { notes: payment.notes ?? null }
+                : {}),
+              updatedAt: new Date(),
+            };
             await tx
               .update(pledgeExpectedPayments)
               .set(values)
@@ -627,7 +721,7 @@ router.post(
             await tx.insert(pledgeExpectedPayments).values({
               id: newId(),
               pledgeOrOpportunityId: id,
-              ...values,
+              ...insertValues,
             });
           }
         }

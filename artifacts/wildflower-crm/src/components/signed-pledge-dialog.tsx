@@ -82,6 +82,12 @@ const num = (s: string) => {
   return Number.isFinite(n) ? n : NaN;
 };
 const cents = (n: number) => Math.round(n * 100);
+const RETIRED_ALLOCATION_STATUSES = new Set([
+  "abandoned",
+  "superseded",
+  "superseded_by_pledge",
+  "superseded_by_gift",
+]);
 
 function addMonths(iso: string, months: number): string {
   const [y, m, d] = iso.split("-").map(Number);
@@ -124,13 +130,28 @@ export function SignedPledgeDialog({
   const [repeatCount, setRepeatCount] = useState("4");
   const [submitting, setSubmitting] = useState(false);
 
+  const activeAllocations = useMemo(
+    () =>
+      (opp.allocations ?? []).filter(
+        (allocation) =>
+          !allocation.status ||
+          !RETIRED_ALLOCATION_STATUSES.has(allocation.status),
+      ),
+    [opp.allocations],
+  );
+  const existingPayments = opp.expectedPayments ?? [];
+  const originalAllocationIds = useMemo(
+    () => new Set(activeAllocations.map((allocation) => allocation.id)),
+    [activeAllocations],
+  );
+  const originalPaymentIds = useMemo(
+    () => new Set(existingPayments.map((payment) => payment.id)),
+    [existingPayments],
+  );
+
   useEffect(() => {
     if (!open) return;
     const start = opp.awardedAmount ?? opp.askAmount ?? "";
-    const activeAllocations = (opp.allocations ?? []).filter(
-      (allocation) => allocation.status !== "abandoned",
-    );
-    const existingPayments = opp.expectedPayments ?? [];
     setDoc(null);
     setAmount(start);
     setSignedDate(new Date().toISOString().slice(0, 10));
@@ -171,21 +192,21 @@ export function SignedPledgeDialog({
     opp.id,
     opp.awardedAmount,
     opp.askAmount,
-    opp.allocations,
-    opp.expectedPayments,
+    activeAllocations,
+    existingPayments,
   ]);
 
   useEffect(() => {
     if (!suggestions) return;
     if (suggestions.pledgeAmount) setAmount(suggestions.pledgeAmount);
     if (suggestions.signedDate) setSignedDate(suggestions.signedDate);
-    if (suggestions.allocations?.length)
+    if (!originalAllocationIds.size && suggestions.allocations?.length)
       setAllocations(suggestions.allocations.map((a) => ({ ...a, key: nextKey() })));
-    if (suggestions.payments?.length)
+    if (!originalPaymentIds.size && suggestions.payments?.length)
       setPayments(suggestions.payments.map((p) => ({ ...p, key: nextKey() })));
     onSuggestionsApplied?.(suggestions);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [suggestions]);
+  }, [suggestions, originalAllocationIds.size, originalPaymentIds.size]);
 
   const fixed = opp.disbursementModel !== "cost_reimbursement";
   const total = num(amount);
@@ -229,7 +250,12 @@ export function SignedPledgeDialog({
     const step = Number(repeatInterval);
     const rows: SignedPledgePaymentDraft[] = [];
     for (let i = 0; i < count; i++)
-      rows.push({ key: nextKey(), expectedDate: addMonths(first.expectedDate, step * i), amount: first.amount });
+      rows.push({
+        key: nextKey(),
+        id: payments[i]?.id,
+        expectedDate: addMonths(first.expectedDate, step * i),
+        amount: first.amount,
+      });
     setPayments(rows);
   };
 
@@ -265,6 +291,12 @@ export function SignedPledgeDialog({
 
   const allocDiff = Number.isFinite(total) ? total - v.allocSum : NaN;
   const payDiff = Number.isFinite(total) ? total - v.paySum : NaN;
+  const omittedExistingAllocations = [...originalAllocationIds].some(
+    (id) => !allocations.some((allocation) => allocation.id === id),
+  );
+  const omittedExistingPayments = [...originalPaymentIds].some(
+    (id) => !payments.some((payment) => payment.id === id),
+  );
 
   return (
     <Dialog open={open} onOpenChange={(n) => !submitting && onOpenChange(n)}>
@@ -388,6 +420,11 @@ export function SignedPledgeDialog({
                         <Trash2 className="h-3.5 w-3.5" />
                       </Button>
                     </div>
+               {omittedExistingAllocations && (
+                 <p className="text-xs text-amber-700" data-testid="note-signed-allocation-removal">
+                   Existing allocations must be removed on the opportunity first.
+                 </p>
+               )}
                     <div className="flex items-center gap-2 pl-1">
                       <Checkbox
                         id={`alloc-cond-${a.key}`}
@@ -489,6 +526,11 @@ export function SignedPledgeDialog({
                     : "No expected payments. Add one only if a reimbursement is known to be imminent."}
                 </p>
               )}
+               {omittedExistingPayments && (
+                 <p className="text-xs text-amber-700" data-testid="note-signed-payment-removal">
+                   Existing expected payments must be removed on the opportunity first.
+                 </p>
+               )}
               <div className="flex flex-wrap items-center gap-2">
                 <Button
                   variant="ghost"
