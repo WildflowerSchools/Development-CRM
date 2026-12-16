@@ -1888,6 +1888,63 @@ export const GetReconciliationMatchGroupParams = zod.object({
 export const GetReconciliationMatchGroupResponse = zod.record(zod.string(), zod.unknown())
 
 /**
+ * @summary Create an explicit reconciliation match group.
+ */
+export const CreateReconciliationMatchGroupBody = zod.object({
+  "note": zod.string().optional(),
+  "notFundraisingReason": zod.string().optional()
+})
+
+export const CreateReconciliationMatchGroupResponse = zod.void()
+
+/**
+ * @summary Add immutable evidence to an explicit reconciliation match group.
+ */
+export const CreateReconciliationMatchGroupMemberParams = zod.object({
+  "id": zod.coerce.string()
+})
+
+export const CreateReconciliationMatchGroupMemberBody = zod.object({
+  "sourceType": zod.enum(['bank_transaction', 'qbo_record', 'stripe_payout', 'stripe_charge', 'gift']),
+  "sourceId": zod.string()
+})
+
+export const CreateReconciliationMatchGroupMemberResponse = zod.void()
+
+/**
+ * @summary Remove a member from an explicit reconciliation match group without deleting evidence.
+ */
+export const ArchiveReconciliationMatchGroupMemberParams = zod.object({
+  "id": zod.coerce.string(),
+  "memberId": zod.coerce.string()
+})
+
+export const ArchiveReconciliationMatchGroupMemberResponse = zod.void()
+
+/**
+ * @summary Create a finance-owned QuickBooks to-do item for a match group.
+ */
+export const CreateReconciliationMatchQboTodoParams = zod.object({
+  "id": zod.coerce.string()
+})
+
+export const CreateReconciliationMatchQboTodoBody = zod.object({
+  "kind": zod.enum(['enter', 'correct']),
+  "instructions": zod.record(zod.string(), zod.unknown()).optional()
+})
+
+export const CreateReconciliationMatchQboTodoResponse = zod.void()
+
+/**
+ * @summary Dismiss a QuickBooks to-do item.
+ */
+export const DismissReconciliationMatchQboTodoParams = zod.object({
+  "id": zod.coerce.string()
+})
+
+export const DismissReconciliationMatchQboTodoResponse = zod.void()
+
+/**
  * @summary Look up an explicit or implicit group by source record.
  */
 export const LookupReconciliationMatchSourceParams = zod.object({

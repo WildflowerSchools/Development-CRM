@@ -1,7 +1,10 @@
 import { Router, type IRouter, type Response } from "express";
 import { db } from "@workspace/db";
 import { sql } from "drizzle-orm";
+import { nanoid } from "nanoid";
 import { asyncHandler } from "../../lib/helpers";
+import { getAppUser } from "../../lib/appRequest";
+import { requireFinance } from "../../lib/financeGuard";
 import {
   deriveReconciliationMatchStatus,
   hasReconciliationCodingMismatch,
@@ -62,6 +65,27 @@ const sourceTypes = new Set<MemberSource>([
   "stripe_charge",
   "gift",
 ]);
+
+function stringBody(value: unknown, maxLength = 10_000): string | null {
+  return typeof value === "string" && value.trim().length <= maxLength
+    ? value.trim()
+    : null;
+}
+
+function sourceTypeBody(value: unknown): MemberSource | null {
+  return typeof value === "string" && sourceTypes.has(value as MemberSource)
+    ? value as MemberSource
+    : null;
+}
+
+async function groupExists(id: string): Promise<boolean> {
+  const result = await db.execute<{ id: string }>(sql`
+    SELECT id FROM reconciliation_groups
+    WHERE id = ${id} AND archived_at IS NULL
+    LIMIT 1
+  `);
+  return result.rows.length > 0;
+}
 
 function numberOf(value: string | number | null): number {
   const parsed = Number(value ?? 0);
@@ -290,6 +314,119 @@ router.get(
     res.json({ statuses: Object.fromEntries(totals), totalGroups: groups.length });
   }),
 );
+
+/**
+ * These small writes are the sole group-membership boundary. They are
+ * finance-only because group membership changes accounting relationships; the
+ * database partial unique index remains the final at-most-one-active-group
+ * invariant.
+ */
+router.post("/reconciliation/match/groups", asyncHandler(async (req, res) => {
+  if (!requireFinance(req, res)) return;
+  const note = req.body?.note === undefined ? null : stringBody(req.body.note);
+  const notFundraisingReason = req.body?.notFundraisingReason === undefined
+    ? null
+    : stringBody(req.body.notFundraisingReason, 2_000);
+  if ((req.body?.note !== undefined && note === null) || (req.body?.notFundraisingReason !== undefined && notFundraisingReason === null)) {
+    res.status(400).json({ error: "validation_error" });
+    return;
+  }
+  const id = `rmg_${nanoid()}`;
+  await db.execute(sql`
+    INSERT INTO reconciliation_groups (id, note, not_fundraising_reason, created_by_user_id, updated_by_user_id)
+    VALUES (${id}, ${note}, ${notFundraisingReason}, ${getAppUser(req)?.id ?? null}, ${getAppUser(req)?.id ?? null})
+  `);
+  res.status(201).json({ id, note, notFundraisingReason });
+}));
+
+router.post("/reconciliation/match/groups/:id/members", asyncHandler(async (req, res) => {
+  if (!requireFinance(req, res)) return;
+  const groupId = String(req.params.id);
+  const sourceType = sourceTypeBody(req.body?.sourceType);
+  const sourceId = stringBody(req.body?.sourceId, 500);
+  if (!sourceType || !sourceId) {
+    res.status(400).json({ error: "validation_error" });
+    return;
+  }
+  if (!await groupExists(groupId)) {
+    res.status(404).json({ error: "Reconciliation match group not found." });
+    return;
+  }
+  try {
+    const id = `rmgm_${nanoid()}`;
+    await db.execute(sql`
+      INSERT INTO reconciliation_group_members (id, group_id, source_type, source_id, created_by_user_id)
+      VALUES (${id}, ${groupId}, ${sourceType}::reconciliation_group_member_source_type, ${sourceId}, ${getAppUser(req)?.id ?? null})
+    `);
+    res.status(201).json({ id, groupId, sourceType, sourceId });
+  } catch (error) {
+    const code = (error as { code?: string; cause?: { code?: string } }).code
+      ?? (error as { cause?: { code?: string } }).cause?.code;
+    if (code === "23505") {
+      res.status(409).json({ error: "source_already_grouped" });
+      return;
+    }
+    throw error;
+  }
+}));
+
+router.delete("/reconciliation/match/groups/:id/members/:memberId", asyncHandler(async (req, res) => {
+  if (!requireFinance(req, res)) return;
+  const result = await db.execute(sql`
+    UPDATE reconciliation_group_members
+    SET archived_at = now()
+    WHERE id = ${String(req.params.memberId)}
+      AND group_id = ${String(req.params.id)}
+      AND archived_at IS NULL
+    RETURNING id
+  `);
+  if (result.rows.length === 0) {
+    res.status(404).json({ error: "Reconciliation match member not found." });
+    return;
+  }
+  res.status(204).send();
+}));
+
+router.post("/reconciliation/match/groups/:id/qbo-todo", asyncHandler(async (req, res) => {
+  if (!requireFinance(req, res)) return;
+  const groupId = String(req.params.id);
+  const kind = req.body?.kind;
+  if ((kind !== "enter" && kind !== "correct") || !await groupExists(groupId)) {
+    res.status(kind !== "enter" && kind !== "correct" ? 400 : 404).json({
+      error: kind !== "enter" && kind !== "correct" ? "validation_error" : "Reconciliation match group not found.",
+    });
+    return;
+  }
+  const instructions = req.body?.instructions && typeof req.body.instructions === "object" && !Array.isArray(req.body.instructions)
+    ? req.body.instructions
+    : {};
+  const id = `qbt_${nanoid()}`;
+  await db.execute(sql`
+    INSERT INTO qbo_todo_items (id, group_id, kind, instructions, created_by_user_id)
+    VALUES (${id}, ${groupId}, ${kind}::qbo_todo_item_kind, ${JSON.stringify(instructions)}::jsonb, ${getAppUser(req)?.id ?? null})
+  `);
+  res.status(201).json({ id, groupId, kind, instructions });
+}));
+
+router.post("/reconciliation/match/qbo-todo/:id/dismiss", asyncHandler(async (req, res) => {
+  if (!requireFinance(req, res)) return;
+  const dismissReason = req.body?.dismissReason === undefined ? null : stringBody(req.body.dismissReason, 2_000);
+  if (req.body?.dismissReason !== undefined && dismissReason === null) {
+    res.status(400).json({ error: "validation_error" });
+    return;
+  }
+  const result = await db.execute(sql`
+    UPDATE qbo_todo_items
+    SET dismissed_at = now(), dismissed_by_user_id = ${getAppUser(req)?.id ?? null}, dismiss_reason = ${dismissReason}
+    WHERE id = ${String(req.params.id)} AND dismissed_at IS NULL
+    RETURNING id
+  `);
+  if (result.rows.length === 0) {
+    res.status(404).json({ error: "QBO to-do item not found." });
+    return;
+  }
+  res.status(204).send();
+}));
 
 router.get(
   "/reconciliation/match/gaps",

@@ -13528,6 +13528,86 @@ paths:
             application/json:
               schema: { type: object, additionalProperties: true }
         "404": { $ref: "#/components/responses/NotFound" }
+  /reconciliation/match/groups:
+    post:
+      operationId: createReconciliationMatchGroup
+      tags: [reconciliation]
+      summary: Create an explicit reconciliation match group.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                note: { type: string }
+                notFundraisingReason: { type: string }
+      responses:
+        "201": { description: Group created. }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /reconciliation/match/groups/{id}/members:
+    post:
+      operationId: createReconciliationMatchGroupMember
+      tags: [reconciliation]
+      summary: Add immutable evidence to an explicit reconciliation match group.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sourceType, sourceId]
+              properties:
+                sourceType: { type: string, enum: [bank_transaction, qbo_record, stripe_payout, stripe_charge, gift] }
+                sourceId: { type: string }
+      responses:
+        "201": { description: Member added. }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { description: The source is already an active member of another group. }
+  /reconciliation/match/groups/{id}/members/{memberId}:
+    delete:
+      operationId: archiveReconciliationMatchGroupMember
+      tags: [reconciliation]
+      summary: Remove a member from an explicit reconciliation match group without deleting evidence.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: memberId, in: path, required: true, schema: { type: string } }
+      responses:
+        "204": { description: Member archived. }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /reconciliation/match/groups/{id}/qbo-todo:
+    post:
+      operationId: createReconciliationMatchQboTodo
+      tags: [reconciliation]
+      summary: Create a finance-owned QuickBooks to-do item for a match group.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [kind]
+              properties:
+                kind: { type: string, enum: [enter, correct] }
+                instructions: { type: object, additionalProperties: true }
+      responses:
+        "201": { description: To-do created. }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /reconciliation/match/qbo-todo/{id}/dismiss:
+    post:
+      operationId: dismissReconciliationMatchQboTodo
+      tags: [reconciliation]
+      summary: Dismiss a QuickBooks to-do item.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "204": { description: To-do dismissed. }
+        "403": { $ref: "#/components/responses/Forbidden" }
   /reconciliation/match/lookup/{sourceType}/{sourceId}:
     get:
       operationId: lookupReconciliationMatchSource

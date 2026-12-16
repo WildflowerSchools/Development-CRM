@@ -41,6 +41,9 @@ import type {
   ConfirmSettlementLinkBody,
   ConfirmSettlementLinkResult,
   CreateGiftFromPaymentUnitBody,
+  CreateReconciliationMatchGroupBody,
+  CreateReconciliationMatchGroupMemberBody,
+  CreateReconciliationMatchQboTodoBody,
   DepositCandidatePaymentUnitList,
   DepositQboComponentMutationResult,
   ExcludeStagedPaymentBody,
@@ -3853,7 +3856,366 @@ export function useGetReconciliationMatchGroup<TData = Awaited<ReturnType<typeof
 
 
 
-export const getLookupReconciliationMatchSourceUrl = (sourceType: 'bank_transaction' | 'qbo_record' | 'stripe_payout' | 'stripe_charge' | 'gift',
+export const getCreateReconciliationMatchGroupUrl = () => {
+
+
+
+
+  return `/api/reconciliation/match/groups`
+}
+
+/**
+ * @summary Create an explicit reconciliation match group.
+ */
+export const createReconciliationMatchGroup = async (createReconciliationMatchGroupBody?: CreateReconciliationMatchGroupBody, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+  return customFetch<void>(getCreateReconciliationMatchGroupUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(createReconciliationMatchGroupBody)
+  }
+);}
+
+
+
+
+
+export const getCreateReconciliationMatchGroupMutationKey = () => ['createReconciliationMatchGroup'] as const;
+
+export const getCreateReconciliationMatchGroupMutationOptions = <TError = ErrorType<ForbiddenResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createReconciliationMatchGroup>>, TError,CreateReconciliationMatchGroupMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createReconciliationMatchGroup>>, TError,CreateReconciliationMatchGroupMutationVariables, TContext> => {
+
+const mutationKey = getCreateReconciliationMatchGroupMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createReconciliationMatchGroup>>, CreateReconciliationMatchGroupMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  createReconciliationMatchGroup(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateReconciliationMatchGroupMutationResult = NonNullable<Awaited<ReturnType<typeof createReconciliationMatchGroup>>>
+    export type CreateReconciliationMatchGroupMutationBody = BodyType<CreateReconciliationMatchGroupBody> | undefined
+    export type CreateReconciliationMatchGroupMutationError = ErrorType<ForbiddenResponse>
+    export type CreateReconciliationMatchGroupMutationVariables = {data?: BodyType<CreateReconciliationMatchGroupBody>}
+
+    /** @summary Create an explicit reconciliation match group. */
+export const useCreateReconciliationMatchGroup = <TError = ErrorType<ForbiddenResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createReconciliationMatchGroup>>, TError,CreateReconciliationMatchGroupMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof createReconciliationMatchGroup>>,
+        TError,
+        CreateReconciliationMatchGroupMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCreateReconciliationMatchGroupMutationOptions(options));
+    }
+    export const getCreateReconciliationMatchGroupMemberUrl = (id: string,) => {
+
+
+
+
+  return `/api/reconciliation/match/groups/${id}/members`
+}
+
+/**
+ * @summary Add immutable evidence to an explicit reconciliation match group.
+ */
+export const createReconciliationMatchGroupMember = async (id: string,
+    createReconciliationMatchGroupMemberBody: CreateReconciliationMatchGroupMemberBody, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+  return customFetch<void>(getCreateReconciliationMatchGroupMemberUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(createReconciliationMatchGroupMemberBody)
+  }
+);}
+
+
+
+
+
+export const getCreateReconciliationMatchGroupMemberMutationKey = () => ['createReconciliationMatchGroupMember'] as const;
+
+export const getCreateReconciliationMatchGroupMemberMutationOptions = <TError = ErrorType<ForbiddenResponse | void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createReconciliationMatchGroupMember>>, TError,CreateReconciliationMatchGroupMemberMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createReconciliationMatchGroupMember>>, TError,CreateReconciliationMatchGroupMemberMutationVariables, TContext> => {
+
+const mutationKey = getCreateReconciliationMatchGroupMemberMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createReconciliationMatchGroupMember>>, CreateReconciliationMatchGroupMemberMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  createReconciliationMatchGroupMember(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateReconciliationMatchGroupMemberMutationResult = NonNullable<Awaited<ReturnType<typeof createReconciliationMatchGroupMember>>>
+    export type CreateReconciliationMatchGroupMemberMutationBody = BodyType<CreateReconciliationMatchGroupMemberBody>
+    export type CreateReconciliationMatchGroupMemberMutationError = ErrorType<ForbiddenResponse | void>
+    export type CreateReconciliationMatchGroupMemberMutationVariables = {id: string;data: BodyType<CreateReconciliationMatchGroupMemberBody>}
+
+    /** @summary Add immutable evidence to an explicit reconciliation match group. */
+export const useCreateReconciliationMatchGroupMember = <TError = ErrorType<ForbiddenResponse | void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createReconciliationMatchGroupMember>>, TError,CreateReconciliationMatchGroupMemberMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof createReconciliationMatchGroupMember>>,
+        TError,
+        CreateReconciliationMatchGroupMemberMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCreateReconciliationMatchGroupMemberMutationOptions(options));
+    }
+    export const getArchiveReconciliationMatchGroupMemberUrl = (id: string,
+    memberId: string,) => {
+
+
+
+
+  return `/api/reconciliation/match/groups/${id}/members/${memberId}`
+}
+
+/**
+ * @summary Remove a member from an explicit reconciliation match group without deleting evidence.
+ */
+export const archiveReconciliationMatchGroupMember = async (id: string,
+    memberId: string, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+  return customFetch<void>(getArchiveReconciliationMatchGroupMemberUrl(id,memberId),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+
+export const getArchiveReconciliationMatchGroupMemberMutationKey = () => ['archiveReconciliationMatchGroupMember'] as const;
+
+export const getArchiveReconciliationMatchGroupMemberMutationOptions = <TError = ErrorType<ForbiddenResponse | NotFoundResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof archiveReconciliationMatchGroupMember>>, TError,ArchiveReconciliationMatchGroupMemberMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof archiveReconciliationMatchGroupMember>>, TError,ArchiveReconciliationMatchGroupMemberMutationVariables, TContext> => {
+
+const mutationKey = getArchiveReconciliationMatchGroupMemberMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof archiveReconciliationMatchGroupMember>>, ArchiveReconciliationMatchGroupMemberMutationVariables> = (props) => {
+          const {id,memberId} = props ?? {};
+
+          return  archiveReconciliationMatchGroupMember(id,memberId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ArchiveReconciliationMatchGroupMemberMutationResult = NonNullable<Awaited<ReturnType<typeof archiveReconciliationMatchGroupMember>>>
+
+    export type ArchiveReconciliationMatchGroupMemberMutationError = ErrorType<ForbiddenResponse | NotFoundResponse>
+    export type ArchiveReconciliationMatchGroupMemberMutationVariables = {id: string;memberId: string}
+
+    /** @summary Remove a member from an explicit reconciliation match group without deleting evidence. */
+export const useArchiveReconciliationMatchGroupMember = <TError = ErrorType<ForbiddenResponse | NotFoundResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof archiveReconciliationMatchGroupMember>>, TError,ArchiveReconciliationMatchGroupMemberMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof archiveReconciliationMatchGroupMember>>,
+        TError,
+        ArchiveReconciliationMatchGroupMemberMutationVariables,
+        TContext
+      > => {
+      return useMutation(getArchiveReconciliationMatchGroupMemberMutationOptions(options));
+    }
+    export const getCreateReconciliationMatchQboTodoUrl = (id: string,) => {
+
+
+
+
+  return `/api/reconciliation/match/groups/${id}/qbo-todo`
+}
+
+/**
+ * @summary Create a finance-owned QuickBooks to-do item for a match group.
+ */
+export const createReconciliationMatchQboTodo = async (id: string,
+    createReconciliationMatchQboTodoBody: CreateReconciliationMatchQboTodoBody, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+  return customFetch<void>(getCreateReconciliationMatchQboTodoUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(createReconciliationMatchQboTodoBody)
+  }
+);}
+
+
+
+
+
+export const getCreateReconciliationMatchQboTodoMutationKey = () => ['createReconciliationMatchQboTodo'] as const;
+
+export const getCreateReconciliationMatchQboTodoMutationOptions = <TError = ErrorType<ForbiddenResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createReconciliationMatchQboTodo>>, TError,CreateReconciliationMatchQboTodoMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createReconciliationMatchQboTodo>>, TError,CreateReconciliationMatchQboTodoMutationVariables, TContext> => {
+
+const mutationKey = getCreateReconciliationMatchQboTodoMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createReconciliationMatchQboTodo>>, CreateReconciliationMatchQboTodoMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  createReconciliationMatchQboTodo(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateReconciliationMatchQboTodoMutationResult = NonNullable<Awaited<ReturnType<typeof createReconciliationMatchQboTodo>>>
+    export type CreateReconciliationMatchQboTodoMutationBody = BodyType<CreateReconciliationMatchQboTodoBody>
+    export type CreateReconciliationMatchQboTodoMutationError = ErrorType<ForbiddenResponse>
+    export type CreateReconciliationMatchQboTodoMutationVariables = {id: string;data: BodyType<CreateReconciliationMatchQboTodoBody>}
+
+    /** @summary Create a finance-owned QuickBooks to-do item for a match group. */
+export const useCreateReconciliationMatchQboTodo = <TError = ErrorType<ForbiddenResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createReconciliationMatchQboTodo>>, TError,CreateReconciliationMatchQboTodoMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof createReconciliationMatchQboTodo>>,
+        TError,
+        CreateReconciliationMatchQboTodoMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCreateReconciliationMatchQboTodoMutationOptions(options));
+    }
+    export const getDismissReconciliationMatchQboTodoUrl = (id: string,) => {
+
+
+
+
+  return `/api/reconciliation/match/qbo-todo/${id}/dismiss`
+}
+
+/**
+ * @summary Dismiss a QuickBooks to-do item.
+ */
+export const dismissReconciliationMatchQboTodo = async (id: string, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+  return customFetch<void>(getDismissReconciliationMatchQboTodoUrl(id),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getDismissReconciliationMatchQboTodoMutationKey = () => ['dismissReconciliationMatchQboTodo'] as const;
+
+export const getDismissReconciliationMatchQboTodoMutationOptions = <TError = ErrorType<ForbiddenResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof dismissReconciliationMatchQboTodo>>, TError,DismissReconciliationMatchQboTodoMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof dismissReconciliationMatchQboTodo>>, TError,DismissReconciliationMatchQboTodoMutationVariables, TContext> => {
+
+const mutationKey = getDismissReconciliationMatchQboTodoMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof dismissReconciliationMatchQboTodo>>, DismissReconciliationMatchQboTodoMutationVariables> = (props) => {
+          const {id} = props ?? {};
+
+          return  dismissReconciliationMatchQboTodo(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DismissReconciliationMatchQboTodoMutationResult = NonNullable<Awaited<ReturnType<typeof dismissReconciliationMatchQboTodo>>>
+
+    export type DismissReconciliationMatchQboTodoMutationError = ErrorType<ForbiddenResponse>
+    export type DismissReconciliationMatchQboTodoMutationVariables = {id: string}
+
+    /** @summary Dismiss a QuickBooks to-do item. */
+export const useDismissReconciliationMatchQboTodo = <TError = ErrorType<ForbiddenResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof dismissReconciliationMatchQboTodo>>, TError,DismissReconciliationMatchQboTodoMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof dismissReconciliationMatchQboTodo>>,
+        TError,
+        DismissReconciliationMatchQboTodoMutationVariables,
+        TContext
+      > => {
+      return useMutation(getDismissReconciliationMatchQboTodoMutationOptions(options));
+    }
+    export const getLookupReconciliationMatchSourceUrl = (sourceType: 'bank_transaction' | 'qbo_record' | 'stripe_payout' | 'stripe_charge' | 'gift',
     sourceId: string,) => {
 
 

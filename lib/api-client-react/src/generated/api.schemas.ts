@@ -17365,6 +17365,42 @@ export type ListReconciliationMatchGaps200 = { [key: string]: unknown };
 
 export type GetReconciliationMatchGroup200 = { [key: string]: unknown };
 
+export type CreateReconciliationMatchGroupBody = {
+  note?: string;
+  notFundraisingReason?: string;
+};
+
+export type CreateReconciliationMatchGroupMemberBodySourceType = typeof CreateReconciliationMatchGroupMemberBodySourceType[keyof typeof CreateReconciliationMatchGroupMemberBodySourceType];
+
+
+export const CreateReconciliationMatchGroupMemberBodySourceType = {
+  bank_transaction: 'bank_transaction',
+  qbo_record: 'qbo_record',
+  stripe_payout: 'stripe_payout',
+  stripe_charge: 'stripe_charge',
+  gift: 'gift',
+} as const;
+
+export type CreateReconciliationMatchGroupMemberBody = {
+  sourceType: CreateReconciliationMatchGroupMemberBodySourceType;
+  sourceId: string;
+};
+
+export type CreateReconciliationMatchQboTodoBodyKind = typeof CreateReconciliationMatchQboTodoBodyKind[keyof typeof CreateReconciliationMatchQboTodoBodyKind];
+
+
+export const CreateReconciliationMatchQboTodoBodyKind = {
+  enter: 'enter',
+  correct: 'correct',
+} as const;
+
+export type CreateReconciliationMatchQboTodoBodyInstructions = { [key: string]: unknown };
+
+export type CreateReconciliationMatchQboTodoBody = {
+  kind: CreateReconciliationMatchQboTodoBodyKind;
+  instructions?: CreateReconciliationMatchQboTodoBodyInstructions;
+};
+
 export type LookupReconciliationMatchSource200 = { [key: string]: unknown };
 
 export type ListReconciliationMatchQboTodo200 = { [key: string]: unknown };
