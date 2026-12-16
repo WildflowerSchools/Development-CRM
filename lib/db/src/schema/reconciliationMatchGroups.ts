@@ -174,6 +174,12 @@ export const reconciliationGroupConversionReviews = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
+    // A person's decision closes the review; the row is kept for history.
+    resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+    resolvedByUserId: text("resolved_by_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    resolutionNote: text("resolution_note"),
   },
   (t) => [
     uniqueIndex("reconciliation_group_conversion_reviews_group_kind_uq").on(
