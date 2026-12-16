@@ -3,6 +3,11 @@ status: ratified
 last_verified: 2026-07-23
 ---
 
+> **Superseded for reconciliation matching (2026-12-16):** source links remain
+> historical evidence and conversion input, but their matching role is replaced
+> by [ADR: Reconciliation match groups](adr-match-groups.md). Do not remove
+> this table during the phased transition.
+
 # ADR: One source-link ledger for evidence↔evidence claims
 
 **Status:** Implemented (2026-07-21; phases 1–6 complete — pointer columns

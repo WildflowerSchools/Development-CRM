@@ -588,6 +588,29 @@ export const sourceLinkProvenanceEnum = pgEnum("source_link_provenance", [
   "human",
 ]);
 
+// ---- Reconciliation match groups -------------------------------------------
+// docs/adr-match-groups.md. These enum values describe a CRM-side grouping
+// annotation over evidence; no member stores its own amount or status.
+export const reconciliationGroupMemberSourceTypeEnum = pgEnum(
+  "reconciliation_group_member_source_type",
+  ["bank_transaction", "qbo_record", "stripe_payout", "stripe_charge", "gift"],
+);
+
+export const qboTodoItemKindEnum = pgEnum("qbo_todo_item_kind", [
+  "enter",
+  "correct",
+]);
+
+export const reconciliationGroupAdjustmentKindEnum = pgEnum(
+  "reconciliation_group_adjustment_kind",
+  ["processor_fee", "portal_fee", "other"],
+);
+
+export const reconciliationGroupAdjustmentSourceEnum = pgEnum(
+  "reconciliation_group_adjustment_source",
+  ["benevity_report", "daf_statement", "donor_record", "manual"],
+);
+
 // ---- Schools enums (mirrored from Airtable "Schools" base) ----
 export const schoolStatusEnum = pgEnum("school_status", [
   "emerging",

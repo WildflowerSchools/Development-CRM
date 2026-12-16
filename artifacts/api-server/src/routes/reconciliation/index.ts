@@ -15,6 +15,7 @@ import workbenchDepositsRouter from "./workbenchDeposits";
 import recentChangesRouter from "./recentChanges";
 import splitGiftAcrossStripeChargesRouter from "./splitGiftAcrossStripeCharges";
 import manualBankReportRouter from "./manualBankReport";
+import matchGroupsRouter from "./matchGroups";
 
 /**
  * Unified "complete-match" reconciler. One card per money event, anchored on a
@@ -45,5 +46,6 @@ router.use(workbenchDepositsRouter);
 router.use(splitGiftAcrossStripeChargesRouter);
 router.use(manualBankReportRouter);
 router.use(recentChangesRouter);
+router.use(matchGroupsRouter);
 
 export default router;

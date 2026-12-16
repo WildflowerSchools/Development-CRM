@@ -64,6 +64,7 @@ export * from "./quickbooksHandlingRules";
 export * from "./quickbooksDepositAttachments";
 export * from "./stagedPayments";
 export * from "./reconciliationBundleDrafts";
+export * from "./reconciliationMatchGroups";
 export * from "./stripeSyncState";
 export * from "./stripePayouts";
 export * from "./stripeStagedCharges";

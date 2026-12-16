@@ -68,9 +68,11 @@ current-status document.
 5. **Loan and revenue remain separate.** `loan_or_grant` is the sole persisted
    classification. `gifts_and_payments.type` and the legacy `fundraising_category`
    model are retired and must not be revived.
-6. **Canonical money relationships.** Bank deposits are the money spine; QBO is
-   downstream accounting evidence, not the arbiter (see
-   [`docs/adr-bank-spine-money-model.md`](docs/adr-bank-spine-money-model.md)).
+6. **Canonical money relationships.** Reconciliation match groups are the
+    canonical relationship model and derive their status once from immutable
+    bank, QBO, Stripe, and CRM-gift evidence (see
+    [`docs/adr-match-groups.md`](docs/adr-match-groups.md)). The previous
+    bank-spine links remain conversion inputs until Step 5; do not extend them.
    Use:
    - `bank_deposits` as the real-money spine (one curated row per bank credit);
    - `bank_deposit_components` for direct (non-Stripe) composition — checks,
@@ -134,6 +136,10 @@ Before any reconciliation change, read:
 - [`docs/adr-source-link-ledger.md`](docs/adr-source-link-ledger.md) —
   implemented evidence-to-evidence ledger; `source_links` is the sole
   authority and the old pointer columns were dropped in migration 0149.
+- [`docs/adr-match-groups.md`](docs/adr-match-groups.md) — the owner-approved
+   match-group model and phased conversion plan. It supersedes the prior
+   matching/status model while old tables remain conversion inputs through
+   Step 5.
 
 Required rules:
 

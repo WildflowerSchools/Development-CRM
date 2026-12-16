@@ -5,6 +5,11 @@ last_verified: 2026-09-03
 
 # UI #2 — Deposit Workbench Actions
 
+> **Superseded for new reconciliation matching (2026-12-16):** these actions
+> describe the current workbench only. New matching work follows
+> [ADR: Reconciliation match groups](adr-match-groups.md); this UI is not
+> changed in Step 1.
+
 This is the ratified action target for the deposit-first workbench. It
 complements [`workbench-business-rules.md`](workbench-business-rules.md) with
 the per-column action boundary. Status labels are:

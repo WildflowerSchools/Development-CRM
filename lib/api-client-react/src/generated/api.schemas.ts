@@ -17340,6 +17340,35 @@ export type ListWorkbenchDepositsParams = {
   page?: PageParameter;
 };
 
+export type GetReconciliationMatchStatusParams = {
+  from?: string;
+  to?: string;
+};
+
+export type GetReconciliationMatchStatus200 = { [key: string]: unknown };
+
+export type ListReconciliationMatchGapsParams = {
+  status?: string;
+  from?: string;
+  to?: string;
+  q?: string;
+  /**
+   * @minimum 1
+   * @maximum 10000
+   */
+  limit?: LimitParameter;
+  /** @minimum 1 */
+  page?: PageParameter;
+};
+
+export type ListReconciliationMatchGaps200 = { [key: string]: unknown };
+
+export type GetReconciliationMatchGroup200 = { [key: string]: unknown };
+
+export type LookupReconciliationMatchSource200 = { [key: string]: unknown };
+
+export type ListReconciliationMatchQboTodo200 = { [key: string]: unknown };
+
 export type ListNewsletterContactsParams = {
   audience: ListNewsletterContactsAudience;
   search?: string;

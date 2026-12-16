@@ -48,6 +48,9 @@ import type {
   FlagQboAccountingErrorBody,
   FlagQboAccountingErrorResult,
   ForbiddenResponse,
+  GetReconciliationMatchGroup200,
+  GetReconciliationMatchStatus200,
+  GetReconciliationMatchStatusParams,
   GiftMissingQbList,
   IncompleteGiftList,
   InlineError,
@@ -59,7 +62,11 @@ import type {
   ListPayoutCandidateDeposits200,
   ListReconciliationBundleAnchorsParams,
   ListReconciliationCardsParams,
+  ListReconciliationMatchGaps200,
+  ListReconciliationMatchGapsParams,
+  ListReconciliationMatchQboTodo200,
   ListWorkbenchDepositsParams,
+  LookupReconciliationMatchSource200,
   ManualBankReportImportBody,
   NotFoundResponse,
   PaymentUnitGiftResponse,
@@ -3602,6 +3609,390 @@ export function useListWorkbenchDeposits<TData = Awaited<ReturnType<typeof listW
  ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
 
   const queryOptions = getListWorkbenchDepositsQueryOptions(params,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getGetReconciliationMatchStatusUrl = (params?: GetReconciliationMatchStatusParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/reconciliation/match/status?${stringifiedParams}` : `/api/reconciliation/match/status`
+}
+
+/**
+ * @summary Count and total derived reconciliation match-group statuses.
+ */
+export const getReconciliationMatchStatus = async (params?: GetReconciliationMatchStatusParams, options?: Parameters<typeof customFetch>[1]): Promise<GetReconciliationMatchStatus200> => {
+
+  return customFetch<GetReconciliationMatchStatus200>(getGetReconciliationMatchStatusUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetReconciliationMatchStatusQueryKey = (params?: GetReconciliationMatchStatusParams,) => {
+    return [
+    `/api/reconciliation/match/status`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetReconciliationMatchStatusQueryOptions = <TData = Awaited<ReturnType<typeof getReconciliationMatchStatus>>, TError = ErrorType<BadRequestResponse>>(params?: GetReconciliationMatchStatusParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getReconciliationMatchStatus>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetReconciliationMatchStatusQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getReconciliationMatchStatus>>> = ({ signal }) => getReconciliationMatchStatus(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getReconciliationMatchStatus>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetReconciliationMatchStatusQueryResult = NonNullable<Awaited<ReturnType<typeof getReconciliationMatchStatus>>>
+export type GetReconciliationMatchStatusQueryError = ErrorType<BadRequestResponse>
+
+
+/** @summary Count and total derived reconciliation match-group statuses. */
+export function useGetReconciliationMatchStatus<TData = Awaited<ReturnType<typeof getReconciliationMatchStatus>>, TError = ErrorType<BadRequestResponse>>(
+ params?: GetReconciliationMatchStatusParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getReconciliationMatchStatus>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetReconciliationMatchStatusQueryOptions(params,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getListReconciliationMatchGapsUrl = (params?: ListReconciliationMatchGapsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/reconciliation/match/gaps?${stringifiedParams}` : `/api/reconciliation/match/gaps`
+}
+
+/**
+ * @summary List derived reconciliation match groups and implicit single-record groups.
+ */
+export const listReconciliationMatchGaps = async (params?: ListReconciliationMatchGapsParams, options?: Parameters<typeof customFetch>[1]): Promise<ListReconciliationMatchGaps200> => {
+
+  return customFetch<ListReconciliationMatchGaps200>(getListReconciliationMatchGapsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListReconciliationMatchGapsQueryKey = (params?: ListReconciliationMatchGapsParams,) => {
+    return [
+    `/api/reconciliation/match/gaps`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getListReconciliationMatchGapsQueryOptions = <TData = Awaited<ReturnType<typeof listReconciliationMatchGaps>>, TError = ErrorType<unknown>>(params?: ListReconciliationMatchGapsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listReconciliationMatchGaps>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListReconciliationMatchGapsQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listReconciliationMatchGaps>>> = ({ signal }) => listReconciliationMatchGaps(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listReconciliationMatchGaps>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListReconciliationMatchGapsQueryResult = NonNullable<Awaited<ReturnType<typeof listReconciliationMatchGaps>>>
+export type ListReconciliationMatchGapsQueryError = ErrorType<unknown>
+
+
+/** @summary List derived reconciliation match groups and implicit single-record groups. */
+export function useListReconciliationMatchGaps<TData = Awaited<ReturnType<typeof listReconciliationMatchGaps>>, TError = ErrorType<unknown>>(
+ params?: ListReconciliationMatchGapsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listReconciliationMatchGaps>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListReconciliationMatchGapsQueryOptions(params,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getGetReconciliationMatchGroupUrl = (id: string,) => {
+
+
+
+
+  return `/api/reconciliation/match/groups/${id}`
+}
+
+/**
+ * @summary Get an explicit reconciliation match group with members and status.
+ */
+export const getReconciliationMatchGroup = async (id: string, options?: Parameters<typeof customFetch>[1]): Promise<GetReconciliationMatchGroup200> => {
+
+  return customFetch<GetReconciliationMatchGroup200>(getGetReconciliationMatchGroupUrl(id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetReconciliationMatchGroupQueryKey = (id: string,) => {
+    return [
+    `/api/reconciliation/match/groups/${id}`
+    ] as const;
+    }
+
+
+export const getGetReconciliationMatchGroupQueryOptions = <TData = Awaited<ReturnType<typeof getReconciliationMatchGroup>>, TError = ErrorType<NotFoundResponse>>(id: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getReconciliationMatchGroup>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetReconciliationMatchGroupQueryKey(id);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getReconciliationMatchGroup>>> = ({ signal }) => getReconciliationMatchGroup(id, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getReconciliationMatchGroup>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetReconciliationMatchGroupQueryResult = NonNullable<Awaited<ReturnType<typeof getReconciliationMatchGroup>>>
+export type GetReconciliationMatchGroupQueryError = ErrorType<NotFoundResponse>
+
+
+/** @summary Get an explicit reconciliation match group with members and status. */
+export function useGetReconciliationMatchGroup<TData = Awaited<ReturnType<typeof getReconciliationMatchGroup>>, TError = ErrorType<NotFoundResponse>>(
+ id: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getReconciliationMatchGroup>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetReconciliationMatchGroupQueryOptions(id,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getLookupReconciliationMatchSourceUrl = (sourceType: 'bank_transaction' | 'qbo_record' | 'stripe_payout' | 'stripe_charge' | 'gift',
+    sourceId: string,) => {
+
+
+
+
+  return `/api/reconciliation/match/lookup/${sourceType}/${sourceId}`
+}
+
+/**
+ * @summary Look up an explicit or implicit group by source record.
+ */
+export const lookupReconciliationMatchSource = async (sourceType: 'bank_transaction' | 'qbo_record' | 'stripe_payout' | 'stripe_charge' | 'gift',
+    sourceId: string, options?: Parameters<typeof customFetch>[1]): Promise<LookupReconciliationMatchSource200> => {
+
+  return customFetch<LookupReconciliationMatchSource200>(getLookupReconciliationMatchSourceUrl(sourceType,sourceId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getLookupReconciliationMatchSourceQueryKey = (sourceType: 'bank_transaction' | 'qbo_record' | 'stripe_payout' | 'stripe_charge' | 'gift',
+    sourceId: string,) => {
+    return [
+    `/api/reconciliation/match/lookup/${sourceType}/${sourceId}`
+    ] as const;
+    }
+
+
+export const getLookupReconciliationMatchSourceQueryOptions = <TData = Awaited<ReturnType<typeof lookupReconciliationMatchSource>>, TError = ErrorType<NotFoundResponse>>(sourceType: 'bank_transaction' | 'qbo_record' | 'stripe_payout' | 'stripe_charge' | 'gift',
+    sourceId: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof lookupReconciliationMatchSource>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getLookupReconciliationMatchSourceQueryKey(sourceType,sourceId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof lookupReconciliationMatchSource>>> = ({ signal }) => lookupReconciliationMatchSource(sourceType,sourceId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: sourceType !== null && sourceType !== undefined && sourceId !== null && sourceId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof lookupReconciliationMatchSource>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type LookupReconciliationMatchSourceQueryResult = NonNullable<Awaited<ReturnType<typeof lookupReconciliationMatchSource>>>
+export type LookupReconciliationMatchSourceQueryError = ErrorType<NotFoundResponse>
+
+
+/** @summary Look up an explicit or implicit group by source record. */
+export function useLookupReconciliationMatchSource<TData = Awaited<ReturnType<typeof lookupReconciliationMatchSource>>, TError = ErrorType<NotFoundResponse>>(
+ sourceType: 'bank_transaction' | 'qbo_record' | 'stripe_payout' | 'stripe_charge' | 'gift',
+    sourceId: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof lookupReconciliationMatchSource>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getLookupReconciliationMatchSourceQueryOptions(sourceType,sourceId,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getListReconciliationMatchQboTodoUrl = () => {
+
+
+
+
+  return `/api/reconciliation/match/qbo-todo`
+}
+
+/**
+ * @summary List open QuickBooks to-do items derived from match-group status.
+ */
+export const listReconciliationMatchQboTodo = async ( options?: Parameters<typeof customFetch>[1]): Promise<ListReconciliationMatchQboTodo200> => {
+
+  return customFetch<ListReconciliationMatchQboTodo200>(getListReconciliationMatchQboTodoUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListReconciliationMatchQboTodoQueryKey = () => {
+    return [
+    `/api/reconciliation/match/qbo-todo`
+    ] as const;
+    }
+
+
+export const getListReconciliationMatchQboTodoQueryOptions = <TData = Awaited<ReturnType<typeof listReconciliationMatchQboTodo>>, TError = ErrorType<unknown>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listReconciliationMatchQboTodo>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListReconciliationMatchQboTodoQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listReconciliationMatchQboTodo>>> = ({ signal }) => listReconciliationMatchQboTodo({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listReconciliationMatchQboTodo>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListReconciliationMatchQboTodoQueryResult = NonNullable<Awaited<ReturnType<typeof listReconciliationMatchQboTodo>>>
+export type ListReconciliationMatchQboTodoQueryError = ErrorType<unknown>
+
+
+/** @summary List open QuickBooks to-do items derived from match-group status. */
+export function useListReconciliationMatchQboTodo<TData = Awaited<ReturnType<typeof listReconciliationMatchQboTodo>>, TError = ErrorType<unknown>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listReconciliationMatchQboTodo>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListReconciliationMatchQboTodoQueryOptions(options)
 
   const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
 

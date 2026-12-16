@@ -64,7 +64,7 @@ const TEXT_SIGNALS: ReadonlyArray<readonly [FundingSource, RegExp]> = [
   ["paypal", /\bpay\s?pal\b/i],
   [
     "employer_match",
-    /\b(employer\s+match|matching\s+gift|benevity|your\s?cause|cyber\s?grants|double\s+the\s+donation|bright\s?funds|givinga)\b/i,
+    /\b(employer\s+match|matching\s+gift|benevity|aogfcauses\.benev|amer\s+online\s+giv|your\s?cause|cyber\s?grants|double\s+the\s+donation|bright\s+funds|givinga)\b/i,
   ],
   [
     "daf",

@@ -5,6 +5,12 @@ last_verified: 2026-09-12
 
 # Reconciliation Workbench Business Rules
 
+> **Superseded for new reconciliation matching (2026-12-16):** the current
+> workbench remains operational during the phased migration, but its matching
+> and derived-status rules are superseded by
+> [ADR: Reconciliation match groups](adr-match-groups.md). This document stays
+> as the behavior record for the existing workbench until Step 5.
+
 > **Current physical/UI note (2026-07-23):** The realized UI is the
 > four-column deposit-first workbench (**Bank | Composition | Gifts |
 > Accounting**) over the bank-deposit spine. Composition, Gifts, and Accounting

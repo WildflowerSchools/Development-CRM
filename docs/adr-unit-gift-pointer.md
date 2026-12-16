@@ -1,5 +1,9 @@
 # ADR: unit→gift pointer (retire payment_applications)
 
+> **Superseded for reconciliation matching (2026-12-16):** see
+> [ADR: Reconciliation match groups](adr-match-groups.md). The pointer remains
+> live until the phased conversion reaches Step 5; do not remove it in Step 1.
+
 **Status:** implemented (owner decision ratified 2026-07; physical retirement
 verified 2026-09-02). Successor schema landed in 0193–0194 and migration 0195
 removed `payment_applications`.

@@ -13481,6 +13481,79 @@ paths:
               },
           }
         "400": { $ref: "#/components/responses/BadRequest" }
+  /reconciliation/match/status:
+    get:
+      operationId: getReconciliationMatchStatus
+      tags: [reconciliation]
+      summary: Count and total derived reconciliation match-group statuses.
+      parameters:
+        - { name: from, in: query, schema: { type: string, format: date } }
+        - { name: to, in: query, schema: { type: string, format: date } }
+      responses:
+        "200":
+          description: Derived status totals across explicit and implicit groups.
+          content:
+            application/json:
+              schema: { type: object, additionalProperties: true }
+        "400": { $ref: "#/components/responses/BadRequest" }
+  /reconciliation/match/gaps:
+    get:
+      operationId: listReconciliationMatchGaps
+      tags: [reconciliation]
+      summary: List derived reconciliation match groups and implicit single-record groups.
+      parameters:
+        - { name: status, in: query, schema: { type: string } }
+        - { name: from, in: query, schema: { type: string, format: date } }
+        - { name: to, in: query, schema: { type: string, format: date } }
+        - { name: q, in: query, schema: { type: string } }
+        - { $ref: "#/components/parameters/Limit" }
+        - { $ref: "#/components/parameters/Page" }
+      responses:
+        "200":
+          description: Derived group summaries.
+          content:
+            application/json:
+              schema: { type: object, additionalProperties: true }
+  /reconciliation/match/groups/{id}:
+    get:
+      operationId: getReconciliationMatchGroup
+      tags: [reconciliation]
+      summary: Get an explicit reconciliation match group with members and status.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Group detail.
+          content:
+            application/json:
+              schema: { type: object, additionalProperties: true }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /reconciliation/match/lookup/{sourceType}/{sourceId}:
+    get:
+      operationId: lookupReconciliationMatchSource
+      tags: [reconciliation]
+      summary: Look up an explicit or implicit group by source record.
+      parameters:
+        - { name: sourceType, in: path, required: true, schema: { type: string, enum: [bank_transaction, qbo_record, stripe_payout, stripe_charge, gift] } }
+        - { name: sourceId, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Group detail.
+          content:
+            application/json:
+              schema: { type: object, additionalProperties: true }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /reconciliation/match/qbo-todo:
+    get:
+      operationId: listReconciliationMatchQboTodo
+      tags: [reconciliation]
+      summary: List open QuickBooks to-do items derived from match-group status.
+      responses:
+        "200":
+          description: Open QuickBooks to-do items.
+          content:
+            application/json:
+              schema: { type: object, additionalProperties: true }
   /reconciliation/bank-report-imports:
     post:
       operationId: importManualBankReport

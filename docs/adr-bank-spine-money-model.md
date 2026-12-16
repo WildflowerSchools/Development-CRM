@@ -3,6 +3,11 @@ status: ratified
 last_verified: 2026-07-23
 ---
 
+> **Superseded for reconciliation matching (2026-12-16):** the owner-approved
+> [match-group ADR](adr-match-groups.md) replaces this document's matching and
+> status model. The bank-spine tables remain operational conversion inputs until
+> Step 5, so this document remains historical physical-model context.
+
 # ADR: Bank-anchored money model — bank deposit is the spine, QBO is downstream
 
 **Status:** Ratified and IMPLEMENTED 2026-07-23 (owner design discussion;

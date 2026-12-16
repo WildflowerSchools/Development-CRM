@@ -1846,6 +1846,63 @@ export const ListWorkbenchDepositsResponse = zod.object({
 })
 
 /**
+ * @summary Count and total derived reconciliation match-group statuses.
+ */
+export const GetReconciliationMatchStatusQueryParams = zod.object({
+  "from": zod.iso.date().optional(),
+  "to": zod.iso.date().optional()
+})
+
+export const GetReconciliationMatchStatusResponse = zod.record(zod.string(), zod.unknown())
+
+/**
+ * @summary List derived reconciliation match groups and implicit single-record groups.
+ */
+export const listReconciliationMatchGapsQueryLimitDefault = 50;
+export const listReconciliationMatchGapsQueryLimitMin = 1;
+export const listReconciliationMatchGapsQueryLimitMax = 10000;
+
+export const listReconciliationMatchGapsQueryPageDefault = 1;
+export const listReconciliationMatchGapsQueryPageMin = 1;
+
+
+
+export const ListReconciliationMatchGapsQueryParams = zod.object({
+  "status": zod.coerce.string().optional(),
+  "from": zod.iso.date().optional(),
+  "to": zod.iso.date().optional(),
+  "q": zod.coerce.string().optional(),
+  "limit": zod.coerce.number().int().min(listReconciliationMatchGapsQueryLimitMin).max(listReconciliationMatchGapsQueryLimitMax).default(listReconciliationMatchGapsQueryLimitDefault),
+  "page": zod.coerce.number().int().min(listReconciliationMatchGapsQueryPageMin).default(listReconciliationMatchGapsQueryPageDefault)
+})
+
+export const ListReconciliationMatchGapsResponse = zod.record(zod.string(), zod.unknown())
+
+/**
+ * @summary Get an explicit reconciliation match group with members and status.
+ */
+export const GetReconciliationMatchGroupParams = zod.object({
+  "id": zod.coerce.string()
+})
+
+export const GetReconciliationMatchGroupResponse = zod.record(zod.string(), zod.unknown())
+
+/**
+ * @summary Look up an explicit or implicit group by source record.
+ */
+export const LookupReconciliationMatchSourceParams = zod.object({
+  "sourceType": zod.enum(['bank_transaction', 'qbo_record', 'stripe_payout', 'stripe_charge', 'gift']),
+  "sourceId": zod.coerce.string()
+})
+
+export const LookupReconciliationMatchSourceResponse = zod.record(zod.string(), zod.unknown())
+
+/**
+ * @summary List open QuickBooks to-do items derived from match-group status.
+ */
+export const ListReconciliationMatchQboTodoResponse = zod.record(zod.string(), zod.unknown())
+
+/**
  * Finance-only manual fallback for the same YTD report accepted from the
  * scheduled Intuit email. Uses the shared filename/content/account
  * validation, stable bank-transaction deduplication, durable import receipt,

@@ -83,7 +83,9 @@ export function settledGrossForGift(
 /**
  * Total processor fees booked against a gift across all money sources, as a
  * numeric text value ('0' when nothing is linked). QuickBooks carries no
- * per-gift fee, so only Stripe + (non-stripe) Donorbox contribute.
+ * per-gift fee, so Stripe, non-stripe Donorbox, and gift-bound match-group
+ * adjustments contribute. A group-wide adjustment has no safe allocation to a
+ * particular gift and therefore remains reconciliation-only.
  */
 export function totalFeesForGift(
   giftIdSql: SQL = DEFAULT_GIFT_ID_SQL,
@@ -103,6 +105,14 @@ export function totalFeesForGift(
         AND pu_tf_dbx.stripe_charge_id IS NULL
         AND pu_tf_dbx.source_staged_payment_id IS NULL
         AND dd.donation_type IS DISTINCT FROM 'stripe'
+    ), 0)
+    + COALESCE((
+      SELECT SUM(rga.amount)
+      FROM reconciliation_group_adjustments rga
+      JOIN reconciliation_groups rg ON rg.id = rga.group_id
+      WHERE rga.gift_id = ${giftIdSql}
+        AND rga.archived_at IS NULL
+        AND rg.archived_at IS NULL
     ), 0)
   )::text`;
 }
