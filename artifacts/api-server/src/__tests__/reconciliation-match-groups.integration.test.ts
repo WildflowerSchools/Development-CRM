@@ -93,16 +93,17 @@ describe.skipIf(!HAS_DB)("reconciliation match-group HTTP API", () => {
     })).status).toBe(201);
   });
 
-  it("keeps accounting writes finance-gated and exposes active QBO to-dos", async () => {
-    const group = await request("/api/reconciliation/match/groups", "POST", { note: "todo" });
-    groupIds.push(group.json.id);
+  it("lets team members add QBO to-dos but keeps closing them finance-only", async () => {
     role = "team_member";
-    expect((await request(`/api/reconciliation/match/groups/${group.json.id}/qbo-todo`, "POST", { kind: "enter" })).status).toBe(403);
-    role = "finance";
+    const group = await request("/api/reconciliation/match/groups", "POST", { note: "todo" });
+    expect(group.status).toBe(201);
+    groupIds.push(group.json.id);
     const todo = await request(`/api/reconciliation/match/groups/${group.json.id}/qbo-todo`, "POST", {
       kind: "enter", instructions: { memo: "fixture" },
     });
     expect(todo.status).toBe(201);
+    expect((await request(`/api/reconciliation/match/qbo-todo/${todo.json.id}/dismiss`, "POST", { dismissReason: "done" })).status).toBe(403);
+    role = "finance";
     expect((await request(`/api/reconciliation/match/qbo-todo/${todo.json.id}/dismiss`, "POST", { dismissReason: "done" })).status).toBe(204);
   });
 

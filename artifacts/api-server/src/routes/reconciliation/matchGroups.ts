@@ -66,7 +66,6 @@ router.get(
  * invariant.
  */
 router.post("/reconciliation/match/groups", asyncHandler(async (req, res) => {
-  if (!requireFinance(req, res)) return;
   const note = req.body?.note === undefined ? null : stringBody(req.body.note);
   const notFundraisingReason = req.body?.notFundraisingReason === undefined
     ? null
@@ -84,7 +83,6 @@ router.post("/reconciliation/match/groups", asyncHandler(async (req, res) => {
 }));
 
 router.post("/reconciliation/match/groups/:id/members", asyncHandler(async (req, res) => {
-  if (!requireFinance(req, res)) return;
   const groupId = String(req.params.id);
   const sourceType = sourceTypeBody(req.body?.sourceType);
   const sourceId = stringBody(req.body?.sourceId, 500);
@@ -115,7 +113,6 @@ router.post("/reconciliation/match/groups/:id/members", asyncHandler(async (req,
 }));
 
 router.delete("/reconciliation/match/groups/:id/members/:memberId", asyncHandler(async (req, res) => {
-  if (!requireFinance(req, res)) return;
   const result = await db.execute(sql`
     UPDATE reconciliation_group_members
     SET archived_at = now()
@@ -132,7 +129,6 @@ router.delete("/reconciliation/match/groups/:id/members/:memberId", asyncHandler
 }));
 
 router.post("/reconciliation/match/groups/:id/qbo-todo", asyncHandler(async (req, res) => {
-  if (!requireFinance(req, res)) return;
   const groupId = String(req.params.id);
   const kind = req.body?.kind;
   if ((kind !== "enter" && kind !== "correct") || !await groupExists(groupId)) {

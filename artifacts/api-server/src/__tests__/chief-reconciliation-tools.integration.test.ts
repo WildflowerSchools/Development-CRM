@@ -70,9 +70,8 @@ describe.skipIf(!HAS_DB)("reconciliation connector tools", () => {
 
     const actions = [{ type: "merge_groups", fromGroupId: `implicit:gift:${GIFT}`, intoGroupId: `implicit:bank_transaction:${BANK}` }];
     const preview = await call("propose_reconciliation_fixes", { actions }, TEAM) as {
-      fingerprint: string; canApply: boolean; after: Record<string, { status: string }>;
+      fingerprint: string; after: Record<string, { status: string }>;
     };
-    expect(preview.canApply).toBe(true);
     expect(Object.values(preview.after).map((g) => g.status)).toContain("not_booked");
 
     const applied = await call("apply_reconciliation_fixes", { actions, fingerprint: preview.fingerprint }, TEAM) as {
@@ -93,32 +92,24 @@ describe.skipIf(!HAS_DB)("reconciliation connector tools", () => {
     await expect(call("undo_reconciliation_fixes", { changeSetId: applied.changeSetId }, TEAM)).rejects.toThrow(/already undone/);
   });
 
-  it("keeps QuickBooks moves finance-only and balances once the record joins", async () => {
+  it("lets team members link QuickBooks records; closing a QuickBooks to-do stays finance-only", async () => {
     const setup = [
       { type: "create_group", ref: "g" },
       { type: "add_member", groupId: "new:g", sourceType: "bank_transaction", sourceId: BANK },
       { type: "add_member", groupId: "new:g", sourceType: "gift", sourceId: GIFT },
       { type: "add_member", groupId: "new:g", sourceType: "qbo_record", sourceId: QBO },
     ];
+    // Team members may link QuickBooks records inside the CRM (Matt, Dec 16).
     const teamPreview = await call("propose_reconciliation_fixes", { actions: setup }, TEAM) as {
-      fingerprint: string; canApply: boolean; financeRequired: string[];
-    };
-    expect(teamPreview.canApply).toBe(false);
-    expect(teamPreview.financeRequired.join(" ")).toMatch(/QuickBooks/);
-    await expect(call("apply_reconciliation_fixes", { actions: setup, fingerprint: teamPreview.fingerprint }, TEAM))
-      .rejects.toThrow(/finance/i);
-
-    const financePreview = await call("propose_reconciliation_fixes", { actions: setup }, FINANCE) as {
       fingerprint: string; after: Record<string, { status: string }>;
     };
-    expect(Object.values(financePreview.after).map((g) => g.status)).toContain("balanced");
-    await call("apply_reconciliation_fixes", { actions: setup, fingerprint: financePreview.fingerprint }, FINANCE);
+    expect(Object.values(teamPreview.after).map((g) => g.status)).toContain("balanced");
+    await call("apply_reconciliation_fixes", { actions: setup, fingerprint: teamPreview.fingerprint }, TEAM);
     const group = await call("get_reconciliation_group", { sourceType: "qbo_record", sourceId: QBO }, FINANCE) as { id: string; status: string };
     expect(group.status).toBe("balanced");
 
     const todo = [{ type: "create_qbo_todo", groupId: group.id, kind: "correct", instructions: { memo: "fixture" } }];
-    const todoPreview = await call("propose_reconciliation_fixes", { actions: todo }, TEAM) as { fingerprint: string; canApply: boolean };
-    expect(todoPreview.canApply).toBe(true);
+    const todoPreview = await call("propose_reconciliation_fixes", { actions: todo }, TEAM) as { fingerprint: string };
     await call("apply_reconciliation_fixes", { actions: todo, fingerprint: todoPreview.fingerprint }, TEAM);
     const todos = await call("list_qbo_todos", {}, TEAM) as { rows: Array<{ id: string; group_id: string }> };
     const mine = todos.rows.find((t) => t.group_id === group.id)!;

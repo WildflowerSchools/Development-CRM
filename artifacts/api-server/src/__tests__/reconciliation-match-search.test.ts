@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { deriveGroup, type MatchGroup, type MatchMember } from "../lib/reconciliationMatchGroups";
 import { groupNeeds, searchForMatch, simulateMerge } from "../lib/reconciliationMatchSearch";
-import { financeReasonFor } from "../lib/reconciliationFixes";
 import { chiefToolsForRole } from "../lib/chiefOfStaffToolAccess";
 
 function member(sourceType: MatchMember["sourceType"], sourceId: string, amount: number, occurredOn: string, feeAmount = 0): MatchMember {
@@ -62,13 +61,6 @@ describe("reconciliation match search", () => {
 });
 
 describe("reconciliation permissions", () => {
-  it("keeps QuickBooks-side changes finance-only and CRM matching open", () => {
-    expect(financeReasonFor({ type: "add_member", groupId: "g", sourceType: "gift", sourceId: "x", moveFromCurrentGroup: false }, false)).toBeNull();
-    expect(financeReasonFor({ type: "add_member", groupId: "g", sourceType: "qbo_record", sourceId: "x", moveFromCurrentGroup: false }, true)).toMatch(/QuickBooks/);
-    expect(financeReasonFor({ type: "add_adjustment", groupId: "g", kind: "portal_fee", amount: "5.00", source: "benevity_report" }, false)).toMatch(/Fee/);
-    expect(financeReasonFor({ type: "add_adjustment", groupId: "g", kind: "not_fundraising_portion", amount: "5.00", source: "manual", note: "loan" }, false)).toBeNull();
-  });
-
   it("lists reconciliation tools for every connector role", () => {
     for (const role of ["admin", "team_member", "finance"] as const) {
       expect(chiefToolsForRole(role).map((t) => t.name)).toEqual(expect.arrayContaining([
