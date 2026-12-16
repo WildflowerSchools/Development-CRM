@@ -15,6 +15,7 @@ import { ActivityMutationError } from "../lib/activityMutations";
 import { CHIEF_FEEDBACK_TOOLS, chiefFeedbackSchemas, canUseChiefFeedback, callChiefFeedback, type ChiefFeedbackName } from "../lib/chiefFeedback";
 import { resolveChiefMcpPrincipal } from "../lib/chiefOfStaffPrincipal";
 import { chiefToolAllowedForRole, chiefToolsForRole } from "../lib/chiefOfStaffToolAccess";
+import { CHIEF_DATA_CONVERSION_TOOLS, callChiefDataConversion, chiefDataConversionSchemas, type ChiefDataConversionName } from "../lib/chiefDataConversions";
 
 export const CHIEF_MCP_PATH = "/integrations/chief-of-staff/mcp";
 export const CRM_MCP_PATH = "/integrations/crm/mcp";
@@ -67,7 +68,8 @@ export async function handleChiefOfStaffRequest(body: unknown, principal?: Chief
   // Ignore envelope extensions, not keys in the actual tool arguments.
   const params = z.object({ name: z.string(), arguments: z.unknown().optional() }).strip().safeParse(request.params);
   if (!params.success || (!Object.hasOwn(chiefOfStaffSchemas, params.data.name) &&
-    !Object.hasOwn(chiefWriteSchemas, params.data.name) && !Object.hasOwn(chiefFeedbackSchemas, params.data.name))) {
+    !Object.hasOwn(chiefWriteSchemas, params.data.name) && !Object.hasOwn(chiefFeedbackSchemas, params.data.name) &&
+    !Object.hasOwn(chiefDataConversionSchemas, params.data.name))) {
     return error(-32602, "Unknown tool or invalid parameters");
   }
   if (principal && !chiefToolAllowedForRole(principal.role as "admin" | "team_member" | "finance", params.data.name)) {
@@ -88,6 +90,17 @@ export async function handleChiefOfStaffRequest(body: unknown, principal?: Chief
           ? "Write could not be confirmed. Check CRM history before retrying."
           : "Feedback access failed. Confirm your CRM account has active administrator access.",
       }] });
+    }
+  }
+  if (Object.hasOwn(chiefDataConversionSchemas, params.data.name)) {
+    const name = params.data.name as ChiefDataConversionName;
+    const args = chiefDataConversionSchemas[name].safeParse(params.data.arguments ?? {});
+    if (!args.success) return error(-32602, "Tool arguments failed validation");
+    try {
+      const data = await callChiefDataConversion(name, args.data, principal);
+      return result({ content: [{ type: "text", text: JSON.stringify(data) }], structuredContent: data });
+    } catch {
+      return result({ isError: true, content: [{ type: "text", text: "Data conversion access failed. Confirm your CRM account has active administrator access." }] });
     }
   }
   if (Object.hasOwn(chiefWriteSchemas, params.data.name)) {
