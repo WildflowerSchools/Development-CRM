@@ -34,7 +34,12 @@ function parseHeader(sql: string): MigrationHeader {
   };
 }
 
-export type MigrationRunnerOptions = { migrationsDirectory?: string; lockKey?: number };
+export type MigrationRunnerOptions = { migrationsDirectory?: string; lockKey?: number; journalSchema?: string };
+function journalTable(name: string, options: MigrationRunnerOptions) {
+  const schema = options.journalSchema ?? "public";
+  if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(schema)) throw new Error("Invalid journal schema");
+  return `"${schema}"."${name}"`;
+}
 export async function listMigrationFiles(options: MigrationRunnerOptions = {}): Promise<MigrationFile[]> {
   const directory = options.migrationsDirectory ?? migrationsDirectory;
   const entries = (await readdir(directory))
@@ -51,9 +56,11 @@ export async function listMigrationFiles(options: MigrationRunnerOptions = {}): 
   }));
 }
 
-async function ensureJournal(pool: Pool) {
+async function ensureJournal(pool: Pool, options: MigrationRunnerOptions = {}) {
+  const migrations = journalTable("crm_migrations", options);
+  const runs = journalTable("crm_data_conversion_runs", options);
   await pool.query(`
-    CREATE TABLE IF NOT EXISTS crm_migrations (
+    CREATE TABLE IF NOT EXISTS ${migrations} (
       file_name text PRIMARY KEY,
       sha256 text NOT NULL,
       kind text NOT NULL CHECK (kind IN ('schema', 'data')),
@@ -61,7 +68,7 @@ async function ensureJournal(pool: Pool) {
       applied_by text NOT NULL,
       source text NOT NULL CHECK (source IN ('startup', 'baseline', 'admin'))
     );
-    CREATE TABLE IF NOT EXISTS crm_data_conversion_runs (
+    CREATE TABLE IF NOT EXISTS ${runs} (
       id text PRIMARY KEY,
       file_name text NOT NULL,
       sha256 text NOT NULL,
@@ -84,7 +91,8 @@ export function expectedBaselineFiles(files: MigrationFile[]): string[] {
 }
 
 export async function adoptMigrationBaseline(pool: Pool, files: MigrationFile[], options: MigrationRunnerOptions = {}): Promise<number> {
-  const [{ count }] = (await pool.query<{ count: string }>("SELECT count(*) FROM crm_migrations")).rows;
+  const migrations = journalTable("crm_migrations", options);
+  const [{ count }] = (await pool.query<{ count: string }>(`SELECT count(*) FROM ${migrations}`)).rows;
   if (Number(count) > 0) return 0;
   const baselineLines = (await readFile(path.join(options.migrationsDirectory ?? migrationsDirectory, BASELINE_FILE), "utf8"))
     .split(/\r?\n/).map((line) => line.trim()).filter((line) => line && !line.startsWith("#"));
@@ -97,7 +105,7 @@ export async function adoptMigrationBaseline(pool: Pool, files: MigrationFile[],
     const file = known.get(name);
     if (!file) throw new Error(`Baseline references missing migration ${name}`);
     await pool.query(
-      `INSERT INTO crm_migrations (file_name, sha256, kind, applied_by, source)
+      `INSERT INTO ${migrations} (file_name, sha256, kind, applied_by, source)
        VALUES ($1, $2, $3, 'baseline', 'baseline') ON CONFLICT (file_name) DO NOTHING`,
       [file.file, file.sha256, file.kind],
     );
@@ -122,11 +130,11 @@ export async function runStartupSchemaMigrations(pool: Pool, log: (message: stri
   try {
     const advisoryLockKey = options.lockKey ?? lockKey;
     await client.query("SELECT pg_advisory_lock($1)", [advisoryLockKey]);
-    await ensureJournal(pool);
+    await ensureJournal(pool, options);
     const files = await listMigrationFiles(options);
     const adopted = await adoptMigrationBaseline(pool, files, options);
     const applied = new Map((await pool.query<{ file_name: string; sha256: string }>(
-      "SELECT file_name, sha256 FROM crm_migrations",
+      `SELECT file_name, sha256 FROM ${journalTable("crm_migrations", options)}`,
     )).rows.map((row) => [row.file_name, row.sha256]));
     let ran = 0;
     for (const file of files.filter((entry) => entry.kind === "schema")) {
@@ -142,10 +150,11 @@ export async function runStartupSchemaMigrations(pool: Pool, log: (message: stri
       await withRetry(async () => {
         if (!file.noTransaction) await client.query("BEGIN");
         try {
+          if (options.journalSchema) await client.query(`SET LOCAL search_path TO "${options.journalSchema}"`);
           await client.query("SET lock_timeout = '15s'");
           await client.query(file.sql);
           await client.query(
-            `INSERT INTO crm_migrations (file_name, sha256, kind, applied_by, source)
+            `INSERT INTO ${journalTable("crm_migrations", options)} (file_name, sha256, kind, applied_by, source)
              VALUES ($1, $2, 'schema', 'startup', 'startup')`,
             [file.file, file.sha256],
           );
