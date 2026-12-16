@@ -4,7 +4,7 @@ DO $$
 BEGIN
   IF EXISTS (
     SELECT 1 FROM tasks
-    WHERE status = 'open' AND archived_at IS NULL AND assignee_user_id IS NULL
+    WHERE status = 'open' AND assignee_user_id IS NULL
   ) THEN
     RAISE EXCEPTION 'Cannot add tasks_open_owner_required: open tasks still lack owners';
   END IF;
@@ -13,6 +13,6 @@ BEGIN
     WHERE conrelid = 'tasks'::regclass AND conname = 'tasks_open_owner_required'
   ) THEN
     ALTER TABLE tasks ADD CONSTRAINT tasks_open_owner_required
-      CHECK (status <> 'open' OR archived_at IS NOT NULL OR assignee_user_id IS NOT NULL);
+      CHECK (status <> 'open' OR assignee_user_id IS NOT NULL);
   END IF;
 END $$;

@@ -1,6 +1,6 @@
 -- migrate: data
 -- DATA CHANGE ONLY. Run after the application is published and before 0304.
--- Idempotently assigns open, non-archived tasks with no owner.
+-- Idempotently assigns open tasks with no owner (tasks have no archive column).
 WITH audit_actors AS (
   SELECT DISTINCT ON (entity_id)
     entity_id,
@@ -19,7 +19,6 @@ updated AS (
       ),
       updated_at = now()
   WHERE t.status = 'open'
-    AND t.archived_at IS NULL
     AND t.assignee_user_id IS NULL
     AND COALESCE(
       t.created_by_user_id,
@@ -32,4 +31,4 @@ SELECT count(*) AS open_tasks_assigned FROM updated;
 
 SELECT count(*) AS open_tasks_still_unowned
 FROM tasks
-WHERE status = 'open' AND archived_at IS NULL AND assignee_user_id IS NULL;
+WHERE status = 'open' AND assignee_user_id IS NULL;
