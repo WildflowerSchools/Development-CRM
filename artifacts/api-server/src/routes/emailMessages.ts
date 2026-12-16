@@ -41,6 +41,7 @@ import {
   isInternalEmailAddress,
   loadInternalDomains,
 } from "../lib/emailMatcher";
+import { listableEmailSql } from "../lib/emailDeliveryState";
 
 /**
  * Read-only-ish surface over the synced Gmail messages. The sync
@@ -155,7 +156,8 @@ router.get(
     const q = parseOrBadRequest(ListEmailMessagesQueryParams, req.query, res);
     if (!q) return;
     const { limit, page, offset } = parsePagination(q);
-    const filters: SQL[] = [visibleToCaller(user.id)];
+    // Superseded or discarded Gmail drafts are kept but never listed.
+    const filters: SQL[] = [visibleToCaller(user.id), listableEmailSql()];
     const internalDomains = q.crmMatchedOnly
       ? await loadInternalDomains()
       : null;

@@ -102,6 +102,7 @@ import {
 import { useIsAdmin } from "@/hooks/use-is-admin";
 import QuickbooksConnectSection from "@/components/quickbooks-connect-section";
 import StripeSyncSection from "@/components/stripe-sync-section";
+import GmailDraftRecheckSection from "@/components/gmail-draft-recheck-section";
 import { userDisplayName, hasUsableIdentity } from "@/components/user-picker";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -219,6 +220,7 @@ export default function Admin() {
           {shouldShowContactCandidateAdminControls(isAdmin) ? (
             <ContactCandidateAdminControls />
           ) : null}
+          {isAdmin ? <GmailDraftRecheckSection /> : null}
           <EmailIntelligenceSection />
         </TabsContent>
 

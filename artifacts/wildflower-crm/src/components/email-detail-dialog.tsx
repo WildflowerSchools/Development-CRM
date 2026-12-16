@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { EmailDraftBadge } from "@/components/email-draft-badge";
+import { EmailDraftBadge, emailDirectionLabel } from "@/components/email-draft-badge";
 import {
   useGetEmailMessage,
   useUpdateEmailMessagePrivacy,
@@ -99,7 +99,7 @@ export function EmailDetailDialog({ emailId, onClose }: Props) {
                 </div>
               ) : null}
               <div className="flex items-center gap-2 pt-1 text-xs text-muted-foreground">
-                <Badge variant="outline">{data.direction}</Badge>
+                <Badge variant="outline">{emailDirectionLabel(data)}</Badge>
                 <span>{new Date(data.sentAt).toLocaleString()}</span>
                 <a
                   className="ml-auto inline-flex items-center gap-1 hover:underline"

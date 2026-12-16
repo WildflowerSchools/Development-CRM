@@ -183,7 +183,7 @@ async function gatherPersonSignals(personId: string): Promise<TaskSignals | null
       db
         .select({ date: emailMessages.sentAt, subject: emailMessages.subject })
         .from(emailMessages)
-        .where(sql`${emailMessages.matchedPersonIds} @> ARRAY[${personId}]::text[]`)
+        .where(sql`${emailMessages.matchedPersonIds} @> ARRAY[${personId}]::text[] AND ${emailMessages.isDraft} = false`)
         .orderBy(desc(emailMessages.sentAt))
         .limit(3),
       db
@@ -340,7 +340,7 @@ async function gatherOrganizationSignals(
         .select({ date: emailMessages.sentAt, subject: emailMessages.subject })
         .from(emailMessages)
         .where(
-          sql`${emailMessages.matchedOrganizationIds} @> ARRAY[${organizationId}]::text[]`,
+          sql`${emailMessages.matchedOrganizationIds} @> ARRAY[${organizationId}]::text[] AND ${emailMessages.isDraft} = false`,
         )
         .orderBy(desc(emailMessages.sentAt))
         .limit(3),

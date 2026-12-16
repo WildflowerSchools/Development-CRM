@@ -8120,6 +8120,27 @@ paths:
               },
           }
         "409": { description: "Caller has no active Google grant" }
+  /admin/google-sync/gmail/draft-recheck:
+    post:
+      operationId: adminRecheckGmailDrafts
+      tags: [google-sync]
+      summary: >-
+        Re-check stored Gmail draft state for one mailbox (admin only).
+        dryRun previews counts without writing.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AdminRecheckGmailDraftsBody" }
+      responses:
+        "200":
+          description: Counts for the mailbox.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GmailDraftRecheckReport" }
+        "400": { description: Invalid body }
+        "403": { description: Admin required }
+        "409": { description: "Sync in progress, or the mailbox has no Google connection" }
   /google-sync/calendar:
     post:
       operationId: runCalendarSync
@@ -27903,6 +27924,32 @@ components:
         createdByUserId: { type: string, nullable: true }
         reason: { type: string, nullable: true }
         createdAt: { type: string, format: date-time }
+    AdminRecheckGmailDraftsBody:
+      type: object
+      required: [dryRun]
+      properties:
+        dryRun: { type: boolean }
+        mailboxUserId: { type: string }
+    GmailDraftRecheckReport:
+      type: object
+      required:
+        [mailboxUserId, dryRun, notConnected, currentDrafts, messagesMarkedDraft,
+         skipRowsMarkedDraft, labelChecksMarkedDraft, draftsRetired,
+         draftsMarkedSent, goneLeftUnchanged, labelChecks, remaining, errors]
+      properties:
+        mailboxUserId: { type: string }
+        dryRun: { type: boolean }
+        notConnected: { type: boolean }
+        currentDrafts: { type: integer }
+        messagesMarkedDraft: { type: integer }
+        skipRowsMarkedDraft: { type: integer }
+        labelChecksMarkedDraft: { type: integer }
+        draftsRetired: { type: integer }
+        draftsMarkedSent: { type: integer }
+        goneLeftUnchanged: { type: integer }
+        labelChecks: { type: integer }
+        remaining: { type: integer }
+        errors: { type: integer }
     ContactCandidateScanStart:
       type: object
       required: [started, days, scanned, queued, skipped, errors]

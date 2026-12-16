@@ -127,6 +127,7 @@ router.get(
             WHEN ${emails.validity} = 'unknown' AND EXISTS (
               SELECT 1 FROM email_messages m
               WHERE m.direction = 'received'
+                AND m.is_draft = false
                 AND lower(m.from_email) = lower(${emails.email})
             ) THEN 'valid'
             ELSE ${emails.validity}

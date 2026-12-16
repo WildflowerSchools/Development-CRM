@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  boolean,
   index,
   pgTable,
   primaryKey,
@@ -58,6 +59,9 @@ export const emailSyncSkip = pgTable(
       .default(sql`'{}'::text[]`),
     subject: text("subject"),
     sentAt: timestamp("sent_at"),
+    // Gmail DRAFT label at sync time (migration 0306). An unsent draft is
+    // never evidence that the mailbox owner wrote to these addresses.
+    isDraft: boolean("is_draft").notNull().default(false),
     createdAt: timestamp("created_at").defaultNow().notNull(),
   },
   (t) => [

@@ -62,6 +62,30 @@ export const RunGmailSyncResponse = zod.object({
 })
 
 /**
+ * @summary Re-check stored Gmail draft state for one mailbox (admin only). dryRun previews counts without writing.
+ */
+export const AdminRecheckGmailDraftsBody = zod.object({
+  "dryRun": zod.boolean(),
+  "mailboxUserId": zod.string().optional()
+})
+
+export const AdminRecheckGmailDraftsResponse = zod.object({
+  "mailboxUserId": zod.string(),
+  "dryRun": zod.boolean(),
+  "notConnected": zod.boolean(),
+  "currentDrafts": zod.int(),
+  "messagesMarkedDraft": zod.int(),
+  "skipRowsMarkedDraft": zod.int(),
+  "labelChecksMarkedDraft": zod.int(),
+  "draftsRetired": zod.int(),
+  "draftsMarkedSent": zod.int(),
+  "goneLeftUnchanged": zod.int(),
+  "labelChecks": zod.int(),
+  "remaining": zod.int(),
+  "errors": zod.int()
+})
+
+/**
  * @summary Trigger an immediate Google Calendar sync for the calling user.
  */
 export const RunCalendarSyncResponse = zod.object({

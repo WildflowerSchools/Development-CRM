@@ -126,6 +126,7 @@ router.get(
         FROM email_messages
         WHERE ${allMailboxes ? sql`TRUE` : sql`mailbox_user_id = ${mailboxUserId}`}
           AND direction = 'sent'
+          AND is_draft = false
           AND (is_private = false OR mailbox_user_id = ${mailboxUserId})
           AND sent_at >= ${cutoffSql}
         UNION ALL
@@ -139,6 +140,7 @@ router.get(
         WHERE s.mailbox_user_id = ${mailboxUserId}
           AND LOWER(COALESCE(NULLIF(g.google_email, ''), owner.email)) = ANY(s.from_addrs)
           AND s.sent_at >= ${cutoffSql}
+          AND NOT s.is_draft
           AND COALESCE(s.subject, '') !~* '^(Invitation:|Updated invitation:|Canceled event:|Accepted:|Declined:|Tentative:)'
           AND NOT EXISTS (
             SELECT 1 FROM email_messages retained

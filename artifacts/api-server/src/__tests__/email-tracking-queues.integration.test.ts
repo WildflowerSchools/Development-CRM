@@ -26,6 +26,8 @@ const IN_OWNER_WAIT = `${RUN}_in_owner_wait`;
 const IN_OWNER_YOUNG = `${RUN}_in_owner_young`;
 const IN_OWNER_REPLIED = `${RUN}_in_owner_replied`;
 const OWNER_REPLY = `${RUN}_owner_reply`;
+const IN_OWNER_DRAFT_ONLY = `${RUN}_in_owner_draft_only`;
+const OWNER_DRAFT_REPLY = `${RUN}_owner_draft_reply`;
 const OUTBOUND_REPLY = `${RUN}_outbound_reply`;
 const IN_MEMBER_WAIT = `${RUN}_in_member_wait`;
 const IN_MEMBER_PRIVATE = `${RUN}_in_member_private`;
@@ -217,6 +219,20 @@ beforeAll(async () => {
       fromEmail: OWNER_EMAIL,
       toEmails: ["crm-person@example.org"],
     },
+    // An unsent Gmail draft reply does not answer the thread.
+    received(IN_OWNER_DRAFT_ONLY, OWNER_ID, `${RUN}_thread_in_draft_only`, 40),
+    {
+      id: OWNER_DRAFT_REPLY,
+      gmailMessageId: `${OWNER_DRAFT_REPLY}_gmail`,
+      gmailThreadId: `${RUN}_thread_in_draft_only`,
+      mailboxUserId: OWNER_ID,
+      direction: "sent" as const,
+      isDraft: true,
+      sentAt: new Date(now - 30 * 60 * 60_000),
+      subject: "Draft reply",
+      fromEmail: OWNER_EMAIL,
+      toEmails: ["crm-person@example.org"],
+    },
     received(IN_MEMBER_WAIT, MEMBER_ID, `${RUN}_thread_in_member`, 32),
     received(
       IN_MEMBER_PRIVATE_REPLY_SOURCE,
@@ -314,6 +330,8 @@ afterAll(async () => {
         IN_OWNER_YOUNG,
         IN_OWNER_REPLIED,
         OWNER_REPLY,
+        IN_OWNER_DRAFT_ONLY,
+        OWNER_DRAFT_REPLY,
         IN_MEMBER_WAIT,
         IN_MEMBER_PRIVATE_REPLY_SOURCE,
         MEMBER_PRIVATE_REPLY,
@@ -382,6 +400,7 @@ describe.skipIf(!HAS_DB)("email tracking action queues", () => {
     expect(inboundIds).toContain(IN_OWNER_WAIT);
     expect(inboundIds).not.toContain(IN_OWNER_YOUNG);
     expect(inboundIds).not.toContain(IN_OWNER_REPLIED);
+    expect(inboundIds).toContain(IN_OWNER_DRAFT_ONLY);
     expect(inboundIds).not.toContain(IN_DOMAIN_ONLY);
     expect(inboundIds).not.toContain(IN_OTHER_PARTICIPANT_MATCH);
     expect(inboundIds).not.toContain(IN_MAILBOX_OWNER);
