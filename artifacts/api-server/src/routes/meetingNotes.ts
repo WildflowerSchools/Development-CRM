@@ -51,6 +51,8 @@ import { meetingFallbackOwner, requireMeetingOwner, resolveMeetingOwner } from "
 import { requireAdmin } from "../lib/archive";
 import { noteVisible } from "../lib/chiefOfStaffRead";
 import { activityCommandResponse } from "../lib/chiefCommand";
+import { crmMeetingLinkedRecordEligibleSql } from "../lib/crmMeeting";
+import { diffChanges, recordAudit } from "../lib/audit";
 import {
   draftMeetingFollowUp,
   cleanDictatedMeetingNotes,
@@ -62,6 +64,23 @@ import {
 const router: IRouter = Router();
 router.use(requireAuth);
 const objectStorage = new ObjectStorageService();
+const MEETING_NOTE_CRM_LINK_MESSAGE = "Link at least one donor or prospect in the CRM to this meeting note.";
+
+async function requireMeetingNoteCrmLink(
+  tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
+  links: { personIds: string[]; organizationIds: string[]; householdIds: string[] },
+) {
+  const result = await tx.execute<{ eligible: boolean }>(
+    sql`SELECT ${crmMeetingLinkedRecordEligibleSql(links)} AS eligible`,
+  );
+  if (result.rows[0]?.eligible !== true) {
+    throw new ActivityMutationError(
+      400,
+      MEETING_NOTE_CRM_LINK_MESSAGE,
+      "meeting_note_needs_crm_link",
+    );
+  }
+}
 
 router.get("/meeting-next-step-settings", asyncHandler(async (_req, res) => {
   await activityCommandResponse(res, async () => res.json({ assigneeUserId: (await meetingFallbackOwner()).id }));
@@ -350,6 +369,11 @@ export async function createMeetingNoteCommand(req: Request, res: Response, orig
     const row = await db.transaction(async tx => {
       await requireMutationActor(tx, req, origin);
       if(origin==="chief-of-staff") await requireVisibleReferences(tx,req,body);
+      await requireMeetingNoteCrmLink(tx, {
+        personIds: body.personIds ?? [],
+        organizationIds: body.organizationIds ?? [],
+        householdIds: body.householdIds ?? [],
+      });
       // The event identity check and insert must share the same serialization
       // boundary, including notes anchored to different copies of one event.
       if (body.calendarEventId) {
@@ -522,6 +546,11 @@ export async function updateMeetingNoteCommand(req: Request, res: Response, orig
     const row = await db.transaction(async tx => {
       await requireMutationActor(tx, req, origin);
       if(origin==="chief-of-staff") await requireVisibleReferences(tx,req,body);
+      await requireMeetingNoteCrmLink(tx, {
+        personIds: merged.personIds,
+        organizationIds: merged.organizationIds,
+        householdIds: merged.householdIds,
+      });
       const [updated] = await tx.update(meetingNotes)
       .set(patch)
       .where(and(
@@ -552,7 +581,19 @@ router.delete(
       res.status(409).json({ error: "conflict", message: "Weekly development meetings retain their shared agenda history." });
       return;
     }
-    await db.delete(meetingNotes).where(eq(meetingNotes.id, id));
+    await db.transaction(async (tx) => {
+      const [before] = await tx.select().from(meetingNotes).where(eq(meetingNotes.id, id)).for("update");
+      if (!before) return;
+      await tx.delete(meetingNotes).where(eq(meetingNotes.id, id));
+      await recordAudit(tx, req, {
+        action: "delete",
+        entityType: "meeting_note",
+        entityId: id,
+        summary: "Deleted meeting note",
+        changes: diffChanges(before, undefined, Object.keys(before)),
+        metadata: { source: "ui" },
+      });
+    });
     res.status(204).end();
   }),
 );

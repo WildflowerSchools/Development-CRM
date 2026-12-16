@@ -8,6 +8,7 @@ import { getAppUser } from "../lib/appRequest";
 import { asyncHandler, newId, notFound, paramId, parseOrBadRequest } from "../lib/helpers";
 import { chicagoToday } from "../lib/effectiveProjectedCloseDate";
 import { checkInAfter, followUpKey, followUpStatus, reviewWaitingReply, safeEvidenceUrl, validFollowUpDate } from "../lib/opportunityFollowUps";
+import { diffChanges, recordAudit } from "../lib/audit";
 import type { z } from "zod";
 
 const router = Router();
@@ -149,7 +150,17 @@ router.post("/opportunities-and-pledges/:id/follow-ups", asyncHandler(async (req
       const fields = await writeFields(tx, locked, input, user.id);
       const [inserted] = await tx.insert(followUps).values({ id: newId(), opportunityId: opp.id, ...fields })
         .onConflictDoNothing().returning();
-      if (inserted) return inserted;
+      if (inserted) {
+        await recordAudit(tx, req, {
+          action: "create",
+          entityType: "opportunity_follow_up",
+          entityId: inserted.id,
+          summary: "Created opportunity follow-up",
+          changes: diffChanges(undefined, inserted, Object.keys(inserted)),
+          metadata: { source: "ui" },
+        });
+        return inserted;
+      }
       const [existing] = await tx.select().from(followUps).where(and(eq(followUps.opportunityId, opp.id),
         eq(followUps.meetingNoteId, fields.meetingNoteId!), eq(followUps.suggestionKey, fields.suggestionKey!)));
       return existing;
@@ -206,7 +217,18 @@ router.patch("/opportunity-follow-ups/:id", asyncHandler(async (req, res) => {
       } else {
         throw new Error("That status change is unavailable for this follow-up.");
       }
-      return (await tx.update(followUps).set(patch).where(eq(followUps.id, id)).returning())[0];
+      const [updated] = await tx.update(followUps).set(patch).where(eq(followUps.id, id)).returning();
+      if (updated) {
+        await recordAudit(tx, req, {
+          action: "update",
+          entityType: "opportunity_follow_up",
+          entityId: updated.id,
+          summary: "Updated opportunity follow-up",
+          changes: diffChanges(prior, updated, Object.keys(patch)),
+          metadata: { source: "ui" },
+        });
+      }
+      return updated;
     });
     res.json(serialize(row));
   } catch (error) {

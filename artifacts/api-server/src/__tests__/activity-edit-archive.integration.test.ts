@@ -45,8 +45,14 @@ afterAll(async () => {
     .delete(schema.notes)
     .where(eq(schema.notes.authorUserId, `${RUN}_user`));
   await schema.db
+    .delete(schema.meetingNotes)
+    .where(eq(schema.meetingNotes.creatorUserId, `${RUN}_user`));
+  await schema.db
     .delete(schema.interactions)
     .where(eq(schema.interactions.ownerUserId, `${RUN}_user`));
+  await schema.db
+    .delete(schema.auditLog)
+    .where(eq(schema.auditLog.actorUserId, `${RUN}_user`));
   await schema.db
     .delete(schema.people)
     .where(eq(schema.people.id, `${RUN}_person`));
@@ -85,6 +91,15 @@ describe("activity corrections preserve history", () => {
       .where(eq(schema.notes.id, id));
     expect(row[0].body).toBe("Corrected note");
     expect(row[0].archivedAt).toBeInstanceOf(Date);
+    const history = await schema.db.select().from(schema.auditLog)
+      .where(eq(schema.auditLog.entityId, id));
+    expect(history.map((entry) => entry.action)).toEqual(
+      expect.arrayContaining(["create", "update", "archive"]),
+    );
+    expect(history.every((entry) => entry.actorUserId === `${RUN}_user`)).toBe(true);
+    expect(history.find((entry) => entry.action === "update")?.changes).toEqual(
+      expect.arrayContaining([expect.objectContaining({ field: "body", from: "Original note", to: "Corrected note" })]),
+    );
   });
   it("edits and logically deletes an interaction, removing it from last contact", async () => {
     const created = await request("/api/interactions", "POST", {
@@ -121,5 +136,23 @@ describe("activity corrections preserve history", () => {
       .from(schema.interactions)
       .where(eq(schema.interactions.id, id));
     expect(row[0].archivedAt).toBeInstanceOf(Date);
+  });
+
+  it("requires a qualifying CRM link for typed meeting notes", async () => {
+    const missing = await request("/api/meeting-notes", "POST", {
+      summary: "A typed meeting note without a CRM link.",
+    });
+    expect(missing.status).toBe(400);
+    expect(missing.body).toMatchObject({
+      error: "meeting_note_needs_crm_link",
+      message: "Link at least one donor or prospect in the CRM to this meeting note.",
+    });
+
+    const saved = await request("/api/meeting-notes", "POST", {
+      summary: "A typed meeting note with a qualifying donor.",
+      personIds: [`${RUN}_person`],
+    });
+    expect(saved.status).toBe(201);
+    expect(saved.body.personIds).toEqual([`${RUN}_person`]);
   });
 });

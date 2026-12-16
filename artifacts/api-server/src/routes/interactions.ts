@@ -19,7 +19,7 @@ import {
   splitBlank,
 } from "../lib/helpers";
 import { organizationActivityArrayScope } from "../lib/organizationActivityScope";
-import { ActivityMutationError, saveActivityInteraction } from "../lib/activityMutations";
+import { ActivityMutationError, auditActivityMutation, saveActivityInteraction } from "../lib/activityMutations";
 
 const router: IRouter = Router();
 router.use(requireAuth);
@@ -129,7 +129,13 @@ router.patch(
 router.delete(
   "/interactions/:id",
   asyncHandler(async (req, res) => {
-    await db.update(interactions).set({ archivedAt: new Date(), updatedAt: new Date() }).where(eq(interactions.id, paramId(req)));
+    const id = paramId(req);
+    await db.transaction(async (tx) => {
+      const [before] = await tx.select().from(interactions).where(eq(interactions.id, id)).for("update");
+      if (!before) return;
+      const [row] = await tx.update(interactions).set({ archivedAt: new Date(), updatedAt: new Date() }).where(eq(interactions.id, id)).returning();
+      await auditActivityMutation(tx, req, "ui", "interaction", before, row, "archive");
+    });
     res.status(204).end();
   }),
 );

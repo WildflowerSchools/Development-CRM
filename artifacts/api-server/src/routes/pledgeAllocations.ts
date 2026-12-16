@@ -30,7 +30,7 @@ import { applyDerivedOppFields } from "../lib/pledgeStage";
 import { fiscalYearSlugForDate } from "../lib/giftAllocationSeed";
 import { applyActiveGrantTermsToAllocations } from "../lib/grantTerms";
 import type { ChiefCommand } from "../lib/chiefCommand";
-import { auditCreate, auditUpdate } from "../lib/audit";
+import { diffChanges, recordAudit } from "../lib/audit";
 
 const router: IRouter = Router();
 router.use(requireAuth);
@@ -90,24 +90,29 @@ export const createPledgeAllocationCommand: ChiefCommand = async (req, res, orig
       if (parentId) {
         await applyActiveGrantTermsToAllocations(tx, parentId, [created.id]);
       }
-      return tx
+       const row = await tx
         .select()
         .from(pledgeAllocations)
         .where(eq(pledgeAllocations.id, created.id))
         .then((rows) => rows[0]);
+       if (row) {
+         await recordAudit(tx, req, {
+           action: "create",
+           entityType: "pledge_allocation",
+           entityId: row.id,
+           summary: "Created pledge allocation",
+           changes: diffChanges(undefined, row, Object.keys(row)),
+           metadata: {
+             source: origin,
+             tool: origin === "chief-of-staff" ? "create_pledge_allocation" : null,
+           },
+         });
+       }
+       return row;
     });
     // Conditions now live on the allocation; recompute the header conditional
     // rollup + win-probability for the parent opportunity/pledge.
     await applyDerivedOppFields(row?.pledgeOrOpportunityId);
-    if (row && origin === "chief-of-staff") {
-      await auditCreate(
-        req,
-        "pledge_allocation",
-        row.id,
-        "Created pledge allocation",
-        { source: "chief-of-staff", tool: "create_pledge_allocation" },
-      );
-    }
     res.status(201).json(row);
 };
 
@@ -168,7 +173,7 @@ router.post(
     const directToSchool = template.schoolRecipientId
       ? true
       : template.directToSchool;
-    const rows = schedule.map((payment) => {
+    const allocationRows = schedule.map((payment) => {
       const slug = fiscalYearSlugForDate(payment.expectedDate);
       return {
         id: newId(),
@@ -181,7 +186,7 @@ router.post(
     const created = await db.transaction(async (tx) => {
       const inserted = await tx
         .insert(pledgeAllocations)
-        .values(rows)
+        .values(allocationRows)
         .returning();
       await applyActiveGrantTermsToAllocations(
         tx,
@@ -198,7 +203,18 @@ router.post(
           ),
         );
       const refreshedById = new Map(refreshed.map((row) => [row.id, row]));
-      return inserted.map((row) => refreshedById.get(row.id) ?? row);
+      const createdRows = inserted.map((row) => refreshedById.get(row.id) ?? row);
+      for (const row of createdRows) {
+        await recordAudit(tx, req, {
+          action: "create",
+          entityType: "pledge_allocation",
+          entityId: row.id,
+          summary: "Created pledge allocation from schedule",
+          changes: diffChanges(undefined, row, Object.keys(row)),
+          metadata: { source: "ui" },
+        });
+      }
+      return createdRows;
     });
     // Conditions live on the allocations; recompute the header conditional
     // rollup + win-probability for the parent opportunity/pledge.
@@ -239,15 +255,31 @@ export const updatePledgeAllocationCommand: ChiefCommand = async (req, res, orig
       schoolCoherence.schoolRecipientId = null;
       schoolCoherence.directToSchool = false;
     }
-    const [row] = await db
-      .update(pledgeAllocations)
-      .set({
-        ...body,
-        ...schoolCoherence,
-        updatedAt: new Date(),
-      })
-      .where(eq(pledgeAllocations.id, id))
-      .returning();
+    const row = await db.transaction(async (tx) => {
+      const [updated] = await tx
+        .update(pledgeAllocations)
+        .set({
+          ...body,
+          ...schoolCoherence,
+          updatedAt: new Date(),
+        })
+        .where(eq(pledgeAllocations.id, id))
+        .returning();
+      if (updated) {
+        await recordAudit(tx, req, {
+          action: "update",
+          entityType: "pledge_allocation",
+          entityId: updated.id,
+          summary: "Updated pledge allocation",
+          changes: diffChanges(existing, updated, [...Object.keys(body), ...Object.keys(schoolCoherence)]),
+          metadata: {
+            source: origin,
+            tool: origin === "chief-of-staff" ? "update_pledge_allocation" : null,
+          },
+        });
+      }
+      return updated;
+    });
     if (!row) return notFound(res, "allocation");
     // Conditions live on the allocation; a conditional change re-derives the
     // header rollup + win-probability. Re-point covers both the old and new
@@ -255,18 +287,6 @@ export const updatePledgeAllocationCommand: ChiefCommand = async (req, res, orig
     await applyDerivedOppFields(existing.pledgeOrOpportunityId);
     if (row.pledgeOrOpportunityId !== existing.pledgeOrOpportunityId) {
       await applyDerivedOppFields(row.pledgeOrOpportunityId);
-    }
-    if (origin === "chief-of-staff") {
-      await auditUpdate(
-        req,
-        "pledge_allocation",
-        id,
-        existing as Record<string, unknown>,
-        row as Record<string, unknown>,
-        Object.keys(body),
-        "Updated pledge allocation",
-        { source: "chief-of-staff", tool: "update_pledge_allocation" },
-      );
     }
     res.json(row);
 };
@@ -301,7 +321,19 @@ router.delete(
       );
       if (freeze.frozen) return respondFrozen(res, freeze);
     }
-    await db.delete(pledgeAllocations).where(eq(pledgeAllocations.id, id));
+    await db.transaction(async (tx) => {
+      const [before] = await tx.select().from(pledgeAllocations).where(eq(pledgeAllocations.id, id)).for("update");
+      if (!before) return;
+      await tx.delete(pledgeAllocations).where(eq(pledgeAllocations.id, id));
+      await recordAudit(tx, req, {
+        action: "delete",
+        entityType: "pledge_allocation",
+        entityId: id,
+        summary: "Deleted pledge allocation",
+        changes: diffChanges(before, undefined, Object.keys(before)),
+        metadata: { source: "ui" },
+      });
+    });
     // Removing an allocation can change the header conditional rollup.
     await applyDerivedOppFields(existing?.pledgeOrOpportunityId);
     res.status(204).end();

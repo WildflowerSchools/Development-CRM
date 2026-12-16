@@ -250,9 +250,9 @@ export function validateMeetingLinkInvariants(
     state.organizationIds ?? [],
     state.householdIds ?? [],
   ];
-  if (!state.calendarEventId && links.every((ids) => ids.length === 0)) {
-    issues.push({ path: "personIds", message: MEETING_LINK_MESSAGE });
-  }
+  // Presence and eligibility are enforced by the shared meeting-note command,
+  // where it can distinguish a qualifying donor/prospect from a merely present
+  // ID and return the domain-specific `meeting_note_needs_crm_link` error.
   for (const [index, ids] of links.entries()) {
     if (ids.some((id) => !id.trim()) || new Set(ids).size !== ids.length) {
       issues.push({

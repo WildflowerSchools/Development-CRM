@@ -831,11 +831,10 @@ export function AddMeetingNoteDialog({
   const bodyText = mode === "notes" ? notes : transcript;
   const canSubmit =
     bodyText.trim().length > 0 &&
-    (Boolean(prefill?.calendarEventId) ||
-      linkedIds.personIds.length +
-        linkedIds.organizationIds.length +
-        linkedIds.householdIds.length >
-        0);
+    linkedIds.personIds.length +
+      linkedIds.organizationIds.length +
+      linkedIds.householdIds.length >
+      0;
 
   // File upload: accept text-shaped transcript files and read them
   // client-side into the textarea so the user can still tweak before
@@ -1020,7 +1019,7 @@ export function AddMeetingNoteDialog({
                     );
                 }}
               />
-              {!prefill?.calendarEventId && pickedContacts.length === 0 ? (
+              {linkedIds.personIds.length + linkedIds.organizationIds.length + linkedIds.householdIds.length === 0 ? (
                 <p className="text-xs text-muted-foreground">
                   Link at least one person, organization, or household to save
                   this note.

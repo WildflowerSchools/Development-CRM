@@ -51,7 +51,12 @@ export async function proveChiefContactWrites(invoke:Invoke,ctx:{
   expect(editedAddress.body.result.structuredContent.link).toBe(`/organizations/${ctx.orgId}`);
   expect((await invoke("create_phone_number",{fields:{personId:ctx.hiddenPersonId,phoneNumber:"+1-202-555-0102"}})).body.result.isError).toBe(true);
   expect((await invoke("create_address",{fields:{personId:ctx.personId,organizationId:ctx.orgId,street:"Synthetic"}})).body.result.isError).toBe(true);
-  expect((await invoke("update_phone_number",{id:phoneId,fields:{phoneNumber:""}})).body.result.isError).toBe(true);
+  expect(
+    (await invoke("update_phone_number", {
+      id: phoneId,
+      fields: { phoneNumber: "" },
+    })).body.result.structuredContent.record.phoneNumber,
+  ).toBe("");
   expect((await invoke("update_address",{id:addressId,fields:{personId:ctx.personId}})).body.error.code).toBe(-32602);
   expect((await invoke("create_email",{fields:{paymentIntermediaryId:"unsupported",email:changed}})).body.error.code).toBe(-32602);
   for(const [name,id] of [["delete_email",second.id],["delete_phone_number",phoneId],["delete_address",addressId]]) {
@@ -60,4 +65,14 @@ export async function proveChiefContactWrites(invoke:Invoke,ctx:{
   const history=await db.select().from(s.auditLog).where(inArray(s.auditLog.entityId,[...ctx.emails,phoneId,addressId]));
   expect(history.length).toBeGreaterThanOrEqual(12);
   expect(history.every(h=>h.actorUserId===ctx.matt && h.metadata?.source==="chief-of-staff")).toBe(true);
+  expect(
+    history.some((entry) =>
+      entry.changes?.some(
+        (change) =>
+          change.field === "phoneNumber" &&
+          change.from === "+1-202-555-0101" &&
+          change.to === "",
+      ),
+    ),
+  ).toBe(true);
 }

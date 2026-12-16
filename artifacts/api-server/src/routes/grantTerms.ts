@@ -34,6 +34,7 @@ import {
 import { applyDerivedOppFields } from "../lib/pledgeStage";
 import { loadGrantRestrictionRollup } from "../lib/grantRestriction";
 import { todayInChicago } from "../lib/governingFiscalYear";
+import { diffChanges, recordAudit } from "../lib/audit";
 
 const router: IRouter = Router();
 router.use(requireAuth);
@@ -330,6 +331,18 @@ router.post(
         .insert(grantTerms)
         .values(termInsertValues(termSetId, body.terms));
       await applyGrantTermSetToAllocations(tx, opportunityId, termSetId);
+      await recordAudit(tx, req, {
+        entityType: "grant_term_set",
+        entityId: termSetId,
+        action: "create",
+        changes: diffChanges(undefined, {
+          opportunityId,
+          source: "manual",
+          analysisSummary: body.analysisSummary?.trim() || null,
+          terms: body.terms,
+        }, ["opportunityId", "source", "analysisSummary", "terms"]),
+        metadata: { source: "ui" },
+      });
     });
     await applyDerivedOppFields(opportunityId);
     res.status(201).json(await loadTermSet(termSetId));
@@ -436,6 +449,19 @@ router.post(
           .insert(grantTerms)
           .values(termInsertValues(termSetId, analysis.terms));
       }
+      await recordAudit(tx, req, {
+        entityType: "grant_term_set",
+        entityId: termSetId,
+        action: "create",
+        changes: diffChanges(undefined, {
+          opportunityId,
+          source: body.source ?? "grant_agreement",
+          sourceDocumentUrl: body.documentUrl,
+          sourceDocumentFilename: body.documentFilename,
+          terms: analysis.terms,
+        }, ["opportunityId", "source", "sourceDocumentUrl", "sourceDocumentFilename", "terms"]),
+        metadata: { source: "ui" },
+      });
     });
     res.status(201).json(await loadTermSet(termSetId));
   }),
@@ -484,6 +510,21 @@ router.patch(
           updatedAt: new Date(),
         })
         .where(eq(grantTermSets.id, id));
+      await recordAudit(tx, req, {
+        entityType: "grant_term_set",
+        entityId: id,
+        action: "update",
+        changes: diffChanges(
+          set,
+          {
+            ...set,
+            analysisSummary: body.analysisSummary?.trim() || null,
+            terms: body.terms,
+          },
+          ["analysisSummary", "terms"],
+        ),
+        metadata: { source: "ui" },
+      });
     });
     res.json(await loadTermSet(id));
   }),
@@ -550,6 +591,17 @@ router.post(
         })
         .where(eq(grantTermSets.id, id));
       await applyGrantTermSetToAllocations(tx, set.opportunityId, id);
+      await recordAudit(tx, req, {
+        entityType: "grant_term_set",
+        entityId: id,
+        action: "update",
+        changes: diffChanges(
+          set,
+          { ...set, status: "active", reviewedByUserId: user.id },
+          ["status", "reviewedByUserId"],
+        ),
+        metadata: { source: "ui" },
+      });
     });
     if (failure) {
       const result = failure as {
@@ -618,6 +670,13 @@ router.post(
           term.termSetId,
         );
       }
+      await recordAudit(tx, req, {
+        entityType: "grant_term_outcome",
+        entityId: created.id,
+        action: "create",
+        changes: diffChanges(undefined, created, Object.keys(created)),
+        metadata: { source: "ui", grantTermId },
+      });
       return created;
     });
     if (term.kind === "condition") {
@@ -640,17 +699,27 @@ router.post(
       .from(pledgeAllocations)
       .where(eq(pledgeAllocations.id, pledgeAllocationId));
     if (!allocation) return notFound(res, "allocation");
-    const [row] = await db
-      .insert(grantSpendSnapshots)
-      .values({
-        id: newId(),
-        pledgeAllocationId,
-        asOfDate: body.asOfDate,
-        amountSpentToDate: body.amountSpentToDate,
-        note: body.note?.trim() || null,
-        recordedByUserId: user.id,
-      })
-      .returning();
+    const row = await db.transaction(async (tx) => {
+      const [created] = await tx
+        .insert(grantSpendSnapshots)
+        .values({
+          id: newId(),
+          pledgeAllocationId,
+          asOfDate: body.asOfDate,
+          amountSpentToDate: body.amountSpentToDate,
+          note: body.note?.trim() || null,
+          recordedByUserId: user.id,
+        })
+        .returning();
+      await recordAudit(tx, req, {
+        entityType: "grant_spend_snapshot",
+        entityId: created.id,
+        action: "create",
+        changes: diffChanges(undefined, created, Object.keys(created)),
+        metadata: { source: "ui", pledgeAllocationId },
+      });
+      return created;
+    });
     res.status(201).json(row);
   }),
 );

@@ -2,8 +2,8 @@ import { describe, it, expect } from "vitest";
 import {
   CreateMeetingNoteBodyRefined,
   validateMeetingLinkInvariants,
-  MEETING_LINK_MESSAGE,
 } from "@workspace/api-zod";
+import { crmMeetingLinkedRecordEligibleSql } from "../lib/crmMeeting";
 
 describe("meeting-note links", () => {
   it("allows a person and organization together, with no primary", () => {
@@ -30,10 +30,8 @@ describe("meeting-note links", () => {
     ).toEqual([]);
   });
 
-  it("rejects a standalone note without a CRM link", () => {
-    expect(validateMeetingLinkInvariants({})[0]?.message).toBe(
-      MEETING_LINK_MESSAGE,
-    );
+  it("leaves CRM-link eligibility to the shared meeting-note command", () => {
+    expect(validateMeetingLinkInvariants({})).toEqual([]);
   });
 
   it("rejects blank and duplicate IDs", () => {
@@ -84,5 +82,16 @@ describe("meeting workspace content", () => {
 
   it("still rejects a record with no meeting content", () => {
     expect(CreateMeetingNoteBodyRefined.safeParse(base).success).toBe(false);
+  });
+});
+
+describe("manual meeting eligibility query", () => {
+  it("can be constructed for typed/chat meeting links", () => {
+    const query = crmMeetingLinkedRecordEligibleSql({
+      personIds: ["person-1"],
+      organizationIds: ["organization-1"],
+      householdIds: ["household-1"],
+    });
+    expect(query).toBeDefined();
   });
 });

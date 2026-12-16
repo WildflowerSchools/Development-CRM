@@ -24,6 +24,7 @@ import {
 import { requireAuth } from "../middlewares/requireAuth";
 import { getAppUser } from "../lib/appRequest";
 import { ActivityMutationError, saveActivityTask } from "../lib/activityMutations";
+import { diffChanges, recordAudit } from "../lib/audit";
 import { slippingMeetingStepSql } from "../lib/meetingTaskOwnership";
 import {
   asyncHandler,
@@ -172,7 +173,20 @@ router.patch(
 router.delete(
   "/tasks/:id",
   asyncHandler(async (req, res) => {
-    await db.delete(tasks).where(eq(tasks.id, paramId(req)));
+    const id = paramId(req);
+    await db.transaction(async (tx) => {
+      const [before] = await tx.select().from(tasks).where(eq(tasks.id, id)).for("update");
+      if (!before) return;
+      await tx.delete(tasks).where(eq(tasks.id, id));
+      await recordAudit(tx, req, {
+        action: "delete",
+        entityType: "task",
+        entityId: id,
+        summary: "Deleted task",
+        changes: diffChanges(before, undefined, Object.keys(before)),
+        metadata: { source: "ui" },
+      });
+    });
     res.status(204).end();
   }),
 );

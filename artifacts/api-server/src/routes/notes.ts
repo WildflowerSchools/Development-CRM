@@ -9,6 +9,7 @@ import {
 } from "@workspace/api-zod";
 import { requireAuth } from "../middlewares/requireAuth";
 import { getAppUser } from "../lib/appRequest";
+import { diffChanges, recordAudit } from "../lib/audit";
 import {
   asyncHandler,
   newId,
@@ -118,14 +119,25 @@ router.post(
       });
       return;
     }
-    const [row] = await db
-      .insert(notes)
-      .values({
-        id: newId(),
-        authorUserId: user.id,
-        ...body,
-      })
-      .returning();
+    const row = await db.transaction(async (tx) => {
+      const [created] = await tx
+        .insert(notes)
+        .values({
+          id: newId(),
+          authorUserId: user.id,
+          ...body,
+        })
+        .returning();
+      await recordAudit(tx, req, {
+        action: "create",
+        entityType: "note",
+        entityId: created.id,
+        summary: "Created note",
+        changes: diffChanges(undefined, created, Object.keys(created)),
+        metadata: { source: "ui" },
+      });
+      return created;
+    });
     res.status(201).json(row);
   }),
 );
@@ -147,11 +159,25 @@ router.patch(
       });
       return;
     }
-    const [row] = await db
-      .update(notes)
-      .set({ ...body, updatedAt: new Date() })
-      .where(eq(notes.id, paramId(req)))
-      .returning();
+    const id = paramId(req);
+    const row = await db.transaction(async (tx) => {
+      const [before] = await tx.select().from(notes).where(eq(notes.id, id)).for("update");
+      if (!before) return undefined;
+      const [updated] = await tx
+        .update(notes)
+        .set({ ...body, updatedAt: new Date() })
+        .where(eq(notes.id, id))
+        .returning();
+      await recordAudit(tx, req, {
+        action: "update",
+        entityType: "note",
+        entityId: updated.id,
+        summary: "Updated note",
+        changes: diffChanges(before, updated, Object.keys(body)),
+        metadata: { source: "ui" },
+      });
+      return updated;
+    });
     if (!row) return notFound(res, "note");
     res.json(row);
   }),
@@ -160,7 +186,20 @@ router.patch(
 router.delete(
   "/notes/:id",
   asyncHandler(async (req, res) => {
-    await db.update(notes).set({ archivedAt: new Date(), updatedAt: new Date() }).where(eq(notes.id, paramId(req)));
+    const id = paramId(req);
+    await db.transaction(async (tx) => {
+      const [before] = await tx.select().from(notes).where(eq(notes.id, id)).for("update");
+      if (!before) return;
+      const [row] = await tx.update(notes).set({ archivedAt: new Date(), updatedAt: new Date() }).where(eq(notes.id, id)).returning();
+      await recordAudit(tx, req, {
+        action: "archive",
+        entityType: "note",
+        entityId: row.id,
+        summary: "Archived note",
+        changes: diffChanges(before, row, ["archivedAt"]),
+        metadata: { source: "ui" },
+      });
+    });
     res.status(204).end();
   }),
 );

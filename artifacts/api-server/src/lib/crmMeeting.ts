@@ -5,6 +5,73 @@ import { sql, type SQL } from "drizzle-orm";
 import { DEFAULT_INTERNAL_DOMAINS } from "./emailMatcher";
 import { calendarEventPhysicalKeySql } from "./calendarEventIdentity";
 
+const FOUNDATION_ORG_ID = "rec6Imee3i0zIjcJ8";
+
+function textArray(values: string[]): SQL {
+  return values.length
+    ? sql`ARRAY[${sql.join(values.map((value) => sql`${value}`), sql`, `)}]::text[]`
+    : sql`ARRAY[]::text[]`;
+}
+
+/**
+ * The manual meeting-note equivalent of the attendee-based meeting rule.
+ * Typed/chat notes need a live external CRM link; calendar/Zoom ingestion keeps
+ * its existing attendee-driven inclusion/auto-archive path.
+ */
+export function crmMeetingLinkedRecordEligibleSql(
+  links: { personIds: string[]; organizationIds: string[]; householdIds: string[] },
+): SQL<boolean> {
+  const personIds = textArray(links.personIds);
+  const organizationIds = textArray(links.organizationIds);
+  const householdIds = textArray(links.householdIds);
+  return sql<boolean>`EXISTS (
+    SELECT 1
+    FROM people p
+    WHERE p.id = ANY(${personIds})
+      AND p.archived_at IS NULL
+      AND NOT EXISTS (
+        SELECT 1 FROM person_suppression_windows w
+        WHERE w.person_id = p.id
+          AND (w.start_date IS NULL OR w.start_date <= CURRENT_DATE)
+          AND (w.end_date IS NULL OR w.end_date >= CURRENT_DATE)
+      )
+      AND NOT EXISTS (
+        SELECT 1 FROM people_entity_roles foundation_role
+        WHERE foundation_role.person_id = p.id
+          AND foundation_role.organization_id = ${FOUNDATION_ORG_ID}
+          AND foundation_role.current = 'current'
+      )
+      AND NOT EXISTS (
+        SELECT 1
+        FROM people_entity_roles school_role
+        JOIN organizations school_org ON school_org.id = school_role.organization_id
+        WHERE school_role.person_id = p.id
+          AND school_role.current = 'current'
+          AND school_org.entity_type = 'school'
+      )
+      AND NOT EXISTS (
+        SELECT 1 FROM emails school_email
+        WHERE school_email.person_id = p.id
+          AND lower(split_part(btrim(school_email.email), '@', 2)) = ANY(
+            coalesce((SELECT domains FROM network_school_email_domains WHERE id = 'singleton'), '{}'::text[])
+          )
+      )
+    UNION ALL
+    SELECT 1
+    FROM organizations o
+    WHERE o.id = ANY(${organizationIds})
+      AND o.archived_at IS NULL
+      AND o.id <> ${FOUNDATION_ORG_ID}
+      AND o.entity_type IS DISTINCT FROM 'school'
+    UNION ALL
+    SELECT 1
+    FROM households h
+    WHERE h.id = ANY(${householdIds})
+      AND h.archived_at IS NULL
+      AND h.active = true
+  )`;
+}
+
 /**
  * The single authority for CRM meeting inclusion and the external attendee line.
  * Never use titles, organization-domain matches or stored match arrays here.

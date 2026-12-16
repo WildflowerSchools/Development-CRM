@@ -11,6 +11,7 @@ import { requireAuth } from "../middlewares/requireAuth";
 import { asyncHandler, newId, notFound, parseOrBadRequest, parsePagination, paramId } from "../lib/helpers";
 import { resolveGiftAllocationFreeze, respondFrozen } from "../lib/freezeGuard";
 import { giftAllocationCodingPreview } from "../lib/revenueCoding";
+import { diffChanges, recordAudit } from "../lib/audit";
 
 const router: IRouter = Router();
 router.use(requireAuth);
@@ -40,13 +41,24 @@ router.post(
     // Freeze guard: gated by the parent gift's governing FY.
     const freeze = await resolveGiftAllocationFreeze(body.giftId);
     if (freeze.frozen) return respondFrozen(res, freeze);
-    const [row] = await db
-      .insert(giftAllocations)
-      .values({
-        id: newId(),
-        ...body,
-      })
-      .returning();
+    const row = await db.transaction(async (tx) => {
+      const [created] = await tx
+        .insert(giftAllocations)
+        .values({
+          id: newId(),
+          ...body,
+        })
+        .returning();
+      await recordAudit(tx, req, {
+        action: "create",
+        entityType: "gift_allocation",
+        entityId: created.id,
+        summary: "Created gift allocation",
+        changes: diffChanges(undefined, created, Object.keys(created)),
+        metadata: { source: "ui" },
+      });
+      return created;
+    });
     res.status(201).json(row);
   }),
 );
@@ -68,14 +80,25 @@ router.patch(
       const targetFreeze = await resolveGiftAllocationFreeze(targetGiftId);
       if (targetFreeze.frozen) return respondFrozen(res, targetFreeze);
     }
-    const [row] = await db
-      .update(giftAllocations)
-      .set({
-        ...body,
-        updatedAt: new Date(),
-      })
-      .where(eq(giftAllocations.id, id))
-      .returning();
+    const row = await db.transaction(async (tx) => {
+      const [updated] = await tx
+        .update(giftAllocations)
+        .set({
+          ...body,
+          updatedAt: new Date(),
+        })
+        .where(eq(giftAllocations.id, id))
+        .returning();
+      await recordAudit(tx, req, {
+        action: "update",
+        entityType: "gift_allocation",
+        entityId: updated.id,
+        summary: "Updated gift allocation",
+        changes: diffChanges(existing, updated, Object.keys(body)),
+        metadata: { source: "ui" },
+      });
+      return updated;
+    });
     if (!row) return notFound(res, "allocation");
     res.json(row);
   }),
@@ -103,7 +126,19 @@ router.delete(
       const freeze = await resolveGiftAllocationFreeze(existing.giftId);
       if (freeze.frozen) return respondFrozen(res, freeze);
     }
-    await db.delete(giftAllocations).where(eq(giftAllocations.id, id));
+    await db.transaction(async (tx) => {
+      const [before] = await tx.select().from(giftAllocations).where(eq(giftAllocations.id, id)).for("update");
+      if (!before) return;
+      await tx.delete(giftAllocations).where(eq(giftAllocations.id, id));
+      await recordAudit(tx, req, {
+        action: "delete",
+        entityType: "gift_allocation",
+        entityId: id,
+        summary: "Deleted gift allocation",
+        changes: diffChanges(before, undefined, Object.keys(before)),
+        metadata: { source: "ui" },
+      });
+    });
     res.status(204).end();
   }),
 );

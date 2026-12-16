@@ -11,7 +11,7 @@ import { requireAuth } from "../middlewares/requireAuth";
 import { asyncHandler, newId, notFound, parseOrBadRequest, parsePagination, paramId } from "../lib/helpers";
 import { resolvePledgeFreezeById, respondFrozen } from "../lib/freezeGuard";
 import type { ChiefCommand } from "../lib/chiefCommand";
-import { auditCreate, auditUpdate } from "../lib/audit";
+import { diffChanges, recordAudit } from "../lib/audit";
 
 // Task #788 — installment schedule (expected payments) for FIXED-COMMITMENT
 // pledges. Sole authority for installment scheduling; replaces the deprecated
@@ -100,16 +100,23 @@ export const createPledgeExpectedPaymentCommand: ChiefCommand = async (req, res,
       expectedDate:
         i === 0 ? fields.expectedDate : addMonthsClamped(fields.expectedDate, i * interval),
     }));
-    const rows = await db.insert(pledgeExpectedPayments).values(values).returning();
-    if (rows[0] && origin === "chief-of-staff") {
-      await auditCreate(
-        req,
-        "pledge_expected_payment",
-        rows[0].id,
-        "Created pledge expected payment",
-        { source: "chief-of-staff", tool: "create_pledge_expected_payment" },
-      );
-    }
+    const rows = await db.transaction(async (tx) => {
+      const created = await tx.insert(pledgeExpectedPayments).values(values).returning();
+      for (const row of created) {
+        await recordAudit(tx, req, {
+          action: "create",
+          entityType: "pledge_expected_payment",
+          entityId: row.id,
+          summary: "Created pledge expected payment",
+          changes: diffChanges(undefined, row, Object.keys(row)),
+          metadata: {
+            source: origin,
+            tool: origin === "chief-of-staff" ? "create_pledge_expected_payment" : null,
+          },
+        });
+      }
+      return created;
+    });
     res.status(201).json(rows[0]);
 };
 
@@ -126,24 +133,28 @@ export const updatePledgeExpectedPaymentCommand: ChiefCommand = async (req, res,
     if (!existing) return notFound(res, "expected payment");
     const freeze = await resolvePledgeFreezeById(existing.pledgeOrOpportunityId);
     if (freeze.frozen) return respondFrozen(res, freeze);
-    const [row] = await db
-      .update(pledgeExpectedPayments)
-      .set({ ...body, updatedAt: new Date() })
-      .where(eq(pledgeExpectedPayments.id, id))
-      .returning();
+    const row = await db.transaction(async (tx) => {
+      const [updated] = await tx
+        .update(pledgeExpectedPayments)
+        .set({ ...body, updatedAt: new Date() })
+        .where(eq(pledgeExpectedPayments.id, id))
+        .returning();
+      if (updated) {
+        await recordAudit(tx, req, {
+          action: "update",
+          entityType: "pledge_expected_payment",
+          entityId: updated.id,
+          summary: "Updated pledge expected payment",
+          changes: diffChanges(existing, updated, Object.keys(body)),
+          metadata: {
+            source: origin,
+            tool: origin === "chief-of-staff" ? "update_pledge_expected_payment" : null,
+          },
+        });
+      }
+      return updated;
+    });
     if (!row) return notFound(res, "expected payment");
-    if (origin === "chief-of-staff") {
-      await auditUpdate(
-        req,
-        "pledge_expected_payment",
-        id,
-        existing as Record<string, unknown>,
-        row as Record<string, unknown>,
-        Object.keys(body),
-        "Updated pledge expected payment",
-        { source: "chief-of-staff", tool: "update_pledge_expected_payment" },
-      );
-    }
     res.json(row);
 };
 
@@ -162,7 +173,19 @@ router.delete(
     if (freeze.frozen) return respondFrozen(res, freeze);
     // Plan line items are hard-deleted (like pledge allocations): they are
     // forecast rows, not financial facts — the documented archive exception.
-    await db.delete(pledgeExpectedPayments).where(eq(pledgeExpectedPayments.id, id));
+    await db.transaction(async (tx) => {
+      const [before] = await tx.select().from(pledgeExpectedPayments).where(eq(pledgeExpectedPayments.id, id)).for("update");
+      if (!before) return;
+      await tx.delete(pledgeExpectedPayments).where(eq(pledgeExpectedPayments.id, id));
+      await recordAudit(tx, req, {
+        action: "delete",
+        entityType: "pledge_expected_payment",
+        entityId: id,
+        summary: "Deleted pledge expected payment",
+        changes: diffChanges(before, undefined, Object.keys(before)),
+        metadata: { source: "ui" },
+      });
+    });
     res.status(204).end();
   }),
 );

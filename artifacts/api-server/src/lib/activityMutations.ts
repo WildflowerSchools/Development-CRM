@@ -20,21 +20,17 @@ export class ActivityMutationError extends Error {
   }
 }
 
-/** Connector edits may replace values, but never clear fields or remove links.
- * UI edits retain their existing semantics. No user-supplied route/method/SQL.
+/** Connector edits use the same clearing/removal semantics as the UI.
+ * Retain bounded payload limits; no user-supplied route/method/SQL.
  */
 export function guardConnectorEdit(body: Record<string, unknown>, before?: Record<string, unknown>) {
   if (!Object.keys(body).length) throw new ActivityMutationError(400, "Empty edits are not permitted.");
-  for (const [key, value] of Object.entries(body)) {
-    if (value === null || value === undefined ||
-      (typeof value === "string" && (!value.trim() || value.length > 40_000)) ||
-      (Array.isArray(value) && (!value.length || value.length > 100 ||
-        value.some(v => typeof v !== "string" || !v.trim() || v.length > 300)))) {
-      throw new ActivityMutationError(400, "Clearing fields or links is not permitted.");
-    }
-    if (Array.isArray(value) && Array.isArray(before?.[key]) &&
-      (before[key] as unknown[]).some(v => !value.includes(v))) {
-      throw new ActivityMutationError(400, "Removing existing links is not permitted.");
+  for (const value of Object.values(body)) {
+    if (value === undefined ||
+      (typeof value === "string" && value.length > 40_000) ||
+      (Array.isArray(value) && (value.length > 100 ||
+        value.some(v => typeof v !== "string" || v.length > 300)))) {
+      throw new ActivityMutationError(400, "An edit value exceeds the connector limits.");
     }
   }
 }
