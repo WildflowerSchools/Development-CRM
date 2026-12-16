@@ -9,6 +9,7 @@ import { CHIEF_EMAIL,readChiefOfStaffTool } from "../lib/chiefOfStaffRead";
 import chiefRouter from "../routes/chiefOfStaffMcp";
 import * as auditHelpers from "../lib/audit";
 import { CHIEF_WRITE_TOOLS } from "../lib/chiefOfStaffWrites";
+import { CHIEF_LOOKUP_TOOLS } from "../lib/chiefLookupReads";
 import { proveChiefIdentityWrites } from "../test/chiefIdentityProof";
 import { proveChiefArchivesAndTravel } from "../test/chiefTravelProof";
 import { proveChiefContactWrites } from "../test/chiefContactProof";
@@ -149,7 +150,7 @@ describe("guarded connector writes (isolated test data only)", () => {
       };
       for (const tool of CHIEF_WRITE_TOOLS) {
         expect(tool.annotations.readOnlyHint).toBe(false);
-        expect(tool.annotations.destructiveHint).toBe(tool.name.startsWith("archive_"));
+        expect(tool.annotations.destructiveHint).toBe(tool.name.startsWith("archive_") || tool.name === "remove_household_member");
         expect((await invoke(tool.name, writeArgs[tool.name], false)).status).toBe(401);
       }
       for (const name of ["delete_action_item", "delete_logged_contact", "archive_contact", "merge_people", "bulk_wipe", "execute_sql"]) {
@@ -416,7 +417,7 @@ describe("chief-of-staff reader against isolated PostgreSQL",()=>{
         expect(response.status).toBe(200);
         const body=await response.json();
         expect(body.error===undefined && body.result?.isError!==true).toBe(true);
-        if(method==="tools/list")expect(body.result.tools.length).toBe(6+CHIEF_WRITE_TOOLS.length);
+        if(method==="tools/list")expect(body.result.tools.length).toBe(6+CHIEF_LOOKUP_TOOLS.length+CHIEF_WRITE_TOOLS.length);
         if(method==="tools/call")expect(body.result.structuredContent.rows.length).toBe(1);
       }
       const refused=await fetch(url,{method:"POST",headers:{"content-type":"application/json"},body:"{}"});

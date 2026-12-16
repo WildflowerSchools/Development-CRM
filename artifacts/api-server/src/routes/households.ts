@@ -1,4 +1,4 @@
-import { Router, type IRouter } from "express";
+import { Router, type IRouter, type Request, type Response } from "express";
 import { db } from "@workspace/db";
 import { households, people, emails, addresses } from "@workspace/db/schema";
 import {
@@ -27,7 +27,12 @@ import {
   parsePagination,
   paramId,
 } from "../lib/helpers";
-import { auditCreate, auditUpdate } from "../lib/audit";
+import { diffChanges, recordAudit } from "../lib/audit";
+import {
+  guardConnectorEdit,
+  requireMutationActor,
+  type MutationOrigin,
+} from "../lib/activityMutations";
 import { executeBulkUpdate } from "../lib/bulkUpdate";
 import {
   activeOnlyUnlessAdmin,
@@ -183,53 +188,74 @@ router.post(
   }),
 );
 
-router.post(
-  "/households",
-  asyncHandler(async (req, res) => {
-    const body = parseOrBadRequest(CreateHouseholdBody, req.body, res);
-    if (!body) return;
-    const [row] = await db
+/** Shared by the UI routes and the CRM connector (origin "chief-of-staff"). */
+export async function createHouseholdCommand(req: Request, res: Response, origin: MutationOrigin = "ui") {
+  const body = parseOrBadRequest(CreateHouseholdBody, req.body, res);
+  if (!body) return;
+  if (origin === "chief-of-staff") guardConnectorEdit(body);
+  const row = await db.transaction(async (tx) => {
+    if (origin === "chief-of-staff") await requireMutationActor(tx, req, origin);
+    const [created] = await tx
       .insert(households)
       .values({ id: newId(), ...body })
       .returning();
-    if (row)
-      await auditCreate(
-        req,
-        "household",
-        row.id,
-        `Created household ${row.name}`,
-      );
-    res.status(201).json(row);
-  }),
-);
+    await recordAudit(tx, req, {
+      action: "create",
+      entityType: "household",
+      entityId: created.id,
+      summary: `Created household ${created.name}${origin === "chief-of-staff" ? " through CRM connector" : ""}`,
+      changes: diffChanges(undefined, created, Object.keys(created)),
+      metadata: origin === "chief-of-staff" ? { source: origin, tool: "create_household" } : null,
+    });
+    return created;
+  });
+  res.status(201).json(row);
+}
 
-router.patch(
-  "/households/:id",
-  asyncHandler(async (req, res) => {
-    const body = parseOrBadRequest(UpdateHouseholdBody, req.body, res);
-    if (!body) return;
-    const id = paramId(req);
-    const [before] = await db
+export async function updateHouseholdCommand(req: Request, res: Response, origin: MutationOrigin = "ui") {
+  const body = parseOrBadRequest(UpdateHouseholdBody, req.body, res);
+  if (!body) return;
+  if (origin === "chief-of-staff") guardConnectorEdit(body);
+  const id = paramId(req);
+  const row = await db.transaction(async (tx) => {
+    if (origin === "chief-of-staff") await requireMutationActor(tx, req, origin);
+    const [before] = await tx
       .select()
       .from(households)
-      .where(eq(households.id, id));
-    const [row] = await db
+      .where(eq(households.id, id))
+      .for("update");
+    if (!before) return undefined;
+    if (origin === "chief-of-staff" && before.archivedAt) return undefined;
+    const [updated] = await tx
       .update(households)
       .set({ ...body, updatedAt: new Date() })
       .where(eq(households.id, id))
       .returning();
-    if (!row) return notFound(res, "household");
-    await auditUpdate(
-      req,
-      "household",
-      row.id,
-      before as Record<string, unknown> | undefined,
-      row as Record<string, unknown>,
-      Object.keys(body),
-      `Updated household ${row.name}`,
-    );
-    res.json(row);
-  }),
+    const changes = diffChanges(before, updated, Object.keys(body));
+    if (changes.length) {
+      await recordAudit(tx, req, {
+        action: "update",
+        entityType: "household",
+        entityId: updated.id,
+        summary: `Updated household ${updated.name}${origin === "chief-of-staff" ? " through CRM connector" : ""}`,
+        changes,
+        metadata: origin === "chief-of-staff" ? { source: origin, tool: "update_household" } : null,
+      });
+    }
+    return updated;
+  });
+  if (!row) return notFound(res, "household");
+  res.json(row);
+}
+
+router.post(
+  "/households",
+  asyncHandler(async (req, res) => createHouseholdCommand(req, res, "ui")),
+);
+
+router.patch(
+  "/households/:id",
+  asyncHandler(async (req, res) => updateHouseholdCommand(req, res, "ui")),
 );
 
 router.post(

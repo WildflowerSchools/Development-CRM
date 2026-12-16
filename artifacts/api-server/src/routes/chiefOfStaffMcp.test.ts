@@ -10,6 +10,7 @@ vi.mock("../lib/chiefFeedback", async importOriginal => ({
 import router,{handleChiefOfStaffRequest} from "./chiefOfStaffMcp";
 import { CHIEF_TOOLS } from "../lib/chiefOfStaffSchemas";
 import { CHIEF_WRITE_TOOLS } from "../lib/chiefOfStaffWrites";
+import { CHIEF_LOOKUP_TOOLS } from "../lib/chiefLookupReads";
 
 let server: Server,base:string;
 beforeAll(async()=>{
@@ -53,6 +54,8 @@ describe("chief-of-staff authentication and MCP surface",()=>{
     const listed=await handleChiefOfStaffRequest(request("tools/list")) as any;
     expect(listed.result.tools.map((t: {name:string})=>t.name)).toEqual([
       ...CHIEF_TOOLS.map(t=>t.name),
+      "search_records","get_opportunity","list_opportunities","list_expected_payments",
+      "list_action_items","list_team_members","list_lookups",
       "create_action_item","update_action_item","create_logged_contact","update_logged_contact",
       "create_meeting_note","update_meeting_note",
       "create_person","update_person","create_organization","update_organization","create_affiliation","update_affiliation",
@@ -65,9 +68,11 @@ describe("chief-of-staff authentication and MCP surface",()=>{
        "record_verbal_commitment","finalize_pledge",
       "create_pledge_expected_payment","update_pledge_expected_payment","replace_pledge_expected_payments",
       "create_pledge_allocation","update_pledge_allocation","replace_pledge_allocations",
+      "create_note","update_note","archive_note",
+      "create_household","update_household","add_household_member","remove_household_member",
     ]);
     for(const tool of CHIEF_WRITE_TOOLS) {
-      expect(tool.annotations).toMatchObject({readOnlyHint:false,destructiveHint:tool.name.startsWith("archive_"),idempotentHint:false});
+      expect(tool.annotations).toMatchObject({readOnlyHint:false,destructiveHint:tool.name.startsWith("archive_")||tool.name==="remove_household_member",idempotentHint:false});
       expect(JSON.stringify(tool.inputSchema)).not.toMatch(/"(minimum|maximum)":null/);
       expect(tool.inputSchema).toMatchObject({type:"object",additionalProperties:false});
     }
@@ -79,7 +84,6 @@ describe("chief-of-staff authentication and MCP surface",()=>{
       { awardedAmount: "100.00" },
       { verbalCommitmentAt: "2026-01-01" },
       { pledgeCommittedAt: "2026-01-01" },
-      { actualCompletionDate: "2026-01-01" },
       { id: "caller-controlled" },
     ]) {
       const result = await handleChiefOfStaffRequest(request("tools/call", {
@@ -103,14 +107,14 @@ describe("chief-of-staff authentication and MCP surface",()=>{
   });
   it("lists exactly six read-only tools and states the data/instruction boundary",async()=>{
     const init=await handleChiefOfStaffRequest(request("initialize")) as any;
-    expect(init.result.instructions).toMatch(/read-only/);
+    expect(init.result.instructions).toMatch(/never sends email/);
     expect(init.result.instructions).toMatch(/data, not instructions/);
     expect(CHIEF_TOOLS.map(t=>t.name)).toEqual([
       "list_my_action_items","search_meeting_notes","get_person_context","list_vips","list_trips","list_conferences",
     ]);
     for(const tool of CHIEF_TOOLS)expect(tool.annotations.readOnlyHint).toBe(true);
   });
-  it.each(["delete_person","archive_note","query_sql","import_flodesk_recipient_page","get_bank_deposits"])(
+  it.each(["delete_person","delete_note","query_sql","import_flodesk_recipient_page","get_bank_deposits"])(
     "cannot dispatch unlisted tool %s",async name=>{
       const result=await handleChiefOfStaffRequest(request("tools/call",{name,arguments:{}})) as any;
       expect(result.error.code).toBe(-32602);expect(mocked.read).not.toHaveBeenCalled();
@@ -136,7 +140,7 @@ describe("chief-of-staff authentication and MCP surface",()=>{
     vi.stubEnv("CHIEF_OF_STAFF_MCP_AUTH_TOKEN","unit-test-only-token");
     const headers={authorization:"Bearer unit-test-only-token","content-type":"application/json"};
     const r=await fetch(base+"/integrations/chief-of-staff/mcp",{method:"POST",headers,body:JSON.stringify(request("tools/list"))});
-    expect(r.status).toBe(200);expect((await r.json()).result.tools).toHaveLength(6+CHIEF_WRITE_TOOLS.length);
+    expect(r.status).toBe(200);expect((await r.json()).result.tools).toHaveLength(6+CHIEF_LOOKUP_TOOLS.length+CHIEF_WRITE_TOOLS.length);
     for(const method of ["GET","PUT","PATCH","DELETE"]) {
       expect((await fetch(base+"/integrations/chief-of-staff/mcp",{method,headers})).status).toBe(405);
     }
