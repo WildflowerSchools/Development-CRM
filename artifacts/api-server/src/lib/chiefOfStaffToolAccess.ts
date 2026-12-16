@@ -1,0 +1,15 @@
+import type { ChiefMcpRole } from "./chiefOfStaffPrincipal";
+import { CHIEF_TOOLS } from "./chiefOfStaffSchemas";
+import { CHIEF_WRITE_TOOLS } from "./chiefOfStaffWrites";
+import { CHIEF_FEEDBACK_TOOLS } from "./chiefFeedback";
+
+export function chiefToolsForRole(role: ChiefMcpRole) {
+  return role === "admin"
+    ? [...CHIEF_TOOLS, ...CHIEF_WRITE_TOOLS, ...CHIEF_FEEDBACK_TOOLS]
+    : [...CHIEF_TOOLS, ...CHIEF_WRITE_TOOLS];
+}
+
+export function chiefToolAllowedForRole(role: ChiefMcpRole, name: string): boolean {
+  return chiefToolsForRole(role).some((tool) => tool.name === name);
+}
+

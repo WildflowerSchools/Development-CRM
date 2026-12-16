@@ -1,14 +1,25 @@
 import { createHash, timingSafeEqual } from "node:crypto";
-import { Router, type IRouter, type RequestHandler } from "express";
+import { Router, type IRouter, type Request, type RequestHandler } from "express";
 import { rateLimit } from "express-rate-limit";
 import { z } from "zod";
-import { CHIEF_INSTRUCTIONS, CHIEF_TOOLS, chiefOfStaffSchemas, type ChiefToolName } from "../lib/chiefOfStaffSchemas";
-import { readChiefOfStaffTool } from "../lib/chiefOfStaffRead";
+import {
+  authorizationServerMetadataHandler,
+  isClerkAuthInfo,
+  mcpAuth,
+  protectedResourceMetadataHandler,
+} from "@clerk/mcp-tools/express";
+import { CHIEF_INSTRUCTIONS, CHIEF_TOOLS, chiefOfStaffSchemas, type ChiefArgs, type ChiefToolName } from "../lib/chiefOfStaffSchemas";
+import { readChiefOfStaffTool, type ChiefViewer } from "../lib/chiefOfStaffRead";
 import { CHIEF_WRITE_TOOLS, chiefWriteSchemas, writeChiefOfStaffTool, type ChiefWriteName } from "../lib/chiefOfStaffWrites";
 import { ActivityMutationError } from "../lib/activityMutations";
 import { CHIEF_FEEDBACK_TOOLS, chiefFeedbackSchemas, canUseChiefFeedback, callChiefFeedback, type ChiefFeedbackName } from "../lib/chiefFeedback";
+import { resolveChiefMcpPrincipal } from "../lib/chiefOfStaffPrincipal";
+import { chiefToolAllowedForRole, chiefToolsForRole } from "../lib/chiefOfStaffToolAccess";
 
 export const CHIEF_MCP_PATH = "/integrations/chief-of-staff/mcp";
+export const CRM_MCP_PATH = "/integrations/crm/mcp";
+export const CRM_MCP_METADATA_PATH = "/.well-known/oauth-protected-resource/api/integrations/crm/mcp";
+export const CRM_MCP_AUTHORIZATION_METADATA_PATH = "/.well-known/oauth-authorization-server";
 const protocol = "2025-06-18";
 const rpc = z.object({
   jsonrpc: z.literal("2.0"),
@@ -33,7 +44,7 @@ export const chiefAuthentication: RequestHandler = (req, res, next) => {
   next();
 };
 
-export async function handleChiefOfStaffRequest(body: unknown) {
+export async function handleChiefOfStaffRequest(body: unknown, principal?: ChiefViewer) {
   const parsed = rpc.safeParse(body);
   if (!parsed.success) return { jsonrpc: "2.0", id: null, error: { code: -32600, message: "Invalid request" } };
   const request = parsed.data;
@@ -47,9 +58,10 @@ export async function handleChiefOfStaffRequest(body: unknown) {
     instructions: CHIEF_INSTRUCTIONS,
   });
   if (request.method === "ping") return result({});
-  if (request.method === "tools/list") return result({
-    tools: [...CHIEF_TOOLS, ...CHIEF_WRITE_TOOLS, ...(await canUseChiefFeedback() ? CHIEF_FEEDBACK_TOOLS : [])],
-  });
+  if (request.method === "tools/list") {
+    if (principal) return result({ tools: chiefToolsForRole(principal.role as "admin" | "team_member" | "finance") });
+    return result({ tools: [...CHIEF_TOOLS, ...CHIEF_WRITE_TOOLS, ...(await canUseChiefFeedback() ? CHIEF_FEEDBACK_TOOLS : [])] });
+  }
   if (request.method !== "tools/call") return error(-32601, "Method not found");
   // MCP clients can attach request metadata (e.g. _meta.progressToken).
   // Ignore envelope extensions, not keys in the actual tool arguments.
@@ -58,18 +70,23 @@ export async function handleChiefOfStaffRequest(body: unknown) {
     !Object.hasOwn(chiefWriteSchemas, params.data.name) && !Object.hasOwn(chiefFeedbackSchemas, params.data.name))) {
     return error(-32602, "Unknown tool or invalid parameters");
   }
+  if (principal && !chiefToolAllowedForRole(principal.role as "admin" | "team_member" | "finance", params.data.name)) {
+    return error(-32602, "Unknown tool or invalid parameters");
+  }
   if (Object.hasOwn(chiefFeedbackSchemas, params.data.name)) {
     const name = params.data.name as ChiefFeedbackName;
     const args = chiefFeedbackSchemas[name].safeParse(params.data.arguments ?? {});
     if (!args.success) return error(-32602, "Tool arguments failed validation");
     try {
-      const data = await callChiefFeedback(name, args.data);
+      const data = principal
+        ? await callChiefFeedback(name, args.data, principal)
+        : await callChiefFeedback(name, args.data);
       return result({ content: [{ type: "text", text: JSON.stringify(data) }], structuredContent: data });
     } catch (err) {
       return result({ isError: true, content: [{ type: "text", text:
         err instanceof ActivityMutationError ? err.message : name === "update_feedback"
           ? "Write could not be confirmed. Check CRM history before retrying."
-          : "Feedback access failed. Confirm Matt's active administrator access and server configuration.",
+          : "Feedback access failed. Confirm your CRM account has active administrator access.",
       }] });
     }
   }
@@ -78,7 +95,9 @@ export async function handleChiefOfStaffRequest(body: unknown) {
     const args = chiefWriteSchemas[name].safeParse(params.data.arguments ?? {});
     if (!args.success) return error(-32602, "Tool arguments failed validation");
     try {
-      const data = await writeChiefOfStaffTool(name, args.data);
+      const data = principal
+        ? await writeChiefOfStaffTool(name, args.data, principal)
+        : await writeChiefOfStaffTool(name, args.data);
       return result({ content: [{ type: "text", text: JSON.stringify(data) }], structuredContent: data });
     } catch (err) {
       return result({ isError: true, content: [{ type: "text", text:
@@ -91,32 +110,99 @@ export async function handleChiefOfStaffRequest(body: unknown) {
     params.data.arguments === undefined ? {} : params.data.arguments,
   );
   if (!args.success) return error(-32602, "Tool arguments failed validation");
+  const contextArgs = args.data as { personId?: string; organizationId?: string; email?: string; name?: string };
+  const readArgs = !principal && name === "get_person_context" &&
+    !contextArgs.personId && !contextArgs.organizationId && !contextArgs.email && !contextArgs.name
+    ? { ...args.data, email: "matthew.kramer@wildflowerschools.org" } as ChiefArgs
+    : args.data as ChiefArgs;
   try {
-    const data = await readChiefOfStaffTool(name, args.data);
+    const data = principal
+      ? await readChiefOfStaffTool(name, readArgs, principal)
+      : await readChiefOfStaffTool(name, readArgs);
     return result({ content: [{ type: "text", text: JSON.stringify(data) }], structuredContent: data });
   } catch {
     // Do not log bearer headers, SQL, provider errors, or returned CRM content.
     return result({ isError: true, content: [{ type: "text", text:
-      "Read failed. Confirm the configured Matt team user exists and is active; check server configuration. No CRM data was changed.",
+      "Read failed. Confirm your CRM account is active and can access this connector. No CRM data was changed.",
     }] });
   }
 }
 
 const router: IRouter = Router();
+const oauthConfigured = () => !!(
+  process.env.MCP_RESOURCE_URL?.trim() &&
+  process.env.CLERK_PUBLISHABLE_KEY?.trim() &&
+  process.env.CLERK_SECRET_KEY?.trim()
+);
+const oauthUnavailable: RequestHandler = (_req, res) => {
+  res.status(503).json({ error: "crm_mcp_oauth_not_configured" });
+};
+const resolveOauthPrincipal: RequestHandler = async (req, res, next) => {
+  const auth = (req as Request & { auth?: unknown }).auth as Parameters<typeof isClerkAuthInfo>[0];
+  if (!isClerkAuthInfo(auth)) {
+    res.status(401).json({ error: "unauthorized" });
+    return;
+  }
+  try {
+    const principal = await resolveChiefMcpPrincipal(auth.extra.userId);
+    (req as Request & { chiefMcpPrincipal?: ChiefViewer }).chiefMcpPrincipal = principal;
+    next();
+  } catch (error) {
+    const status = error instanceof ActivityMutationError ? error.status : 503;
+    res.status(status).json({ error: status === 403 ? "crm_account_forbidden" : "crm_account_unavailable" });
+  }
+};
+const oauthRateLimit = rateLimit({
+  windowMs: 15 * 60_000,
+  limit: 300,
+  standardHeaders: "draft-7",
+  legacyHeaders: false,
+  keyGenerator: (req) => (req as Request & { chiefMcpPrincipal?: ChiefViewer }).chiefMcpPrincipal?.id ?? "unresolved-oauth",
+});
+const invoke = async (req: Request, res: Parameters<RequestHandler>[1]) => {
+  const response = await handleChiefOfStaffRequest(
+    req.body,
+    (req as Request & { chiefMcpPrincipal?: ChiefViewer }).chiefMcpPrincipal,
+  );
+  res.setHeader("MCP-Protocol-Version", protocol);
+  res.setHeader("Cache-Control", "no-store");
+  if (response === null) { res.status(202).end(); return; }
+  res.json(response);
+};
+router.all(CRM_MCP_PATH, (req, res, next) => {
+  if (!oauthConfigured()) return oauthUnavailable(req, res, next);
+  return mcpAuth({
+    resourceUrl: process.env.MCP_RESOURCE_URL!.trim(),
+    discoverable: false,
+  })(req, res, next);
+}, resolveOauthPrincipal, oauthRateLimit, async (req, res) => {
+  if (req.method !== "POST") {
+    res.setHeader("Allow", "POST");
+    res.status(405).json({ error: "method_not_allowed" });
+    return;
+  }
+  await invoke(req, res);
+});
 router.post(CHIEF_MCP_PATH, chiefAuthentication, rateLimit({
   windowMs: 15 * 60_000, limit: 300, standardHeaders: "draft-7", legacyHeaders: false,
   // All authenticated requests act as the same principal. Do not trust
   // proxy-forwarded client IPs or change the application's trust-proxy policy.
   keyGenerator: () => "chief-of-staff",
 }), async (req, res) => {
-  const response = await handleChiefOfStaffRequest(req.body);
-  res.setHeader("MCP-Protocol-Version", protocol);
-  res.setHeader("Cache-Control", "no-store");
-  if (response === null) { res.status(202).end(); return; }
-  res.json(response);
+  // Legacy endpoint: remove after Matt has moved existing Claude connections.
+  await invoke(req, res);
 });
 router.all(CHIEF_MCP_PATH, chiefAuthentication, (_req, res) => {
   res.setHeader("Allow", "POST");
   res.status(405).json({ error: "method_not_allowed" });
+});
+export const chiefOfStaffMcpMetadataRouter: IRouter = Router();
+chiefOfStaffMcpMetadataRouter.all(CRM_MCP_METADATA_PATH, (req, res, next) => {
+  if (!oauthConfigured()) return oauthUnavailable(req, res, next);
+  return protectedResourceMetadataHandler({ resourceUrl: process.env.MCP_RESOURCE_URL!.trim() })(req, res);
+});
+chiefOfStaffMcpMetadataRouter.all(CRM_MCP_AUTHORIZATION_METADATA_PATH, (req, res, next) => {
+  if (!oauthConfigured()) return oauthUnavailable(req, res, next);
+  return authorizationServerMetadataHandler()(req, res);
 });
 export default router;

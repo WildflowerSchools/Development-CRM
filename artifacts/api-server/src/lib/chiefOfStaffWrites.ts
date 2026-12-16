@@ -4,7 +4,7 @@ import { CreateTaskBody, UpdateTaskBody, CreateInteractionBody, UpdateInteractio
 import { ActivityMutationError, guardConnectorEdit, requireMutationActor, saveActivityInteraction, saveActivityTask } from "./activityMutations";
 import { db } from "@workspace/db";
 import { setAppUser } from "./appRequest";
-import { resolveViewer } from "./chiefOfStaffRead";
+import { resolveViewer, type ChiefViewer } from "./chiefOfStaffRead";
 import { inputSchema } from "./chiefOfStaffSchemas";
 import { createMeetingNoteCommand, updateMeetingNoteCommand } from "../routes/meetingNotes";
 import { invokeChiefCommand } from "./chiefCommand";
@@ -58,11 +58,11 @@ export const CHIEF_WRITE_TOOLS = Object.entries(chiefWriteSchemas).map(([name, s
   annotations: { readOnlyHint: false, destructiveHint: name.startsWith("archive_"), idempotentHint: false, openWorldHint: false },
 }));
 
-export async function writeChiefOfStaffTool(name: ChiefWriteName, raw: unknown) {
+export async function writeChiefOfStaffTool(name: ChiefWriteName, raw: unknown, principal?: ChiefViewer) {
   const parsed = chiefWriteSchemas[name].parse(raw);
   // Reject destructive shapes before even resolving the principal.
   if("fields" in parsed) guardConnectorEdit(parsed.fields);
-  const viewer = await resolveViewer();
+  const viewer = principal ?? await resolveViewer();
   const req = {} as Request;
   setAppUser(req, viewer as Parameters<typeof setAppUser>[1]);
   // Refresh role/privacy before pre-validation too; individual commands check

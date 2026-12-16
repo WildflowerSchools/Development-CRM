@@ -66,9 +66,8 @@ export async function requireMutationActor(tx: Tx, req: Request, origin: Mutatio
   if (origin === "chief-of-staff") {
     const [active] = await tx.select({id:users.id,email:users.email,role:users.role,archivedAt:users.archivedAt})
       .from(users).where(and(eq(users.id, user.id), isNull(users.archivedAt)));
-    if (!active || active.email.toLowerCase() !== "matthew.kramer@wildflowerschools.org" ||
-      !["admin", "team_member"].includes(active.role)) {
-      throw new ActivityMutationError(403, "Configured Matt team user is unavailable.");
+    if (!active || !["admin", "team_member", "finance"].includes(active.role)) {
+      throw new ActivityMutationError(403, "Your CRM account is unavailable for this connector.");
     }
     setAppUser(req,{...user,...active});
     return getAppUser(req)!;

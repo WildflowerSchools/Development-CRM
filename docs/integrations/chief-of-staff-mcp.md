@@ -3,9 +3,37 @@ title: Chief-of-staff MCP with guarded CRM writes
 status: runbook
 ---
 
-# Matt's chief-of-staff MCP
+# Chief-of-staff MCP
 
 ## Endpoint and safety boundary
+
+## Per-person OAuth endpoint
+
+`POST https://wfcrm.replit.app/api/integrations/crm/mcp`
+
+This is the preferred endpoint. It uses Clerk OAuth access tokens with an
+audience that exactly matches `MCP_RESOURCE_URL`. Each call maps the token's
+Clerk user ID to an existing active CRM account. Only `admin`, `team_member`,
+and `finance` roles can use it; archived and `read_only` users receive 403.
+Reads, visibility/masking, task defaults, writes, rate limits, and audit history
+all use that caller's CRM account. Every write rechecks that account inside its
+transaction.
+
+OAuth discovery is served from the public site root:
+
+- `https://wfcrm.replit.app/.well-known/oauth-protected-resource/api/integrations/crm/mcp`
+- `https://wfcrm.replit.app/.well-known/oauth-authorization-server`
+
+Missing or invalid OAuth access tokens receive a 401 challenge naming the
+protected-resource metadata URL. If `MCP_RESOURCE_URL` or Clerk configuration is
+absent, the OAuth endpoint and both metadata URLs return 503.
+
+Tool visibility is role-based in one server-side registry: admins see all tools,
+including the feedback queue; team members and Finance see all other current
+read/write tools but receive the normal “Unknown tool” MCP error for feedback
+tools. Individual command-level permissions still apply.
+
+## Legacy delegated endpoint
 
 `POST https://wfcrm.replit.app/api/integrations/chief-of-staff/mcp`
 
@@ -36,7 +64,9 @@ an alternate identity. Writes refresh active account/role before validation and
 again in the mutation transaction; cached read access still requires a restart
 after changing that account's role or access.
 Possession of this token delegates Matt's access, not the Claude operator's
-own CRM account. Do not distribute it to a shared Claude organization.
+own CRM account. Do not distribute it to a shared Claude organization. It
+remains temporarily for existing Claude connections and will be removed after
+Matt has migrated them to the OAuth endpoint.
 
 All six existing read tools retain their exact names and arguments. SQL tool reads
 run in a **PostgreSQL read-only transaction**, with a statement timeout.

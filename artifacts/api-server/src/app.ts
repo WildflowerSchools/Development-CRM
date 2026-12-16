@@ -9,6 +9,7 @@ import {
   clerkProxyMiddleware,
 } from "./middlewares/clerkProxyMiddleware";
 import router from "./routes";
+import { chiefOfStaffMcpMetadataRouter } from "./routes/chiefOfStaffMcp";
 import { logger } from "./lib/logger";
 import { errorChainIncludes } from "./lib/errorCause";
 
@@ -113,6 +114,9 @@ app.use(express.urlencoded({ extended: true }));
 
 app.use(clerkMiddleware());
 
+// OAuth discovery must be at the public site root, not below /api. Claude uses
+// these standard well-known paths after the CRM MCP endpoint returns its challenge.
+app.use(chiefOfStaffMcpMetadataRouter);
 app.use("/api", router);
 
 app.use("/api", (_req, res) => {

@@ -10,14 +10,21 @@ import { CHIEF_EMAIL, type ChiefArgs, type ChiefToolName } from "./chiefOfStaffS
 import { readChiefTrips } from "./chiefOfStaffTrips";
 
 export { CHIEF_EMAIL } from "./chiefOfStaffSchemas";
-export type ChiefViewer = { id: string; email: string; role: string };
+export type ChiefViewer = {
+  id: string;
+  email: string;
+  role: string;
+  displayName?: string | null;
+  firstName?: string | null;
+  lastName?: string | null;
+};
 type Row = Record<string, unknown>;
 type Reader = (query: SQL) => Promise<Row[]>;
 let viewerPromise: Promise<ChiefViewer> | undefined;
 
 export async function resolveViewer(): Promise<ChiefViewer> {
   viewerPromise ??= db.execute(sql`
-    SELECT id, email, role::text FROM users
+    SELECT id, email, role::text, display_name AS "displayName", first_name AS "firstName", last_name AS "lastName" FROM users
     WHERE lower(email) = ${CHIEF_EMAIL} AND archived_at IS NULL
       AND role::text IN ('admin','team_member')
     LIMIT 2
@@ -68,6 +75,12 @@ export function pageRows(rows: Row[], limit: number, offset: number) {
 }
 
 async function actionList(read: Reader, v: ChiefViewer, a: Extract<ChiefArgs,{status: unknown}>) {
+  const assigneeNames = [
+    v.email,
+    v.displayName,
+    [v.firstName, v.lastName].filter(Boolean).join(" "),
+    v.firstName,
+  ].filter((value): value is string => !!value?.trim()).map((value) => value.trim().toLowerCase());
   return read(sql`WITH assigned AS (SELECT t.id,t.title,t.due_date::text AS "dueDate",t.status::text AS status,
     t.created_at AS "createdAt",${participants(sql`t.person_ids`,sql`t.organization_ids`,v)} AS related,
     (SELECT m.id FROM meeting_notes m WHERE ${noteVisible("m",v)}
@@ -80,7 +93,7 @@ async function actionList(read: Reader, v: ChiefViewer, a: Extract<ChiefArgs,{st
       ${participants(sql`m.person_ids`,sql`m.organization_ids`,v)},m.id
     FROM meeting_notes m CROSS JOIN LATERAL jsonb_array_elements(m.action_items) WITH ORDINALITY item
     WHERE ${noteVisible("m",v)} AND nullif(item.value->>'promotedTaskId','') IS NULL
-      AND lower(btrim(item.value->>'assigneeName')) IN ('matt','matthew','matt kramer','matthew kramer',${v.email})
+      AND lower(btrim(item.value->>'assigneeName'))=ANY(ARRAY[${sql.join(assigneeNames.map((value) => sql`${value}`), sql`, `)}]::text[])
     )
     SELECT * FROM assigned WHERE (${a.status}='all' OR status='open')
       AND (${a.status}<>'overdue' OR "dueDate"<CURRENT_DATE::text)
@@ -247,8 +260,18 @@ async function conferences(read: Reader,v: ChiefViewer,a: Extract<ChiefArgs,{upc
     ORDER BY e.start_date ASC NULLS LAST,e.id LIMIT ${a.limit+1} OFFSET ${a.offset}`);
 }
 
-export async function readChiefOfStaffTool(name: ChiefToolName,args: ChiefArgs): Promise<ReturnType<typeof pageRows>> {
-  const viewer=await resolveViewer();
+export async function readChiefOfStaffTool(
+  name: ChiefToolName,
+  rawArgs: ChiefArgs,
+  principal?: ChiefViewer,
+): Promise<ReturnType<typeof pageRows>> {
+  const viewer = principal ?? await resolveViewer();
+  const contextArgs = rawArgs as {
+    personId?: string; organizationId?: string; email?: string; name?: string;
+  };
+  const args = name === "get_person_context" && !contextArgs.personId && !contextArgs.organizationId && !contextArgs.email && !contextArgs.name
+    ? { ...contextArgs, email: viewer.email } as ChiefArgs
+    : rawArgs;
   // PostgreSQL enforces CRM read-only access, not just MCP annotations.
   // The trip reader's shared Google token store maintains only Matt's own
   // credentials through the global connection, outside this transaction.
