@@ -6,12 +6,15 @@ import {
   ListPledgeExpectedPaymentsQueryParams,
   CreatePledgeExpectedPaymentBody,
   UpdatePledgeExpectedPaymentBody,
+  ReplacePledgeExpectedPaymentsBody,
 } from "@workspace/api-zod";
 import { requireAuth } from "../middlewares/requireAuth";
 import { asyncHandler, newId, notFound, parseOrBadRequest, parsePagination, paramId } from "../lib/helpers";
 import { resolvePledgeFreezeById, respondFrozen } from "../lib/freezeGuard";
-import type { ChiefCommand } from "../lib/chiefCommand";
+import { activityCommandResponse, type ChiefCommand } from "../lib/chiefCommand";
 import { diffChanges, recordAudit } from "../lib/audit";
+import { ActivityMutationError } from "../lib/activityMutations";
+import { assertFinalizedPledgePlanInTransaction } from "./opportunityCommitments";
 
 // Task #788 — installment schedule (expected payments) for FIXED-COMMITMENT
 // pledges. Sole authority for installment scheduling; replaces the deprecated
@@ -102,6 +105,7 @@ export const createPledgeExpectedPaymentCommand: ChiefCommand = async (req, res,
     }));
     const rows = await db.transaction(async (tx) => {
       const created = await tx.insert(pledgeExpectedPayments).values(values).returning();
+      await assertFinalizedPledgePlanInTransaction(tx, body.pledgeOrOpportunityId);
       for (const row of created) {
         await recordAudit(tx, req, {
           action: "create",
@@ -122,7 +126,39 @@ export const createPledgeExpectedPaymentCommand: ChiefCommand = async (req, res,
 
 router.post(
   "/pledge-expected-payments",
-  asyncHandler((req, res) => createPledgeExpectedPaymentCommand(req, res, "ui")),
+  asyncHandler((req, res) => activityCommandResponse(res, () => createPledgeExpectedPaymentCommand(req, res, "ui"))),
+);
+
+export const replacePledgeExpectedPaymentsCommand: ChiefCommand = async (req, res, origin) => {
+  const body = parseOrBadRequest(ReplacePledgeExpectedPaymentsBody, req.body, res);
+  if (!body) return;
+  const freeze = await resolvePledgeFreezeById(body.pledgeOrOpportunityId);
+  if (freeze.frozen) return respondFrozen(res, freeze);
+  const rows = await db.transaction(async (tx) => {
+    const before = await tx.select().from(pledgeExpectedPayments)
+      .where(eq(pledgeExpectedPayments.pledgeOrOpportunityId, body.pledgeOrOpportunityId)).for("update");
+    await tx.delete(pledgeExpectedPayments)
+      .where(eq(pledgeExpectedPayments.pledgeOrOpportunityId, body.pledgeOrOpportunityId));
+    const inserted = body.expectedPayments.length
+      ? await tx.insert(pledgeExpectedPayments).values(body.expectedPayments.map(({ pledgeOrOpportunityId: _ignored, repeatCount: _repeatCount, repeatIntervalMonths: _repeatIntervalMonths, ...payment }) => ({
+          id: newId(), ...payment, pledgeOrOpportunityId: body.pledgeOrOpportunityId,
+        }))).returning()
+      : [];
+    await assertFinalizedPledgePlanInTransaction(tx, body.pledgeOrOpportunityId);
+    await recordAudit(tx, req, {
+      action: "update", entityType: "pledge_expected_payment_plan", entityId: body.pledgeOrOpportunityId,
+      summary: "Replaced pledge expected payments",
+      changes: diffChanges({ rows: before }, { rows: inserted }, ["rows"]),
+      metadata: { source: origin, tool: origin === "chief-of-staff" ? "replace_pledge_expected_payments" : null },
+    });
+    return inserted;
+  });
+  res.json(rows);
+};
+
+router.post(
+  "/pledge-expected-payments/replace",
+  asyncHandler((req, res) => activityCommandResponse(res, () => replacePledgeExpectedPaymentsCommand(req, res, "ui"))),
 );
 
 export const updatePledgeExpectedPaymentCommand: ChiefCommand = async (req, res, origin) => {
@@ -133,6 +169,13 @@ export const updatePledgeExpectedPaymentCommand: ChiefCommand = async (req, res,
     if (!existing) return notFound(res, "expected payment");
     const freeze = await resolvePledgeFreezeById(existing.pledgeOrOpportunityId);
     if (freeze.frozen) return respondFrozen(res, freeze);
+    if (
+      "pledgeOrOpportunityId" in body &&
+      body.pledgeOrOpportunityId !== undefined &&
+      body.pledgeOrOpportunityId !== existing.pledgeOrOpportunityId
+    ) {
+      throw new ActivityMutationError(400, "An expected payment cannot be moved to a different pledge.", "pledge_parent_not_editable");
+    }
     const row = await db.transaction(async (tx) => {
       const [updated] = await tx
         .update(pledgeExpectedPayments)
@@ -140,6 +183,7 @@ export const updatePledgeExpectedPaymentCommand: ChiefCommand = async (req, res,
         .where(eq(pledgeExpectedPayments.id, id))
         .returning();
       if (updated) {
+        await assertFinalizedPledgePlanInTransaction(tx, updated.pledgeOrOpportunityId);
         await recordAudit(tx, req, {
           action: "update",
           entityType: "pledge_expected_payment",
@@ -160,12 +204,12 @@ export const updatePledgeExpectedPaymentCommand: ChiefCommand = async (req, res,
 
 router.patch(
   "/pledge-expected-payments/:id",
-  asyncHandler((req, res) => updatePledgeExpectedPaymentCommand(req, res, "ui")),
+  asyncHandler((req, res) => activityCommandResponse(res, () => updatePledgeExpectedPaymentCommand(req, res, "ui"))),
 );
 
 router.delete(
   "/pledge-expected-payments/:id",
-  asyncHandler(async (req, res) => {
+  asyncHandler(async (req, res) => activityCommandResponse(res, async () => {
     const id = paramId(req);
     const [existing] = await db.select().from(pledgeExpectedPayments).where(eq(pledgeExpectedPayments.id, id));
     if (!existing) return notFound(res, "expected payment");
@@ -177,6 +221,7 @@ router.delete(
       const [before] = await tx.select().from(pledgeExpectedPayments).where(eq(pledgeExpectedPayments.id, id)).for("update");
       if (!before) return;
       await tx.delete(pledgeExpectedPayments).where(eq(pledgeExpectedPayments.id, id));
+      await assertFinalizedPledgePlanInTransaction(tx, before.pledgeOrOpportunityId);
       await recordAudit(tx, req, {
         action: "delete",
         entityType: "pledge_expected_payment",
@@ -187,7 +232,7 @@ router.delete(
       });
     });
     res.status(204).end();
-  }),
+  })),
 );
 
 export default router;

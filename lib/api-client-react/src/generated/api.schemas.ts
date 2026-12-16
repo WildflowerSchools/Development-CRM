@@ -5144,6 +5144,12 @@ export interface UpdatePledgeAllocationBody {
   restrictionDescription?: string | null;
 }
 
+export interface ReplacePledgeAllocationsBody {
+  pledgeOrOpportunityId: string;
+  /** @maxItems 100 */
+  allocations: CreatePledgeAllocationBody[];
+}
+
 export interface PledgeExpectedPaymentList {
   data: PledgeExpectedPayment[];
   pagination: Pagination;
@@ -5155,6 +5161,12 @@ export interface UpdatePledgeExpectedPaymentBody {
   amount?: string | null;
   /** @nullable */
   notes?: string | null;
+}
+
+export interface ReplacePledgeExpectedPaymentsBody {
+  pledgeOrOpportunityId: string;
+  /** @maxItems 100 */
+  expectedPayments: CreatePledgeExpectedPaymentBody[];
 }
 
 export interface CloseAwardBody {

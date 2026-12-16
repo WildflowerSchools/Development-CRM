@@ -226,10 +226,8 @@ export const requireAuth: RequestHandler = async (req, res, next) => {
     // state change after authentication has resolved the CRM user.
     const pathname = req.path;
     const allowReadOnlyWrite =
-      (pathname.startsWith("/saved-views") && !pathname.includes("/admin")) ||
-      pathname.startsWith("/preferences") ||
-      pathname === "/feedback" ||
-      pathname.startsWith("/feedback/");
+      pathname.startsWith("/saved-views") ||
+      pathname === "/feedback";
     if (
       result.user.role === "read_only" &&
       !["GET", "HEAD", "OPTIONS"].includes(req.method) &&

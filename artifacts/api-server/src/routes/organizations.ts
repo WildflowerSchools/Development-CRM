@@ -701,7 +701,15 @@ export async function createOrganizationCommand(req: Request, res: Response, ori
         const candidates = await tx.select({ id: organizations.id, name: organizations.name, anonymous: organizations.anonymous, ownerUserId: organizations.ownerUserId, website: organizations.website })
           .from(organizations).where(isNull(organizations.archivedAt));
         const existing = candidates.find((candidate) => registrableDomain(candidate.website ?? undefined) === domain);
-        if (existing) throw new ActivityMutationError(409, `An organization with this website domain already exists: ${maskName(existing.name, existing, getViewer(req))}.`, "duplicate_organization");
+        if (existing) {
+          const displayName = maskName(existing.name, existing, getViewer(req));
+          throw new ActivityMutationError(
+            409,
+            `An organization with this website domain already exists: ${displayName}.`,
+            "duplicate_organization",
+            { existing: { id: existing.id, name: displayName } },
+          );
+        }
       }
       const rows = await tx
       .insert(organizations)
@@ -720,7 +728,10 @@ export async function createOrganizationCommand(req: Request, res: Response, ori
       });
       const row = rows?.[0];
       if (origin === "chief-of-staff" && row && !canSeeIdentity(row,getViewer(req))) throw new ActivityMutationError(403,"This change would hide the identity from Matt.");
-      if (row) await auditActivityMutation(tx, req, origin, "organization", undefined, row);
+      if (row) await auditActivityMutation(
+        tx, req, origin, "organization", undefined, row, undefined, undefined,
+        confirmDistinct ? { confirmDistinct: true } : undefined,
+      );
       const possibleDuplicates = await tx.select({ id: organizations.id, name: organizations.name }).from(organizations)
         .where(and(sql`lower(${organizations.name}) = lower(${organizationFields.name})`, isNull(organizations.archivedAt), sql`${organizations.id} <> ${row?.id ?? ""}`));
       return { rows, possibleDuplicates };

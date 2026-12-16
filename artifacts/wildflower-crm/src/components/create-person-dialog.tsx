@@ -46,6 +46,8 @@ export function CreatePersonDialog() {
   const [open, setOpen] = useState(false);
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
+  const [email, setEmail] = useState("");
+  const [duplicate, setDuplicate] = useState<{ id: string; name: string } | null>(null);
   const [path, setPath] = useState<ProspectPath>("individual");
   const [organizationId, setOrganizationId] = useState<string | null>(null);
   const [created, setCreated] = useState<{
@@ -67,6 +69,8 @@ export function CreatePersonDialog() {
         setOpen(false);
         setFirstName("");
         setLastName("");
+        setEmail("");
+        setDuplicate(null);
         if (!created?.id) return;
         if (path === "individual") {
           navigate(`/individuals/${created.id}`);
@@ -83,6 +87,8 @@ export function CreatePersonDialog() {
         setOrganizationId(null);
       },
       onError: (err: unknown) => {
+        const data = (err as { response?: { data?: { existing?: { id: string; name: string } } } }).response?.data;
+        setDuplicate(data?.existing ?? null);
         toast({
           title: "Create failed",
           description: err instanceof Error ? err.message : String(err),
@@ -116,6 +122,19 @@ export function CreatePersonDialog() {
     fullName.length > 0 &&
     !checkingMatches &&
     (path !== "existing" || !!organizationId);
+  const submit = (confirmDistinct = false) => {
+    if (!canSubmit || create.isPending) return;
+    setDuplicate(null);
+    create.mutate({
+      data: {
+        firstName: fn || undefined,
+        lastName: ln || undefined,
+        fullName,
+        ...(email.trim() ? { email: email.trim() } : {}),
+        ...(confirmDistinct ? { confirmDistinct: true } : {}),
+      },
+    });
+  };
 
   if (created) {
     const finish = () => {
@@ -161,14 +180,7 @@ export function CreatePersonDialog() {
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            if (!canSubmit || create.isPending) return;
-            create.mutate({
-              data: {
-                firstName: fn || undefined,
-                lastName: ln || undefined,
-                fullName,
-              },
-            });
+            submit();
           }}
           className="space-y-3"
         >
@@ -195,6 +207,25 @@ export function CreatePersonDialog() {
               />
             </div>
           </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="new-person-email">Email</Label>
+            <Input
+              id="new-person-email"
+              type="email"
+              value={email}
+              disabled={create.isPending}
+              onChange={(e) => setEmail(e.target.value)}
+              data-testid="input-new-person-email"
+            />
+          </div>
+          {duplicate && (
+            <div className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm">
+              <p>A record with this email already exists: <Link href={`/individuals/${duplicate.id}`} className="text-primary underline">{duplicate.name}</Link>.</p>
+              <Button type="button" variant="link" className="h-auto px-0" onClick={() => submit(true)}>
+                This is a different person
+              </Button>
+            </div>
+          )}
           {checkingMatches && (
             <p role="status" className="text-xs text-muted-foreground">
               Checking for existing records…

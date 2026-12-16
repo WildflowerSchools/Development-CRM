@@ -63,8 +63,8 @@ describe("chief-of-staff authentication and MCP surface",()=>{
       "create_email","update_email","create_phone_number","update_phone_number","create_address","update_address",
        "create_opportunity","update_opportunity",
        "record_verbal_commitment","finalize_pledge",
-       "create_pledge_expected_payment","update_pledge_expected_payment",
-       "create_pledge_allocation","update_pledge_allocation",
+      "create_pledge_expected_payment","update_pledge_expected_payment","replace_pledge_expected_payments",
+      "create_pledge_allocation","update_pledge_allocation","replace_pledge_allocations",
     ]);
     for(const tool of CHIEF_WRITE_TOOLS) {
       expect(tool.annotations).toMatchObject({readOnlyHint:false,destructiveHint:tool.name.startsWith("archive_"),idempotentHint:false});

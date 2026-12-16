@@ -35,6 +35,8 @@ export function CreateOrganizationDialog() {
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
   const [entityType, setEntityType] = useState<EntityType | undefined>();
+  const [website, setWebsite] = useState("");
+  const [duplicate, setDuplicate] = useState<{ id: string; name: string } | null>(null);
   const [, navigate] = useLocation();
   const queryClient = useQueryClient();
   const { toast } = useToast();
@@ -47,10 +49,14 @@ export function CreateOrganizationDialog() {
         toast({ title: "Funding entity created" });
         setOpen(false);
         setName("");
+        setWebsite("");
+        setDuplicate(null);
         setEntityType(undefined);
         if (created?.id) navigate(`/organizations/${created.id}`);
       },
       onError: (err: unknown) => {
+        const data = (err as { response?: { data?: { existing?: { id: string; name: string } } } }).response?.data;
+        setDuplicate(data?.existing ?? null);
         toast({
           title: "Create failed",
           description: err instanceof Error ? err.message : String(err),
@@ -71,6 +77,18 @@ export function CreateOrganizationDialog() {
   });
   const checkingMatches =
     trimmed.length >= 2 && (search !== trimmed || existing.isFetching);
+  const submit = (confirmDistinct = false) => {
+    if (!trimmed || create.isPending || checkingMatches) return;
+    setDuplicate(null);
+    create.mutate({
+      data: {
+        name: trimmed,
+        ...(website.trim() ? { website: website.trim() } : {}),
+        ...(entityType ? { entityType } : {}),
+        ...(confirmDistinct ? { confirmDistinct: true } : {}),
+      },
+    });
+  };
 
   return (
     <Dialog
@@ -95,13 +113,7 @@ export function CreateOrganizationDialog() {
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            if (!trimmed || create.isPending || checkingMatches) return;
-            create.mutate({
-              data: {
-                name: trimmed,
-                ...(entityType ? { entityType } : {}),
-              },
-            });
+            submit();
           }}
           className="space-y-3"
         >
@@ -116,6 +128,25 @@ export function CreateOrganizationDialog() {
               data-testid="input-new-funder-name"
             />
           </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="new-funder-website">Website</Label>
+            <Input
+              id="new-funder-website"
+              type="url"
+              value={website}
+              disabled={create.isPending}
+              onChange={(event) => setWebsite(event.target.value)}
+              placeholder="https://example.org"
+            />
+          </div>
+          {duplicate && (
+            <div className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm">
+              <p>An organization with this website exists: <Link href={`/organizations/${duplicate.id}`} className="text-primary underline">{duplicate.name}</Link>.</p>
+              <Button type="button" variant="link" className="h-auto px-0" onClick={() => submit(true)}>
+                This is a different organization
+              </Button>
+            </div>
+          )}
           {checkingMatches ? (
             <p role="status" className="text-xs text-muted-foreground">
               Checking for existing organizations…

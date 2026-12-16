@@ -3,6 +3,8 @@ import { z } from "zod";
 import { CreateTaskBody, UpdateTaskBody, CreateInteractionBody, UpdateInteractionBody, CreateMeetingNoteBody, UpdateMeetingNoteBody } from "@workspace/api-zod";
 import { ActivityMutationError, guardConnectorEdit, requireMutationActor, saveActivityInteraction, saveActivityTask } from "./activityMutations";
 import { db } from "@workspace/db";
+import { connectorRequestDeduplication } from "@workspace/db/schema";
+import { and, eq, gt } from "drizzle-orm";
 import { setAppUser } from "./appRequest";
 import { resolveViewer, type ChiefViewer } from "./chiefOfStaffRead";
 import { inputSchema } from "./chiefOfStaffSchemas";
@@ -13,8 +15,48 @@ import { archiveCommands,archiveSchemas } from "./chiefArchiveCommands";
 import { travelCommands,travelSchemas } from "./chiefTravelCommands";
 import { contactCommands,contactOwnerLink,contactSchemas } from "./chiefContactCommands";
 import { opportunityCommands,opportunitySchemas } from "./chiefOpportunityCommands";
+import { getAppUser } from "./appRequest";
 
 const id = z.string().trim().min(1).max(300);
+const connectorRequestId = z.string().trim().min(1).max(100);
+let requestDeduplicationUnavailableLogged = false;
+
+function isMissingDeduplicationTable(error: unknown): boolean {
+  return typeof error === "object" && error !== null &&
+    "code" in error && (error as { code?: string }).code === "42P01";
+}
+
+async function findPriorConnectorResult(actorUserId: string, entityType: string, requestId: string) {
+  try {
+    return (await db.select().from(connectorRequestDeduplication).where(and(
+      eq(connectorRequestDeduplication.actorUserId, actorUserId),
+      eq(connectorRequestDeduplication.entityType, entityType),
+      eq(connectorRequestDeduplication.requestId, requestId),
+      gt(connectorRequestDeduplication.createdAt, new Date(Date.now() - 7 * 24 * 60 * 60 * 1000)),
+    )).limit(1))[0];
+  } catch (error) {
+    if (!isMissingDeduplicationTable(error)) throw error;
+    if (!requestDeduplicationUnavailableLogged) {
+      requestDeduplicationUnavailableLogged = true;
+      console.warn("connector_request_deduplication is not available; requestId retries are temporarily ignored.");
+    }
+    return undefined;
+  }
+}
+
+async function rememberConnectorResult(actorUserId: string, entityType: string, requestId: string, entityId: string) {
+  try {
+    await db.insert(connectorRequestDeduplication).values({
+      actorUserId, entityType, requestId, entityId,
+    }).onConflictDoNothing();
+  } catch (error) {
+    if (!isMissingDeduplicationTable(error)) throw error;
+    if (!requestDeduplicationUnavailableLogged) {
+      requestDeduplicationUnavailableLogged = true;
+      console.warn("connector_request_deduplication is not available; requestId retries are temporarily ignored.");
+    }
+  }
+}
 // Exact allowlist, derived from the same generated contract as the UI.
 // Strict nested objects reject id/actor/source/archive/SQL/route injection.
 export const chiefWriteSchemas = {
@@ -54,12 +96,20 @@ export const CHIEF_WRITE_TOOLS = Object.entries(chiefWriteSchemas).map(([name, s
             : Object.hasOwn(identityCommands,name)
         ? "Create/edit one visible CRM identity or organization affiliation, using the app's own rules and atomic connector history. Priority/owner and board roles are supported; no deletion, field clearing, link removal, consent, QBO or household donor-routing edits."
         : "Create/edit one manually logged contact (interaction). No clearing or link removal. Audit history records Matt and connector.",
-  inputSchema: inputSchema(schema),
+  inputSchema: {
+    ...inputSchema(schema),
+    properties: {
+      ...((inputSchema(schema).properties as Record<string, unknown> | undefined) ?? {}),
+      requestId: { type: "string", minLength: 1, maxLength: 100, description: "Stable id for retrying this create or replacement." },
+    },
+  },
   annotations: { readOnlyHint: false, destructiveHint: name.startsWith("archive_"), idempotentHint: false, openWorldHint: false },
 }));
 
 export async function writeChiefOfStaffTool(name: ChiefWriteName, raw: unknown, principal?: ChiefViewer) {
-  const parsed = chiefWriteSchemas[name].parse(raw);
+  const rawObject = z.object({ requestId: connectorRequestId.optional() }).passthrough().parse(raw);
+  const { requestId, ...rawWithoutRequestId } = rawObject;
+  const parsed = chiefWriteSchemas[name].parse(rawWithoutRequestId);
   // Reject destructive shapes before even resolving the principal.
   if("fields" in parsed) guardConnectorEdit(parsed.fields);
   const viewer = principal ?? await resolveViewer();
@@ -68,6 +118,7 @@ export async function writeChiefOfStaffTool(name: ChiefWriteName, raw: unknown, 
   // Refresh role/privacy before pre-validation too; individual commands check
   // again inside their mutation transaction so a cached role cannot elevate.
   await db.transaction(tx=>requireMutationActor(tx,req,"chief-of-staff"));
+  const isCreateOrReplace = name.startsWith("create_") || name.startsWith("replace_");
   const recordId = "id" in parsed ? parsed.id : undefined;
   req.params = recordId ? { id: recordId } : {};
   req.body = "fields" in parsed?parsed.fields:{};
@@ -79,6 +130,22 @@ export async function writeChiefOfStaffTool(name: ChiefWriteName, raw: unknown, 
   const opportunityCommand=Object.hasOwn(opportunityCommands,name)
     ? opportunityCommands[name as keyof typeof opportunityCommands]
     : undefined;
+  const entityType = identityCommand?.entityType ?? opportunityCommand?.entityType ??
+    (name.endsWith("meeting_note") ? "meeting_note" : name.endsWith("action_item") ? "task" : "interaction");
+  const actor = getAppUser(req);
+  if (requestId && isCreateOrReplace && actor) {
+    const prior = await findPriorConnectorResult(actor.id, entityType, requestId);
+    if (prior) {
+      return {
+        id: prior.entityId,
+        link: `/api/${opportunityCommand?.collection ?? identityCommand?.collection ?? entityType}s/${encodeURIComponent(prior.entityId)}`,
+        appLink: "/feed",
+        historyLink: `/audit-log?entityType=${entityType}&entityId=${encodeURIComponent(prior.entityId)}`,
+        record: { id: prior.entityId },
+        history: { entityType, entityId: prior.entityId, source: "chief-of-staff", replayed: true },
+      };
+    }
+  }
   const record = identityCommand
     ? await invokeChiefCommand(identityCommand.command,req)
     : opportunityCommand
@@ -89,8 +156,9 @@ export async function writeChiefOfStaffTool(name: ChiefWriteName, raw: unknown, 
     ? await saveActivityTask(req, req.body, recordId, "chief-of-staff")
     : await saveActivityInteraction(req, req.body, recordId, "chief-of-staff");
   if (!record) throw new ActivityMutationError(404, "Record not found.");
-  const entityType = identityCommand?.entityType ?? opportunityCommand?.entityType ??
-    (name.endsWith("meeting_note") ? "meeting_note" : name.endsWith("action_item") ? "task" : "interaction");
+  if (requestId && isCreateOrReplace && actor) {
+    await rememberConnectorResult(actor.id, entityType, requestId, String(record.id));
+  }
   const {quickbooksCustomerId:_privateSourceReference,...publicRecord}=record as Record<string,unknown>;
   const contactLink=Object.hasOwn(contactCommands,name)?contactOwnerLink(publicRecord):undefined;
   // Return real session-protected record URLs and existing human screens.

@@ -11,6 +11,7 @@ import {
   CreatePledgeAllocationBody,
   ApplyPledgeAllocationToScheduleBody,
   UpdatePledgeAllocationBody,
+  ReplacePledgeAllocationsBody,
 } from "@workspace/api-zod";
 import { requireAuth } from "../middlewares/requireAuth";
 import {
@@ -29,8 +30,10 @@ import { pledgeAllocationCodingPreview } from "../lib/revenueCoding";
 import { applyDerivedOppFields } from "../lib/pledgeStage";
 import { fiscalYearSlugForDate } from "../lib/giftAllocationSeed";
 import { applyActiveGrantTermsToAllocations } from "../lib/grantTerms";
-import type { ChiefCommand } from "../lib/chiefCommand";
+import { activityCommandResponse, type ChiefCommand } from "../lib/chiefCommand";
 import { diffChanges, recordAudit } from "../lib/audit";
+import { ActivityMutationError } from "../lib/activityMutations";
+import { assertFinalizedPledgePlanInTransaction } from "./opportunityCommitments";
 
 const router: IRouter = Router();
 router.use(requireAuth);
@@ -89,6 +92,7 @@ export const createPledgeAllocationCommand: ChiefCommand = async (req, res, orig
         created.pledgeOrOpportunityId ?? body.pledgeOrOpportunityId;
       if (parentId) {
         await applyActiveGrantTermsToAllocations(tx, parentId, [created.id]);
+        await assertFinalizedPledgePlanInTransaction(tx, parentId);
       }
        const row = await tx
         .select()
@@ -118,7 +122,7 @@ export const createPledgeAllocationCommand: ChiefCommand = async (req, res, orig
 
 router.post(
   "/pledge-allocations",
-  asyncHandler((req, res) => createPledgeAllocationCommand(req, res, "ui")),
+  asyncHandler((req, res) => activityCommandResponse(res, () => createPledgeAllocationCommand(req, res, "ui"))),
 );
 
 // Cross-apply one allocation template across the pledge's entire installment
@@ -223,6 +227,40 @@ router.post(
   }),
 );
 
+export const replacePledgeAllocationsCommand: ChiefCommand = async (req, res, origin) => {
+  const body = parseOrBadRequest(ReplacePledgeAllocationsBody, req.body, res);
+  if (!body) return;
+  const freeze = await resolvePledgeAllocationFreeze(body.pledgeOrOpportunityId);
+  if (freeze.frozen) return respondFrozen(res, freeze);
+  const rows = await db.transaction(async (tx) => {
+    const before = await tx.select().from(pledgeAllocations)
+      .where(eq(pledgeAllocations.pledgeOrOpportunityId, body.pledgeOrOpportunityId)).for("update");
+    await tx.delete(pledgeAllocations)
+      .where(eq(pledgeAllocations.pledgeOrOpportunityId, body.pledgeOrOpportunityId));
+    const inserted = body.allocations.length
+      ? await tx.insert(pledgeAllocations).values(body.allocations.map(({ pledgeOrOpportunityId: _ignored, ...allocation }) => ({
+          id: newId(), ...allocation, pledgeOrOpportunityId: body.pledgeOrOpportunityId,
+          directToSchool: allocation.schoolRecipientId ? true : allocation.directToSchool,
+        }))).returning()
+      : [];
+    await assertFinalizedPledgePlanInTransaction(tx, body.pledgeOrOpportunityId);
+    await recordAudit(tx, req, {
+      action: "update", entityType: "pledge_allocation_plan", entityId: body.pledgeOrOpportunityId,
+      summary: "Replaced pledge allocations",
+      changes: diffChanges({ rows: before }, { rows: inserted }, ["rows"]),
+      metadata: { source: origin, tool: origin === "chief-of-staff" ? "replace_pledge_allocations" : null },
+    });
+    return inserted;
+  });
+  await applyDerivedOppFields(body.pledgeOrOpportunityId);
+  res.json(rows);
+};
+
+router.post(
+  "/pledge-allocations/replace",
+  asyncHandler((req, res) => activityCommandResponse(res, () => replacePledgeAllocationsCommand(req, res, "ui"))),
+);
+
 export const updatePledgeAllocationCommand: ChiefCommand = async (req, res, origin) => {
     const body = parseOrBadRequest(UpdatePledgeAllocationBody, req.body, res);
     if (!body) return;
@@ -240,9 +278,12 @@ export const updatePledgeAllocationCommand: ChiefCommand = async (req, res, orig
     if (freeze.frozen) return respondFrozen(res, freeze);
     const targetParent = (body as { pledgeOrOpportunityId?: string })
       .pledgeOrOpportunityId;
-    if (targetParent && targetParent !== existing.pledgeOrOpportunityId) {
-      const targetFreeze = await resolvePledgeAllocationFreeze(targetParent);
-      if (targetFreeze.frozen) return respondFrozen(res, targetFreeze);
+    if (targetParent !== undefined && targetParent !== existing.pledgeOrOpportunityId) {
+      throw new ActivityMutationError(
+        400,
+        "An allocation cannot be moved to a different pledge or opportunity.",
+        "pledge_parent_not_editable",
+      );
     }
     // Keep schoolRecipientId <-> directToSchool coherent: a concrete school
     // implies direct-to-school; explicitly unchecking direct-to-school clears
@@ -266,6 +307,8 @@ export const updatePledgeAllocationCommand: ChiefCommand = async (req, res, orig
         .where(eq(pledgeAllocations.id, id))
         .returning();
       if (updated) {
+        const pledgeId = updated.pledgeOrOpportunityId ?? existing.pledgeOrOpportunityId;
+        if (pledgeId) await assertFinalizedPledgePlanInTransaction(tx, pledgeId);
         await recordAudit(tx, req, {
           action: "update",
           entityType: "pledge_allocation",
@@ -293,7 +336,7 @@ export const updatePledgeAllocationCommand: ChiefCommand = async (req, res, orig
 
 router.patch(
   "/pledge-allocations/:id",
-  asyncHandler((req, res) => updatePledgeAllocationCommand(req, res, "ui")),
+  asyncHandler((req, res) => activityCommandResponse(res, () => updatePledgeAllocationCommand(req, res, "ui"))),
 );
 
 // On-demand revenue-coding preview (not persisted on the allocation).
@@ -308,7 +351,7 @@ router.get(
 
 router.delete(
   "/pledge-allocations/:id",
-  asyncHandler(async (req, res) => {
+  asyncHandler(async (req, res) => activityCommandResponse(res, async () => {
     const id = paramId(req);
     const [existing] = await db
       .select()
@@ -325,6 +368,7 @@ router.delete(
       const [before] = await tx.select().from(pledgeAllocations).where(eq(pledgeAllocations.id, id)).for("update");
       if (!before) return;
       await tx.delete(pledgeAllocations).where(eq(pledgeAllocations.id, id));
+      if (before.pledgeOrOpportunityId) await assertFinalizedPledgePlanInTransaction(tx, before.pledgeOrOpportunityId);
       await recordAudit(tx, req, {
         action: "delete",
         entityType: "pledge_allocation",
@@ -337,7 +381,7 @@ router.delete(
     // Removing an allocation can change the header conditional rollup.
     await applyDerivedOppFields(existing?.pledgeOrOpportunityId);
     res.status(204).end();
-  }),
+  })),
 );
 
 export default router;

@@ -186,6 +186,73 @@ export const ApplyPledgeAllocationToScheduleResponse = zod.object({
 }))
 })
 
+/**
+ * @summary Replace every allocation on one pledge atomically.
+ */
+export const replacePledgeAllocationsBodyAllocationsMax = 100;
+
+
+
+export const ReplacePledgeAllocationsBody = zod.object({
+  "pledgeOrOpportunityId": zod.string(),
+  "allocations": zod.array(zod.object({
+  "pledgeOrOpportunityId": zod.string().optional(),
+  "subAmount": zod.string().optional(),
+  "grantYear": zod.string().optional(),
+  "entityId": zod.string().optional(),
+  "intendedUsage": zod.enum(['gen_ops', 'growth', 'school_startup', 'teacher_training', 'project']).optional(),
+  "fundableProjectId": zod.string().optional(),
+  "directToSchool": zod.boolean().optional(),
+  "schoolRecipientId": zod.string().optional(),
+  "regionalRestrictionType": zod.enum(['donor_restricted', 'wf_restricted', 'unrestricted']).optional().describe('Per-axis restriction taxonomy applied independently to the regional / fund-use / time axes of an allocation. donor_restricted = the funder imposed it (a true GAAP restriction); wf_restricted = Wildflower board-designated (NOT a GAAP restriction — counts as unrestricted for restriction rollups); unrestricted = none.'),
+  "otherRestrictionType": zod.enum(['donor_restricted', 'wf_restricted', 'unrestricted']).optional().describe('Per-axis restriction taxonomy applied independently to the regional / fund-use / time axes of an allocation. donor_restricted = the funder imposed it (a true GAAP restriction); wf_restricted = Wildflower board-designated (NOT a GAAP restriction — counts as unrestricted for restriction rollups); unrestricted = none.'),
+  "timeRestrictionType": zod.enum(['donor_restricted', 'wf_restricted', 'unrestricted']).optional().describe('Per-axis restriction taxonomy applied independently to the regional / fund-use / time axes of an allocation. donor_restricted = the funder imposed it (a true GAAP restriction); wf_restricted = Wildflower board-designated (NOT a GAAP restriction — counts as unrestricted for restriction rollups); unrestricted = none.'),
+  "reimbursementType": zod.enum(['direct', 'indirect']).optional().describe('Direct vs indirect share on a reimbursable grant allocation. DIRECT-tagged allocations are excluded from goal analytics (received, committed, open ask, weighted); untagged (null) and indirect both count. Never changes opportunity-status or pledge paid-amount derivation. (Renamed from ReimbursableShare in Task #449.)'),
+  "conditional": zod.enum(['unconditional', 'conditional_unspecified', 'conditional_on_funder_determination', 'conditional_on_target']).optional(),
+  "conditionsMet": zod.enum(['no', 'partial', 'yes']).optional().describe('Tri-state record of whether a grant\'s conditions have been met:\n\'no\' (none met), \'partial\' (some met), or \'yes\' (fully met).\nReplaces the prior boolean flag (false→\'no\', true→\'yes\').\n'),
+  "status": zod.enum(['working', 'committed', 'committed_with_conditions', 'abandoned']).optional(),
+  "contingent": zod.boolean().optional(),
+  "conditions": zod.string().optional(),
+  "notes": zod.string().optional(),
+  "regionIds": zod.array(zod.string()).optional(),
+  "purposeVerbatim": zod.string().optional(),
+  "restrictionDescription": zod.string().optional()
+})).max(replacePledgeAllocationsBodyAllocationsMax)
+})
+
+export const ReplacePledgeAllocationsResponseItem = zod.object({
+  "id": zod.string(),
+  "pledgeOrOpportunityId": zod.string().nullish(),
+  "subAmount": zod.string().nullish(),
+  "grantYear": zod.string().nullish(),
+  "entityId": zod.string().nullish(),
+  "intendedUsage": zod.union([zod.enum(['gen_ops', 'growth', 'school_startup', 'teacher_training', 'project']),zod.null()]).optional(),
+  "fundableProjectId": zod.string().nullish(),
+  "directToSchool": zod.boolean(),
+  "schoolRecipientId": zod.string().nullish(),
+  "regionalRestrictionType": zod.enum(['donor_restricted', 'wf_restricted', 'unrestricted']).describe('Per-axis restriction taxonomy applied independently to the regional / fund-use / time axes of an allocation. donor_restricted = the funder imposed it (a true GAAP restriction); wf_restricted = Wildflower board-designated (NOT a GAAP restriction — counts as unrestricted for restriction rollups); unrestricted = none.'),
+  "otherRestrictionType": zod.enum(['donor_restricted', 'wf_restricted', 'unrestricted']).describe('Per-axis restriction taxonomy applied independently to the regional / fund-use / time axes of an allocation. donor_restricted = the funder imposed it (a true GAAP restriction); wf_restricted = Wildflower board-designated (NOT a GAAP restriction — counts as unrestricted for restriction rollups); unrestricted = none.'),
+  "timeRestrictionType": zod.enum(['donor_restricted', 'wf_restricted', 'unrestricted']).describe('Per-axis restriction taxonomy applied independently to the regional / fund-use / time axes of an allocation. donor_restricted = the funder imposed it (a true GAAP restriction); wf_restricted = Wildflower board-designated (NOT a GAAP restriction — counts as unrestricted for restriction rollups); unrestricted = none.'),
+  "reimbursementType": zod.union([zod.enum(['direct', 'indirect']).describe('Direct vs indirect share on a reimbursable grant allocation. DIRECT-tagged allocations are excluded from goal analytics (received, committed, open ask, weighted); untagged (null) and indirect both count. Never changes opportunity-status or pledge paid-amount derivation. (Renamed from ReimbursableShare in Task #449.)'),zod.null()]).optional().describe('Direct vs indirect share on a reimbursable grant. DIRECT is excluded from goal analytics; null (untagged) and indirect both count.'),
+  "conditional": zod.union([zod.enum(['unconditional', 'conditional_unspecified', 'reimbursable', 'conditional_on_funder_determination', 'conditional_on_target']),zod.null()]).optional().describe('Per-allocation grant condition (moved off the opportunity header in Task #449). Drives the pledge\'s derived conditionalRollup / win-probability.'),
+  "conditionsMet": zod.enum(['no', 'partial', 'yes']).describe('Tri-state record of whether a grant\'s conditions have been met:\n\'no\' (none met), \'partial\' (some met), or \'yes\' (fully met).\nReplaces the prior boolean flag (false→\'no\', true→\'yes\').\n'),
+  "status": zod.union([zod.enum(['working', 'committed', 'committed_with_conditions', 'abandoned']),zod.null()]).optional(),
+  "contingent": zod.boolean().optional().describe('Scheduled (false) vs contingent (true) future payment.'),
+  "conditions": zod.string().nullish().describe('Free-text grant conditions for this allocation (moved off the opportunity header in Task #449).'),
+  "expectedPaymentDate": zod.iso.date().nullish().describe('@deprecated — superseded by the pledge\'s installment schedule (PledgeExpectedPayment). No longer written.'),
+  "notes": zod.string().nullish(),
+  "regionIds": zod.array(zod.string()).nullish(),
+  "purposeVerbatim": zod.string().nullish().describe('Exact restriction source language only (grant letter / Donorbox designation / check memo). Plain-language summaries belong in restrictionDescription.'),
+  "restrictionDescription": zod.string().nullish().describe('Optional plain-language summary of the restriction (e.g. \'grants to schools only\'). Never affects revenue coding.'),
+  "reimbursableShare": zod.union([zod.enum(['direct', 'indirect']).describe('Direct vs indirect share on a reimbursable grant allocation. DIRECT-tagged allocations are excluded from goal analytics (received, committed, open ask, weighted); untagged (null) and indirect both count. Never changes opportunity-status or pledge paid-amount derivation. (Renamed from ReimbursableShare in Task #449.)'),zod.null()]).optional().describe('@deprecated — renamed to reimbursementType.'),
+  "actualAllocatedAmount": zod.string().nullish().describe('Plan-vs-actual (Task #788, pledge detail only): SUM of live gift-allocation amounts seeded from this pledge-allocation line (source_pledge_allocation_id provenance; archived gifts excluded). Null when not derived (list endpoints).'),
+  "remainingPlannedAmount": zod.string().nullish().describe('Plan-vs-actual (Task #788, pledge detail only): this line\'s planned subAmount minus actualAllocatedAmount, clamped at 0. Null when not derived or the line has no planned amount.'),
+  "varianceReasons": zod.array(zod.string()).optional().describe('Plan-vs-actual (Task #788, pledge detail only): variance_reason texts recorded on the live gift allocations seeded from this line (deliberate deviations from plan). Empty when none or not derived.'),
+  "createdAt": zod.iso.datetime({"offset":true}),
+  "updatedAt": zod.iso.datetime({"offset":true})
+})
+export const ReplacePledgeAllocationsResponse = zod.array(ReplacePledgeAllocationsResponseItem)
+
 export const UpdatePledgeAllocationParams = zod.object({
   "id": zod.coerce.string()
 })

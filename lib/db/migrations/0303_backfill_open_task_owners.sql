@@ -9,19 +9,22 @@ WITH audit_actors AS (
     AND actor_user_id IS NOT NULL
   ORDER BY entity_id, created_at ASC
 ),
-fallback AS (
-  SELECT assignee_user_id FROM meeting_next_step_settings WHERE id = 'singleton'
-),
 updated AS (
   UPDATE tasks t
-  SET assignee_user_id = COALESCE(t.created_by_user_id, aa.actor_user_id, f.assignee_user_id),
+  SET assignee_user_id = COALESCE(
+        t.created_by_user_id,
+        (SELECT aa.actor_user_id FROM audit_actors aa WHERE aa.entity_id = t.id),
+        (SELECT assignee_user_id FROM meeting_next_step_settings WHERE id = 'singleton')
+      ),
       updated_at = now()
-  FROM fallback f
-  LEFT JOIN audit_actors aa ON aa.entity_id = t.id
   WHERE t.status = 'open'
     AND t.archived_at IS NULL
     AND t.assignee_user_id IS NULL
-    AND COALESCE(t.created_by_user_id, aa.actor_user_id, f.assignee_user_id) IS NOT NULL
+    AND COALESCE(
+      t.created_by_user_id,
+      (SELECT aa.actor_user_id FROM audit_actors aa WHERE aa.entity_id = t.id),
+      (SELECT assignee_user_id FROM meeting_next_step_settings WHERE id = 'singleton')
+    ) IS NOT NULL
   RETURNING t.id
 )
 SELECT count(*) AS open_tasks_assigned FROM updated;

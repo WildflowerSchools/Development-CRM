@@ -854,7 +854,7 @@ export async function createPersonCommand(req: Request, res: Response, origin: M
     }
     const { newsletter, email, confirmDistinct, ...personFields } = body;
     const row = await db.transaction(async (tx) => {
-      const actor = await requireMutationActor(tx, req, origin);
+      await requireMutationActor(tx, req, origin);
       if(origin==="chief-of-staff") await requireVisibleReferences(tx,req,body);
       const normalizedEmail = email?.trim().toLowerCase();
       if (normalizedEmail && !confirmDistinct) {
@@ -868,7 +868,12 @@ export async function createPersonCommand(req: Request, res: Response, origin: M
             existing,
             getViewer(req),
           );
-          throw new ActivityMutationError(409, `A person with this email already exists: ${displayName}.`, "duplicate_person");
+          throw new ActivityMutationError(
+            409,
+            `A person with this email already exists: ${displayName}.`,
+            "duplicate_person",
+            { existing: { id: existing.id, name: displayName } },
+          );
         }
       }
       const [created] = await tx
@@ -894,12 +899,14 @@ export async function createPersonCommand(req: Request, res: Response, origin: M
         .where(eq(people.id, created.id))
         .then((r) => r[0]);
       if (origin === "chief-of-staff" && row && !canSeeIdentity(row, getViewer(req))) throw new ActivityMutationError(403, "This change would hide the identity from Matt.");
-      if (row) await auditActivityMutation(tx, req, origin, "person", undefined, row);
+      if (row) await auditActivityMutation(
+        tx, req, origin, "person", undefined, row, undefined, undefined,
+        confirmDistinct ? { confirmDistinct: true } : undefined,
+      );
       const possibleDuplicates = personFields.fullName
         ? await tx.select({ id: people.id, name: people.fullName }).from(people)
           .where(and(sql`lower(${people.fullName}) = lower(${personFields.fullName})`, isNull(people.archivedAt), sql`${people.id} <> ${created.id}`))
         : [];
-      if (confirmDistinct) await auditActivityMutation(tx, req, origin, "person", row, row);
       return { row, possibleDuplicates };
     });
     if (row?.row) {

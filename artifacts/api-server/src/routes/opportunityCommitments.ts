@@ -20,6 +20,7 @@ import {
   parseOrBadRequest,
 } from "../lib/helpers";
 import { auditUpdate } from "../lib/audit";
+import { ActivityMutationError } from "../lib/activityMutations";
 import { applyDerivedOppFields, isConditionalPledge } from "../lib/pledgeStage";
 import {
   resolvePledgeFreeze,
@@ -75,6 +76,51 @@ function lifecycleResult(row: typeof opportunitiesAndPledges.$inferSelect) {
 
 type FinalizationError = { error: string; message: string; details?: unknown };
 type TransactionExecutor = Pick<typeof db, "select" | "update">;
+
+/** Validates the plan totals without changing lifecycle fields. Shared by
+ * finalization and by edits to an already-finalized pledge. */
+export async function validatePledgePlanInTransaction(
+  tx: Pick<typeof db, "select">,
+  pledge: typeof opportunitiesAndPledges.$inferSelect,
+): Promise<{ ok: true } | { error: FinalizationError }> {
+  const awarded = money(pledge.awardedAmount);
+  const allocations = await tx.select().from(pledgeAllocations)
+    .where(eq(pledgeAllocations.pledgeOrOpportunityId, pledge.id));
+  const retiredStatuses = new Set<string>(RETIRED_ALLOCATION_STATUSES);
+  const activeAllocations = allocations.filter((row) => !row.status || !retiredStatuses.has(row.status));
+  const allocationTotal = activeAllocations.reduce((sum, row) => sum + money(row.subAmount), 0);
+  if (pledge.disbursementModel === "cost_reimbursement") {
+    if (allocationTotal <= 0 || allocationTotal > awarded + 0.005) {
+      return { error: { error: "invalid_reimbursement_plan", message: "Cost-reimbursement allocations must total more than zero and may not exceed the award ceiling." } };
+    }
+  } else if (!sameMoney(allocationTotal, awarded)) {
+    return { error: { error: "allocation_total_mismatch", message: "Allocation amounts must total the confirmed pledge amount.", details: { awardedAmount: awarded.toFixed(2), allocationTotal: allocationTotal.toFixed(2) } } };
+  }
+  const missingCondition = activeAllocations.find((row) => isConditionalPledge(row.conditional) && !row.conditions?.trim());
+  if (missingCondition) return { error: { error: "condition_details_required", message: "Every conditional allocation must describe its conditions before finalizing.", details: { allocationId: missingCondition.id } } };
+  if (pledge.disbursementModel !== "cost_reimbursement") {
+    const expected = await tx.select().from(pledgeExpectedPayments)
+      .where(eq(pledgeExpectedPayments.pledgeOrOpportunityId, pledge.id));
+    if (!expected.length) return { error: { error: "payment_schedule_required", message: "Add at least one expected payment before finalizing this fixed commitment." } };
+    if (expected.some((row) => money(row.amount) <= 0)) return { error: { error: "payment_schedule_amount_required", message: "Every expected payment needs an amount greater than zero." } };
+    const expectedTotal = expected.reduce((sum, row) => sum + money(row.amount), 0);
+    if (!sameMoney(expectedTotal, awarded)) return { error: { error: "payment_schedule_total_mismatch", message: "Expected payment amounts must total the confirmed pledge amount.", details: { awardedAmount: awarded.toFixed(2), expectedPaymentTotal: expectedTotal.toFixed(2) } } };
+  }
+  return { ok: true };
+}
+
+export async function assertFinalizedPledgePlanInTransaction(
+  tx: Pick<typeof db, "select">,
+  pledgeId: string,
+) {
+  const [pledge] = await tx.select().from(opportunitiesAndPledges)
+    .where(eq(opportunitiesAndPledges.id, pledgeId));
+  if (!pledge?.pledgeCommittedAt) return;
+  const result = await validatePledgePlanInTransaction(tx, pledge);
+  if ("error" in result) {
+    throw new ActivityMutationError(400, result.error.message, result.error.error, result.error.details as Record<string, unknown> | undefined);
+  }
+}
 
 /**
  * The sole transactional finalization boundary for an already-configured

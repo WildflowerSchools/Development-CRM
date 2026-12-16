@@ -15,6 +15,7 @@ export class ActivityMutationError extends Error {
     public readonly status: number,
     message: string,
     public readonly errorCode?: string,
+    public readonly details?: Record<string, unknown>,
   ) {
     super(message);
   }
@@ -71,12 +72,17 @@ export async function requireMutationActor(tx: Tx, req: Request, origin: Mutatio
   return user;
 }
 export async function auditActivityMutation(tx: Tx, req: Request, origin: MutationOrigin, entityType: string,
-  before: Record<string, unknown> | undefined, row: Record<string, unknown>, action?: "archive"|"unarchive", toolName?:string) {
+  before: Record<string, unknown> | undefined, row: Record<string, unknown>, action?: "archive"|"unarchive",
+  toolName?:string, extraMetadata?: Record<string, unknown>) {
   const changes = diffChanges(before, row, Object.keys(row).filter(k => !["updatedAt", "createdAt"].includes(k)));
   await recordAudit(tx, req, {
     action: action ?? (before ? "update" : "create"), entityType, entityId: String(row.id),
     summary: `${action==="archive"?"Archived":action==="unarchive"?"Restored":before ? "Updated" : "Created"} ${entityType}${origin === "chief-of-staff" ? " through chief-of-staff connector" : ""}`,
-    changes, metadata: { source: origin, tool: origin === "chief-of-staff" ? toolName ?? `${action==="archive"?"archive":action==="unarchive"?"restore":before ? "update" : "create"}_${entityType === "task" ? "action_item" : entityType === "interaction" ? "logged_contact" : entityType}` : null },
+    changes, metadata: {
+      source: origin,
+      tool: origin === "chief-of-staff" ? toolName ?? `${action==="archive"?"archive":action==="unarchive"?"restore":before ? "update" : "create"}_${entityType === "task" ? "action_item" : entityType === "interaction" ? "logged_contact" : entityType}` : null,
+      ...extraMetadata,
+    },
   });
 }
 
@@ -103,11 +109,11 @@ export async function saveActivityTaskInTransaction(tx: Tx, req: Request, input:
       if (!source || (source.event?.isPrivate && source.event.calendarUserId !== user.id))
         throw new ActivityMutationError(404, "Source meeting is not available.");
     }
-    if (id && body.assigneeUserId === null) {
-      throw new ActivityMutationError(400, "A task owner cannot be cleared.");
-    }
     const owner = sourceMeetingNoteId ? await resolveMeetingOwner(tx,
       body.assigneeUserId !== undefined ? body.assigneeUserId : before?.assigneeUserId) : null;
+    if (id && body.assigneeUserId === null && !sourceMeetingNoteId) {
+      throw new ActivityMutationError(400, "A task owner cannot be cleared.");
+    }
     const ownership = owner ? {
       assigneeUserId: owner.user.id,
       assignmentNeedsReview: assignmentNeedsReview || owner.assignmentNeedsReview ||

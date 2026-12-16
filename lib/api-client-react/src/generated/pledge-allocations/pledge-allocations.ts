@@ -28,6 +28,7 @@ import type {
   NotFoundResponse,
   PledgeAllocation,
   PledgeAllocationList,
+  ReplacePledgeAllocationsBody,
   RevenueCodingPreview,
   UpdatePledgeAllocationBody
 } from '../api.schemas';
@@ -304,6 +305,77 @@ export const useApplyPledgeAllocationToSchedule = <TError = ErrorType<BadRequest
         TContext
       > => {
       return useMutation(getApplyPledgeAllocationToScheduleMutationOptions(options));
+    }
+    export const getReplacePledgeAllocationsUrl = () => {
+
+
+
+
+  return `/api/pledge-allocations/replace`
+}
+
+/**
+ * @summary Replace every allocation on one pledge atomically.
+ */
+export const replacePledgeAllocations = async (replacePledgeAllocationsBody: ReplacePledgeAllocationsBody, options?: Parameters<typeof customFetch>[1]): Promise<PledgeAllocation[]> => {
+
+  return customFetch<PledgeAllocation[]>(getReplacePledgeAllocationsUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(replacePledgeAllocationsBody)
+  }
+);}
+
+
+
+
+
+export const getReplacePledgeAllocationsMutationKey = () => ['replacePledgeAllocations'] as const;
+
+export const getReplacePledgeAllocationsMutationOptions = <TError = ErrorType<BadRequestResponse | NotFoundResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof replacePledgeAllocations>>, TError,ReplacePledgeAllocationsMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof replacePledgeAllocations>>, TError,ReplacePledgeAllocationsMutationVariables, TContext> => {
+
+const mutationKey = getReplacePledgeAllocationsMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof replacePledgeAllocations>>, ReplacePledgeAllocationsMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  replacePledgeAllocations(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ReplacePledgeAllocationsMutationResult = NonNullable<Awaited<ReturnType<typeof replacePledgeAllocations>>>
+    export type ReplacePledgeAllocationsMutationBody = BodyType<ReplacePledgeAllocationsBody>
+    export type ReplacePledgeAllocationsMutationError = ErrorType<BadRequestResponse | NotFoundResponse>
+    export type ReplacePledgeAllocationsMutationVariables = {data: BodyType<ReplacePledgeAllocationsBody>}
+
+    /** @summary Replace every allocation on one pledge atomically. */
+export const useReplacePledgeAllocations = <TError = ErrorType<BadRequestResponse | NotFoundResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof replacePledgeAllocations>>, TError,ReplacePledgeAllocationsMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof replacePledgeAllocations>>,
+        TError,
+        ReplacePledgeAllocationsMutationVariables,
+        TContext
+      > => {
+      return useMutation(getReplacePledgeAllocationsMutationOptions(options));
     }
     export const getUpdatePledgeAllocationUrl = (id: string,) => {
 

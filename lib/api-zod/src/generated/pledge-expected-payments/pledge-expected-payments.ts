@@ -93,3 +93,39 @@ export const DeletePledgeExpectedPaymentParams = zod.object({
 
 export const DeletePledgeExpectedPaymentResponse = zod.void()
 
+/**
+ * @summary Replace every expected payment on one pledge atomically.
+ */
+export const replacePledgeExpectedPaymentsBodyExpectedPaymentsItemRepeatCountMin = 2;
+export const replacePledgeExpectedPaymentsBodyExpectedPaymentsItemRepeatCountMax = 100;
+
+export const replacePledgeExpectedPaymentsBodyExpectedPaymentsItemRepeatIntervalMonthsMin = 1;
+export const replacePledgeExpectedPaymentsBodyExpectedPaymentsItemRepeatIntervalMonthsMax = 60;
+
+export const replacePledgeExpectedPaymentsBodyExpectedPaymentsMax = 100;
+
+
+
+export const ReplacePledgeExpectedPaymentsBody = zod.object({
+  "pledgeOrOpportunityId": zod.string(),
+  "expectedPayments": zod.array(zod.object({
+  "pledgeOrOpportunityId": zod.string(),
+  "expectedDate": zod.iso.date(),
+  "amount": zod.string().optional(),
+  "notes": zod.string().optional(),
+  "repeatCount": zod.int().min(replacePledgeExpectedPaymentsBodyExpectedPaymentsItemRepeatCountMin).max(replacePledgeExpectedPaymentsBodyExpectedPaymentsItemRepeatCountMax).optional().describe('Optional schedule generation: TOTAL number of installments to create including this first one. Requires repeatIntervalMonths. All rows share this amount and notes; dates advance by the interval (month-end clamped). Created atomically; the first row is returned.'),
+  "repeatIntervalMonths": zod.int().min(replacePledgeExpectedPaymentsBodyExpectedPaymentsItemRepeatIntervalMonthsMin).max(replacePledgeExpectedPaymentsBodyExpectedPaymentsItemRepeatIntervalMonthsMax).optional().describe('Months between installments (1 = monthly, 3 = quarterly, 12 = annual). Requires repeatCount.')
+})).max(replacePledgeExpectedPaymentsBodyExpectedPaymentsMax)
+})
+
+export const ReplacePledgeExpectedPaymentsResponseItem = zod.object({
+  "id": zod.string(),
+  "pledgeOrOpportunityId": zod.string(),
+  "expectedDate": zod.iso.date(),
+  "amount": zod.string().nullish().describe('Expected amount. Null = date known, amount TBD.'),
+  "notes": zod.string().nullish(),
+  "createdAt": zod.iso.datetime({"offset":true}),
+  "updatedAt": zod.iso.datetime({"offset":true})
+}).describe('One expected installment on a FIXED-COMMITMENT pledge ("$250k due\n2026-09-01"). The sole authority for installment scheduling — replaces\nthe deprecated per-allocation expectedPaymentDate convention. Pure\ncash-timing plan (no scope): purpose/restriction/fiscal-year scope\nstays on pledge allocations. Drives overdue detection, cash-timing\nforecasts, and reconciliation match scoring for fixed commitments.\nCost-reimbursement pledges normally have none (optional row allowed\nwhen a payment is known to be imminent).\n')
+export const ReplacePledgeExpectedPaymentsResponse = zod.array(ReplacePledgeExpectedPaymentsResponseItem)
+

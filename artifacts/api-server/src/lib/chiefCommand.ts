@@ -35,7 +35,7 @@ export async function activityCommandResponse(res: Response, command: () => Prom
     if (!(error instanceof ActivityMutationError)) throw error;
     res.status(error.status).json(
       error.errorCode
-        ? { error: error.errorCode, message: error.message }
+        ? { error: error.errorCode, message: error.message, ...error.details }
         : { error: error.message },
     );
   }

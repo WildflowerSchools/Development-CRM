@@ -5337,6 +5337,26 @@ paths:
           }
         "400": { $ref: "#/components/responses/BadRequest" }
         "404": { $ref: "#/components/responses/NotFound" }
+  /pledge-allocations/replace:
+    post:
+      operationId: replacePledgeAllocations
+      tags: [pledge-allocations]
+      summary: Replace every allocation on one pledge atomically.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ReplacePledgeAllocationsBody" }
+      responses:
+        "200":
+          description: Replaced
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/PledgeAllocation" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
   /pledge-allocations/{id}:
     patch:
       operationId: updatePledgeAllocation
@@ -5493,6 +5513,26 @@ paths:
       tags: [pledge-expected-payments]
       parameters: [{ $ref: "#/components/parameters/IdPath" }]
       responses: { "204": { description: Deleted } }
+  /pledge-expected-payments/replace:
+    post:
+      operationId: replacePledgeExpectedPayments
+      tags: [pledge-expected-payments]
+      summary: Replace every expected payment on one pledge atomically.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ReplacePledgeExpectedPaymentsBody" }
+      responses:
+        "200":
+          description: Replaced
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/PledgeExpectedPayment" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
 
   # ─── Gifts & payments ──────────────────────────────────────────────────────
   /gifts-and-payments:
@@ -19380,6 +19420,15 @@ components:
         regionIds: { type: array, items: { type: string }, nullable: true }
         purposeVerbatim: { type: string, nullable: true }
         restrictionDescription: { type: string, nullable: true }
+    ReplacePledgeAllocationsBody:
+      type: object
+      required: [pledgeOrOpportunityId, allocations]
+      properties:
+        pledgeOrOpportunityId: { type: string }
+        allocations:
+          type: array
+          maxItems: 100
+          items: { $ref: "#/components/schemas/CreatePledgeAllocationBody" }
 
     # ─── Pledge expected payments (installments, Task #788) ───────────────────
     PledgeExpectedPayment:
@@ -19445,6 +19494,15 @@ components:
         expectedDate: { type: string, format: date }
         amount: { type: string, nullable: true }
         notes: { type: string, nullable: true }
+    ReplacePledgeExpectedPaymentsBody:
+      type: object
+      required: [pledgeOrOpportunityId, expectedPayments]
+      properties:
+        pledgeOrOpportunityId: { type: string }
+        expectedPayments:
+          type: array
+          maxItems: 100
+          items: { $ref: "#/components/schemas/CreatePledgeExpectedPaymentBody" }
     CloseAwardBody:
       type: object
       required: [closedAt, reason]

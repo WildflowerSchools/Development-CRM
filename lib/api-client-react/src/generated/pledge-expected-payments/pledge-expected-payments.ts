@@ -26,6 +26,7 @@ import type {
   NotFoundResponse,
   PledgeExpectedPayment,
   PledgeExpectedPaymentList,
+  ReplacePledgeExpectedPaymentsBody,
   UpdatePledgeExpectedPaymentBody
 } from '../api.schemas';
 
@@ -349,4 +350,75 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
         TContext
       > => {
       return useMutation(getDeletePledgeExpectedPaymentMutationOptions(options));
+    }
+    export const getReplacePledgeExpectedPaymentsUrl = () => {
+
+
+
+
+  return `/api/pledge-expected-payments/replace`
+}
+
+/**
+ * @summary Replace every expected payment on one pledge atomically.
+ */
+export const replacePledgeExpectedPayments = async (replacePledgeExpectedPaymentsBody: ReplacePledgeExpectedPaymentsBody, options?: Parameters<typeof customFetch>[1]): Promise<PledgeExpectedPayment[]> => {
+
+  return customFetch<PledgeExpectedPayment[]>(getReplacePledgeExpectedPaymentsUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(replacePledgeExpectedPaymentsBody)
+  }
+);}
+
+
+
+
+
+export const getReplacePledgeExpectedPaymentsMutationKey = () => ['replacePledgeExpectedPayments'] as const;
+
+export const getReplacePledgeExpectedPaymentsMutationOptions = <TError = ErrorType<BadRequestResponse | NotFoundResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof replacePledgeExpectedPayments>>, TError,ReplacePledgeExpectedPaymentsMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof replacePledgeExpectedPayments>>, TError,ReplacePledgeExpectedPaymentsMutationVariables, TContext> => {
+
+const mutationKey = getReplacePledgeExpectedPaymentsMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof replacePledgeExpectedPayments>>, ReplacePledgeExpectedPaymentsMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  replacePledgeExpectedPayments(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ReplacePledgeExpectedPaymentsMutationResult = NonNullable<Awaited<ReturnType<typeof replacePledgeExpectedPayments>>>
+    export type ReplacePledgeExpectedPaymentsMutationBody = BodyType<ReplacePledgeExpectedPaymentsBody>
+    export type ReplacePledgeExpectedPaymentsMutationError = ErrorType<BadRequestResponse | NotFoundResponse>
+    export type ReplacePledgeExpectedPaymentsMutationVariables = {data: BodyType<ReplacePledgeExpectedPaymentsBody>}
+
+    /** @summary Replace every expected payment on one pledge atomically. */
+export const useReplacePledgeExpectedPayments = <TError = ErrorType<BadRequestResponse | NotFoundResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof replacePledgeExpectedPayments>>, TError,ReplacePledgeExpectedPaymentsMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof replacePledgeExpectedPayments>>,
+        TError,
+        ReplacePledgeExpectedPaymentsMutationVariables,
+        TContext
+      > => {
+      return useMutation(getReplacePledgeExpectedPaymentsMutationOptions(options));
     }
