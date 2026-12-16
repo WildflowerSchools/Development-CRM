@@ -31,7 +31,9 @@ export type AuditAction =
   | "newsletter_preference_recorded"
   | "field_enriched"
   | "field_enrichment_dismissed"
-  | "conference_attendance_reviewed";
+  | "conference_attendance_reviewed"
+  | "reconciliation_apply"
+  | "reconciliation_undo";
 
 export interface AuditEvent {
   action: AuditAction;
