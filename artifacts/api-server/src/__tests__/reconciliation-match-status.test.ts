@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   deriveReconciliationMatchStatus,
+  hasReconciliationCodingMismatch,
   isQboTodoOpen,
 } from "../lib/reconciliationMatchStatus";
 
@@ -29,5 +30,37 @@ describe("deriveReconciliationMatchStatus", () => {
     const flagged = deriveReconciliationMatchStatus({ ...base, codingMismatch: true });
     expect(flagged.flags).toEqual(["coding_mismatch"]);
     expect(isQboTodoOpen(flagged)).toBe(true);
+  });
+
+  it("covers implicit records, grouped rollups, fees, refunds, and check batches", () => {
+    expect(deriveReconciliationMatchStatus({
+      ...base, bankTotal: 80, quickbooksTotal: 0, giftTotal: 0, hasGift: false,
+    })).toMatchObject({ status: "money_no_gift", flags: ["not_booked"] });
+    expect(deriveReconciliationMatchStatus({
+      ...base, bankTotal: 0, quickbooksTotal: 100, giftTotal: 0, hasGift: false,
+    }).status).toBe("no_money");
+    // A payout's gross gifts less Stripe fee and refund lands at the bank.
+    expect(deriveReconciliationMatchStatus({
+      ...base, bankTotal: 92, quickbooksTotal: 92, feeAdjustments: 8,
+    }).status).toBe("balanced");
+    // A check batch and two QBO lines are evaluated only by their group totals.
+    expect(deriveReconciliationMatchStatus({
+      ...base, bankTotal: 100, giftTotal: 100, quickbooksTotal: 100,
+    }).status).toBe("balanced");
+  });
+
+  it("compares live allocation coding against populated QuickBooks dimensions", () => {
+    expect(hasReconciliationCodingMismatch(
+      [{ entityId: "entity_1", objectCode: "4000", revenueLocation: "HQ", revenueClass: "General" }],
+      [{ entityId: "entity_1", objectCode: "4000", revenueLocation: "HQ", revenueClass: "General" }],
+    )).toBe(false);
+    expect(hasReconciliationCodingMismatch(
+      [{ entityId: "entity_1", objectCode: "4000", revenueLocation: "HQ", revenueClass: "General" }],
+      [{ entityId: "entity_1", objectCode: "4100", revenueLocation: "HQ", revenueClass: "General" }],
+    )).toBe(true);
+    expect(hasReconciliationCodingMismatch(
+      [{ objectCode: "4000" }],
+      [{}],
+    )).toBe(false);
   });
 });

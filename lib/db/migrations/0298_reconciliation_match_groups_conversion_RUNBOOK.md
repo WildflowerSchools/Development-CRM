@@ -2,7 +2,8 @@
 
 `0298_reconciliation_match_groups_conversion.sql` is a data conversion. It must
 run **after Publish** has applied the 0297 schema and only after the following
-preflight counts have been reviewed in the target database:
+preflight counts have been reviewed in the target database. It is additive and
+idempotent; it does not alter, archive, or delete legacy evidence.
 
 ```sql
 SELECT
@@ -18,7 +19,13 @@ Apply idempotently from the repository root:
 psql "$PROD_DATABASE_URL" -1 -v ON_ERROR_STOP=1 -f lib/db/migrations/0298_reconciliation_match_groups_conversion.sql
 ```
 
-Then record the result and unresolved conflicts:
+The conversion prints two reports. Save both psql result sets with the release
+record: `conversion_counts` gives kept/dropped candidate members by old link
+type; `conversion_conflicts` gives each duplicate source record, the kept
+most-specific link/group, and every dropped candidate link. A conflict is for
+human review, not an automatic move.
+
+Then verify the persisted result:
 
 ```sql
 SELECT source_type, count(*) AS active_members
@@ -34,8 +41,8 @@ GROUP BY source_type, source_id
 HAVING count(*) > 1;
 ```
 
-The partial unique index should make the final query empty. Candidate source
-rows skipped by the conversion were already assigned by a more-specific prior
-conversion pass; review these against the old source-link/component rows before
-adding any manual group membership in a later step. This conversion never
-modifies old tables.
+The partial unique index makes the final query empty. That is different from
+the printed `conversion_conflicts` report: conflicts are expected historical
+ambiguities resolved deterministically by the conversion priority, while this
+query detects a broken post-conversion uniqueness invariant. Do not add manual
+members until the recorded conflict report has been reviewed.

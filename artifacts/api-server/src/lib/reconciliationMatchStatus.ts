@@ -23,6 +23,32 @@ export interface ReconciliationMatchTotals {
   codingMismatch?: boolean;
 }
 
+export interface ReconciliationCodingDimensions {
+  entityId?: string | null;
+  objectCode?: string | null;
+  revenueLocation?: string | null;
+  revenueClass?: string | null;
+}
+
+/**
+ * QuickBooks dimensions are optional source facts. A populated QB dimension
+ * must agree with one allocation's live derived coding; blank QB dimensions
+ * are not evidence of a mismatch.
+ */
+export function hasReconciliationCodingMismatch(
+  allocationCoding: ReconciliationCodingDimensions[],
+  quickbooksCoding: ReconciliationCodingDimensions[],
+): boolean {
+  if (allocationCoding.length === 0 || quickbooksCoding.length === 0) return false;
+  return quickbooksCoding.some((qb) => {
+    const populated = Object.entries(qb).filter(([, value]) => value != null && value !== "");
+    if (populated.length === 0) return false;
+    return !allocationCoding.some((allocation) =>
+      populated.every(([key, value]) => allocation[key as keyof ReconciliationCodingDimensions] === value),
+    );
+  });
+}
+
 export interface DerivedReconciliationMatchStatus {
   status: ReconciliationMatchStatus;
   /** Non-primary conditions that remain actionable on the same group. */

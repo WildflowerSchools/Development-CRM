@@ -65,7 +65,10 @@ the new read authority.
 
 1. Add group tables and read-only derivation/endpoints (this step).
 2. Convert old link evidence to groups with an idempotent, reviewable data
-   migration. Conflicts preserve the most specific known link and are reported.
+   migration. `0298_reconciliation_match_groups_conversion.sql` ranks
+   source-link claims, deposit/component facts, payout pairs, and unit→gift
+   facts by specificity; its psql output records the kept group and every
+   dropped candidate for each conflict.
 3. Add match-group writes and move reconciliation work to the approved
    connector workflow.
 4. Flip reports and exports to the group derivation after parity verification.

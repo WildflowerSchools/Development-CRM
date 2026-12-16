@@ -72,8 +72,11 @@ current-status document.
     canonical relationship model and derive their status once from immutable
     bank, QBO, Stripe, and CRM-gift evidence (see
     [`docs/adr-match-groups.md`](docs/adr-match-groups.md)). The previous
-    bank-spine links remain conversion inputs until Step 5; do not extend them.
-   Use:
+     bank-spine links below are **conversion-only history until Step 5**; do not
+     treat them as current matching authority, extend them, or add a parallel
+     relationship. They remain live solely so conversion and parity checks can
+     read their evidence:
+    Historical conversion inputs:
    - `bank_deposits` as the real-money spine (one curated row per bank credit);
    - `bank_deposit_components` for direct (non-Stripe) composition — checks,
      ACH, wires, other direct payments — each resolving to a `payment_units` row;
