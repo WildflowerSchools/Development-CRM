@@ -603,12 +603,12 @@ export const qboTodoItemKindEnum = pgEnum("qbo_todo_item_kind", [
 
 export const reconciliationGroupAdjustmentKindEnum = pgEnum(
   "reconciliation_group_adjustment_kind",
-  ["processor_fee", "portal_fee", "other"],
+  ["processor_fee", "portal_fee", "not_fundraising_portion", "other"],
 );
 
 export const reconciliationGroupAdjustmentSourceEnum = pgEnum(
   "reconciliation_group_adjustment_source",
-  ["benevity_report", "daf_statement", "donor_record", "manual"],
+  ["benevity_report", "daf_statement", "donor_record", "conversion", "manual"],
 );
 
 // ---- Schools enums (mirrored from Airtable "Schools" base) ----

@@ -17,6 +17,8 @@ export interface ReconciliationMatchTotals {
   giftTotal: number;
   /** Positive amounts deducted from gross gifts to reach bank net. */
   feeAdjustments: number;
+  /** Non-fundraising portions that explain additional bank-side money. */
+  explainedBankPortions?: number;
   hasGift: boolean;
   allGiftsOffBooks: boolean;
   notFundraisingReason?: string | null;
@@ -52,7 +54,7 @@ export function hasReconciliationCodingMismatch(
 export interface DerivedReconciliationMatchStatus {
   status: ReconciliationMatchStatus;
   /** Non-primary conditions that remain actionable on the same group. */
-  flags: Array<"not_booked" | "coding_mismatch">;
+  flags: Array<"not_booked" | "coding_mismatch" | "needs_review">;
   expectedBankTotal: number;
   bankDifference: number;
   quickbooksDifferenceToGross: number;
@@ -71,7 +73,8 @@ const equalMoney = (a: number, b: number) => cents(a) === cents(b);
 export function deriveReconciliationMatchStatus(
   input: ReconciliationMatchTotals,
 ): DerivedReconciliationMatchStatus {
-  const expectedBankTotal = input.giftTotal - input.feeAdjustments;
+  const expectedBankTotal =
+    input.giftTotal - input.feeAdjustments + (input.explainedBankPortions ?? 0);
   const hasBank = !equalMoney(input.bankTotal, 0);
   const hasQuickbooks = !equalMoney(input.quickbooksTotal, 0);
   const hasGifts = input.hasGift && !equalMoney(input.giftTotal, 0);

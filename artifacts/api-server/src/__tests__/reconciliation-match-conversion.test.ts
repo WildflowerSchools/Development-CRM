@@ -13,6 +13,62 @@ const rebuild = readFileSync(
   new URL("../../../../lib/db/migrations/0299_rebuild_reconciliation_match_group_components.sql", import.meta.url),
   "utf8",
 ).replace("\\ir 0298_reconciliation_match_groups_conversion.sql", conversion);
+const exclusionPortions = readFileSync(
+  new URL("../../../../lib/db/migrations/0301_reconciliation_match_group_exclusion_portions.sql", import.meta.url),
+  "utf8",
+);
+
+async function withExcludedPortions(
+  seed: (tx: (typeof import("@workspace/db"))["db"]) => Promise<void>,
+  runs = 1,
+) {
+  const { db } = await import("@workspace/db");
+  return db.transaction(async (tx) => {
+    await tx.execute(sql.raw(`
+      CREATE TEMP TABLE reconciliation_groups (
+        id text PRIMARY KEY, archived_at timestamptz,
+        created_by_user_id text, updated_by_user_id text
+      ) ON COMMIT DROP;
+      CREATE TEMP TABLE reconciliation_group_members (
+        id text PRIMARY KEY, group_id text NOT NULL,
+        source_type reconciliation_group_member_source_type NOT NULL, source_id text NOT NULL,
+        created_by_user_id text, archived_at timestamptz
+      ) ON COMMIT DROP;
+      CREATE TEMP TABLE reconciliation_group_adjustments (
+        id text PRIMARY KEY, group_id text NOT NULL, gift_id text,
+        kind reconciliation_group_adjustment_kind NOT NULL, amount numeric NOT NULL,
+        source reconciliation_group_adjustment_source NOT NULL, note text, archived_at timestamptz
+      ) ON COMMIT DROP;
+      CREATE TEMP TABLE reconciliation_group_conversion_reviews (
+        id text PRIMARY KEY, group_id text NOT NULL, kind text NOT NULL,
+        details jsonb NOT NULL DEFAULT '{}'::jsonb, created_at timestamptz NOT NULL DEFAULT now(),
+        CONSTRAINT reconciliation_group_conversion_reviews_group_kind_uq UNIQUE (group_id, kind)
+      ) ON COMMIT DROP;
+      CREATE TEMP TABLE qbo_todo_items (group_id text) ON COMMIT DROP;
+      CREATE TEMP TABLE bank_deposits (id text, source_bank_transaction_id text) ON COMMIT DROP;
+      CREATE TEMP TABLE bank_deposit_components (
+        id text, bank_deposit_id text, amount numeric, exclusion_reason text, exclusion_note text
+      ) ON COMMIT DROP;
+      CREATE TEMP TABLE bank_deposit_exclusions (id text, bank_deposit_id text, reason text) ON COMMIT DROP;
+    `));
+    await seed(tx as unknown as (typeof import("@workspace/db"))["db"]);
+    for (let run = 0; run < runs; run += 1) {
+      await tx.execute(sql.raw(exclusionPortions));
+      if (run < runs - 1) {
+        await tx.execute(sql.raw(`
+          DROP TABLE reconciliation_match_exclusion_portion_targets;
+        `));
+      }
+    }
+    const [adjustments, reviews, activeGroups] = await Promise.all([
+      tx.execute(sql`SELECT group_id, kind::text, amount::text, source::text, note
+        FROM reconciliation_group_adjustments WHERE archived_at IS NULL ORDER BY id`),
+      tx.execute(sql`SELECT group_id, kind FROM reconciliation_group_conversion_reviews ORDER BY id`),
+      tx.execute(sql`SELECT id FROM reconciliation_groups WHERE archived_at IS NULL ORDER BY id`),
+    ]);
+    return { adjustments: adjustments.rows, reviews: reviews.rows, activeGroups: activeGroups.rows };
+  });
+}
 
 async function withConversion(
   seed: (tx: (typeof import("@workspace/db"))["db"]) => Promise<void>,
@@ -296,5 +352,69 @@ describe.skipIf(!HAS_DB)("0298 reconciliation match-group conversion", () => {
       `));
     });
     expect(result.preserved).toContainEqual({ id: "rmg_touched", reason: "human_member_added" });
+  });
+
+  it("explains an excluded mixed-deposit component exactly once", async () => {
+    const result = await withExcludedPortions(async (tx) => {
+      await tx.execute(sql.raw(`
+        INSERT INTO reconciliation_groups VALUES ('rmg_mixed', NULL, NULL, NULL);
+        INSERT INTO reconciliation_group_members VALUES
+          ('bank-member', 'rmg_mixed', 'bank_transaction', 'bank', NULL, NULL),
+          ('gift-member', 'rmg_mixed', 'gift', 'gift', NULL, NULL);
+        INSERT INTO bank_deposits VALUES ('deposit', 'bank');
+        INSERT INTO bank_deposit_components VALUES
+          ('excluded-component', 'deposit', 40.00, 'earned_income', 'program revenue');
+      `));
+    }, 2);
+    expect(result.adjustments).toEqual([
+      expect.objectContaining({
+        group_id: "rmg_mixed",
+        kind: "not_fundraising_portion",
+        amount: "40.00",
+        source: "conversion",
+        note: "earned_income: program revenue",
+      }),
+    ]);
+    expect(
+      deriveReconciliationMatchStatus({
+        bankTotal: 140, quickbooksTotal: 100, giftTotal: 100,
+        feeAdjustments: 0, explainedBankPortions: 40,
+        hasGift: true, allGiftsOffBooks: false,
+      }).status,
+    ).toBe("balanced");
+  });
+
+  it("reports a whole-deposit exclusion with gifts without adding an adjustment", async () => {
+    const result = await withExcludedPortions(async (tx) => {
+      await tx.execute(sql.raw(`
+        INSERT INTO reconciliation_groups VALUES ('rmg_conflict', NULL, NULL, NULL);
+        INSERT INTO reconciliation_group_members VALUES
+          ('bank-member', 'rmg_conflict', 'bank_transaction', 'bank', NULL, NULL),
+          ('gift-member', 'rmg_conflict', 'gift', 'gift', NULL, NULL);
+        INSERT INTO bank_deposits VALUES ('deposit', 'bank');
+        INSERT INTO bank_deposit_exclusions VALUES ('whole-deposit', 'deposit', 'other');
+      `));
+    });
+    expect(result.adjustments).toEqual([]);
+    expect(result.reviews).toEqual([
+      { group_id: "rmg_conflict", kind: "needs_review_exclusion_with_gift" },
+    ]);
+  });
+
+  it("leaves user-touched conversion groups alone", async () => {
+    const result = await withExcludedPortions(async (tx) => {
+      await tx.execute(sql.raw(`
+        INSERT INTO reconciliation_groups VALUES ('rmg_touched', NULL, 'human', NULL);
+        INSERT INTO reconciliation_group_members VALUES
+          ('bank-member', 'rmg_touched', 'bank_transaction', 'bank', NULL, NULL),
+          ('gift-member', 'rmg_touched', 'gift', 'gift', NULL, NULL);
+        INSERT INTO bank_deposits VALUES ('deposit', 'bank');
+        INSERT INTO bank_deposit_components VALUES
+          ('excluded-component', 'deposit', 40.00, 'earned_income', NULL);
+      `));
+    });
+    expect(result.adjustments).toEqual([]);
+    expect(result.reviews).toEqual([]);
+    expect(result.activeGroups).toEqual([{ id: "rmg_touched" }]);
   });
 });

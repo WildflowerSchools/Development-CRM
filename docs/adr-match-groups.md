@@ -41,11 +41,14 @@ the Stripe records attached to explicit groups. Loans are out of scope.
 ## Fee authority
 
 Stripe and Donorbox fees remain derived from their source rows through Step 4.
-`reconciliation_group_adjustments` records only portal, DAF, or manual fees
-with no source row. Gift-bound adjustments feed the accounting export; a
-group-wide adjustment cannot be allocated to an individual gift and remains a
-reconciliation total until the Step 5 retirement makes group fee authority
-complete.
+`reconciliation_group_adjustments` records portal, DAF, or manual fees with no
+source row. It also records a conversion-only `not_fundraising_portion` when a
+legacy deposit contains both a fundraising gift and an excluded component: that
+positive amount explains additional bank-side money rather than reducing the
+gift. A whole-deposit exclusion alongside gifts remains a review item, never an
+automatic adjustment. Gift-bound adjustments feed the accounting export; a
+group-wide adjustment remains a reconciliation total until the Step 5
+retirement makes group fee authority complete.
 
 ## What this supersedes
 

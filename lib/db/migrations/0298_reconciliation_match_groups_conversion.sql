@@ -8,6 +8,8 @@
 -- Apply after 0297 and Publish. The script is idempotent and does not mutate
 -- legacy evidence. 0299 archives untouched earlier conversion output, then
 -- invokes this script to rebuild it with the same graph rule.
+-- 0301 follows this conversion in every fresh migration sequence: it explains
+-- excluded mixed-deposit portions and records whole-deposit contradictions.
 
 CREATE TEMP TABLE IF NOT EXISTS reconciliation_match_conversion_blocked_sources (
   source_type text NOT NULL,

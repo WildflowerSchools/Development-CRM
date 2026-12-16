@@ -158,3 +158,29 @@ export const reconciliationGroupAdjustments = pgTable(
   ],
 );
 
+/**
+ * Conversion-only contradictions retained for a person to resolve. These are
+ * not money links and never alter source evidence or a group's derived status.
+ */
+export const reconciliationGroupConversionReviews = pgTable(
+  "reconciliation_group_conversion_reviews",
+  {
+    id: text("id").primaryKey(),
+    groupId: text("group_id")
+      .notNull()
+      .references(() => reconciliationGroups.id, { onDelete: "restrict" }),
+    kind: text("kind").notNull(),
+    details: jsonb("details").notNull().default({}),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("reconciliation_group_conversion_reviews_group_kind_uq").on(
+      t.groupId,
+      t.kind,
+    ),
+    index("reconciliation_group_conversion_reviews_group_idx").on(t.groupId),
+  ],
+);
+

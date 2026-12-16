@@ -39,6 +39,7 @@ type MatchGroup = {
   explicit: boolean;
   note: string | null;
   notFundraisingReason: string | null;
+  needsReview: boolean;
   members: Array<{
     sourceType: MemberSource;
     sourceId: string;
@@ -179,6 +180,7 @@ async function loadGroups(options: LoadGroupsOptions = {}): Promise<MatchGroup[]
       explicit,
       note: row.group_note,
       notFundraisingReason: row.not_fundraising_reason,
+      needsReview: false,
       members: [],
     };
     group.members.push({
@@ -200,14 +202,29 @@ async function loadGroups(options: LoadGroupsOptions = {}): Promise<MatchGroup[]
     groups.set(id, group);
   }
 
-  const adjustmentRows = await db.execute<{ group_id: string; amount: string }>(sql`
-    SELECT group_id, amount::text
+  const adjustmentRows = await db.execute<{ group_id: string; amount: string; kind: string }>(sql`
+    SELECT group_id, amount::text, kind::text
     FROM reconciliation_group_adjustments
     WHERE archived_at IS NULL
   `);
-  const adjustments = new Map<string, number>();
+  const adjustments = new Map<string, { fees: number; explainedBankPortions: number }>();
   for (const row of adjustmentRows.rows) {
-    adjustments.set(row.group_id, (adjustments.get(row.group_id) ?? 0) + numberOf(row.amount));
+    const totals = adjustments.get(row.group_id) ?? { fees: 0, explainedBankPortions: 0 };
+    if (row.kind === "not_fundraising_portion") {
+      totals.explainedBankPortions += numberOf(row.amount);
+    } else {
+      totals.fees += numberOf(row.amount);
+    }
+    adjustments.set(row.group_id, totals);
+  }
+  const reviewRows = await db.execute<{ group_id: string }>(sql`
+    SELECT group_id
+    FROM reconciliation_group_conversion_reviews
+    WHERE kind = 'needs_review_exclusion_with_gift'
+  `);
+  const groupsNeedingReview = new Set(reviewRows.rows.map((row) => row.group_id));
+  for (const group of groups.values()) {
+    group.needsReview = groupsNeedingReview.has(group.id);
   }
   const donorboxFeeRows = await db.execute<{ group_id: string; amount: string }>(sql`
     SELECT member.group_id, COALESCE(SUM(dd.processing_fee), 0)::text AS amount
@@ -275,13 +292,20 @@ async function loadGroups(options: LoadGroupsOptions = {}): Promise<MatchGroup[]
         .filter((member) => member.sourceType === "qbo_record")
         .reduce((sum, member) => sum + member.amount, 0),
       giftTotal: gifts.reduce((sum, member) => sum + member.amount, 0),
-      feeAdjustments: stripeFeesAndRefunds + (donorboxFees.get(group.id) ?? 0) + (adjustments.get(group.id) ?? 0),
+       feeAdjustments:
+         stripeFeesAndRefunds +
+         (donorboxFees.get(group.id) ?? 0) +
+         (adjustments.get(group.id)?.fees ?? 0),
+       explainedBankPortions:
+         adjustments.get(group.id)?.explainedBankPortions ?? 0,
       hasGift: gifts.length > 0,
       allGiftsOffBooks: gifts.length > 0 && gifts.every((gift) => gift.offBooks),
       notFundraisingReason: group.notFundraisingReason,
-      codingMismatch: hasReconciliationCodingMismatch(allocationCoding, qboCoding),
+       codingMismatch: hasReconciliationCodingMismatch(allocationCoding, qboCoding),
     };
-    return { ...group, derived: deriveReconciliationMatchStatus(totals) };
+     const derived = deriveReconciliationMatchStatus(totals);
+     if (group.needsReview) derived.flags.push("needs_review");
+     return { ...group, derived };
   });
 }
 
@@ -291,6 +315,7 @@ function groupSummary(group: MatchGroup) {
     implicit: !group.explicit,
     note: group.note,
     notFundraisingReason: group.notFundraisingReason,
+    needsReview: group.needsReview,
     status: group.derived.status,
     flags: group.derived.flags,
     expectedBankTotal: group.derived.expectedBankTotal,
@@ -445,7 +470,13 @@ router.get(
       from: typeof req.query.from === "string" ? req.query.from : null,
       to: typeof req.query.to === "string" ? req.query.to : null,
     })).filter((group) => {
-      if (status && group.derived.status !== status && !group.derived.flags.includes(status as "not_booked" | "coding_mismatch")) return false;
+       if (
+         status &&
+         group.derived.status !== status &&
+         !group.derived.flags.includes(
+           status as "not_booked" | "coding_mismatch" | "needs_review",
+         )
+       ) return false;
       return !q || group.members.some((member) => `${member.label ?? ""} ${member.sourceId}`.toLowerCase().includes(q));
     });
     const start = (page - 1) * limit;
@@ -457,10 +488,16 @@ async function groupDetails(group: MatchGroup) {
   const memberIds = (type: MemberSource) => group.members
     .filter((member) => member.sourceType === type)
     .map((member) => member.sourceId);
-  const [adjustments, todos, payouts, charges, qboRecords, gifts] = await Promise.all([
+  const [adjustments, reviews, todos, payouts, charges, qboRecords, gifts] = await Promise.all([
     group.explicit
       ? db.execute(sql`SELECT id, gift_id, kind::text, amount::text, source::text, note, created_at::text
           FROM reconciliation_group_adjustments WHERE group_id = ${group.id} AND archived_at IS NULL ORDER BY created_at`)
+      : Promise.resolve({ rows: [] }),
+    group.explicit
+      ? db.execute(sql`SELECT id, kind, details, created_at::text
+          FROM reconciliation_group_conversion_reviews
+          WHERE group_id = ${group.id}
+          ORDER BY created_at`)
       : Promise.resolve({ rows: [] }),
     group.explicit
       ? db.execute(sql`SELECT id, kind::text, instructions, created_at::text
@@ -501,6 +538,7 @@ async function groupDetails(group: MatchGroup) {
       gifts: gifts.rows,
     },
     adjustments: adjustments.rows,
+    reviewItems: reviews.rows,
     openTodoItems: todos.rows,
   };
 }

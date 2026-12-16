@@ -20,6 +20,17 @@ describe("deriveReconciliationMatchStatus", () => {
     expect(deriveReconciliationMatchStatus({ ...base, feeAdjustments: 4.15, bankTotal: 95.85, quickbooksTotal: 95.85 }).status).toBe("balanced");
   });
 
+  it("treats an excluded component as explained bank-side money", () => {
+    expect(
+      deriveReconciliationMatchStatus({
+        ...base,
+        bankTotal: 140,
+        quickbooksTotal: 100,
+        explainedBankPortions: 40,
+      }).status,
+    ).toBe("balanced");
+  });
+
   it("derives each primary gap state and secondary flags", () => {
     expect(deriveReconciliationMatchStatus({ ...base, notFundraisingReason: "returned" }).status).toBe("not_fundraising");
     expect(deriveReconciliationMatchStatus({ ...base, bankTotal: 0, quickbooksTotal: 0, allGiftsOffBooks: true }).status).toBe("off_books");
