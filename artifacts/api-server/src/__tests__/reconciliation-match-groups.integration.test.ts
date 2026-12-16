@@ -24,6 +24,7 @@ let server: Server;
 let baseUrl = "";
 let db: (typeof import("@workspace/db"))["db"];
 const groupIds: string[] = [];
+const bankIds: string[] = [];
 
 async function request(path: string, method = "GET", body?: unknown) {
   const response = await fetch(`${baseUrl}${path}`, {
@@ -61,17 +62,15 @@ afterAll(async () => {
       await db.execute(sql`DELETE FROM reconciliation_groups WHERE id = ${groupId}`);
     }
   }
+  if (bankIds.length) {
+    for (const bankId of bankIds) {
+      await db.execute(sql`DELETE FROM bank_transactions WHERE id = ${bankId}`);
+    }
+  }
   await db.execute(sql`DELETE FROM users WHERE id = ${USER_ID}`);
 }, 60_000);
 
 describe.skipIf(!HAS_DB)("reconciliation match-group HTTP API", () => {
-  it("requires auth at the router boundary", async () => {
-    const { default: app } = await import("../app");
-    // The normal suite stubs the authenticated seam; this assertion documents
-    // that match routes are mounted below requireAuth in the real router.
-    expect(app).toBeTruthy();
-  });
-
   it("lets finance create, move, and retire a member exactly once", async () => {
     role = "finance";
     const first = await request("/api/reconciliation/match/groups", "POST", { note: "fixture" });
@@ -105,5 +104,42 @@ describe.skipIf(!HAS_DB)("reconciliation match-group HTTP API", () => {
     });
     expect(todo.status).toBe(201);
     expect((await request(`/api/reconciliation/match/qbo-todo/${todo.json.id}/dismiss`, "POST", { dismissReason: "done" })).status).toBe(204);
+  });
+
+  it("returns date-filtered status, gaps, and explicit group detail", async () => {
+    role = "finance";
+    const bankId = `${RUN}_read_bank`;
+    bankIds.push(bankId);
+    const { sql } = await import("drizzle-orm");
+    await db.execute(sql`
+      INSERT INTO bank_transactions (id, source, source_file, txn_date, deposit, dedup_key)
+      VALUES (${bankId}, 'bank_csv_export', 'fixture.csv', '2099-03-10', 125.00, ${`${RUN}|read`})
+    `);
+    const group = await request("/api/reconciliation/match/groups", "POST", { note: "read fixture" });
+    groupIds.push(group.json.id);
+    const member = await request(`/api/reconciliation/match/groups/${group.json.id}/members`, "POST", {
+      sourceType: "bank_transaction", sourceId: bankId,
+    });
+    expect(member.status).toBe(201);
+
+    const summary = await request("/api/reconciliation/match/status?from=2099-03-01&to=2099-03-31");
+    expect(summary.status).toBe(200);
+    expect(summary.json.statuses.money_no_gift).toMatchObject({ count: expect.any(Number), bankTotal: expect.any(Number) });
+    const gaps = await request("/api/reconciliation/match/gaps?status=money_no_gift&from=2099-03-01&to=2099-03-31");
+    expect(gaps.status).toBe(200);
+    expect(gaps.json.items).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: group.json.id, status: "money_no_gift" }),
+    ]));
+    const outside = await request("/api/reconciliation/match/gaps?from=2099-04-01&to=2099-04-30");
+    expect(outside.json.items).not.toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: group.json.id }),
+    ]));
+    const detail = await request(`/api/reconciliation/match/groups/${group.json.id}`);
+    expect(detail.status).toBe(200);
+    expect(detail.json).toMatchObject({
+      id: group.json.id,
+      status: "money_no_gift",
+      members: [expect.objectContaining({ sourceType: "bank_transaction", sourceId: bankId, amount: 125 })],
+    });
   });
 });

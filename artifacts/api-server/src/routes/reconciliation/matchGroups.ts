@@ -92,6 +92,12 @@ function numberOf(value: string | number | null): number {
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
+function textArray(values: string[]) {
+  return values.length === 0
+    ? sql`ARRAY[]::text[]`
+    : sql`ARRAY[${sql.join(values.map((value) => sql`${value}`), sql`, `)}]::text[]`;
+}
+
 /**
  * The first read-side implementation intentionally builds a single normalized
  * evidence universe before deriving statuses. Explicit groups collapse their
@@ -464,16 +470,16 @@ async function groupDetails(group: MatchGroup) {
         SELECT json_agg(c ORDER BY c.date_received, c.id)
         FROM stripe_staged_charges c WHERE c.stripe_payout_id = p.id
       ), '[]'::json) AS charges
-      FROM stripe_payouts p WHERE p.id = ANY(${memberIds("stripe_payout")}::text[])`),
+      FROM stripe_payouts p WHERE p.id = ANY(${textArray(memberIds("stripe_payout"))})`),
     db.execute(sql`SELECT id, amount::text AS amount, date_received::text AS date_received,
         payer_name, line_description, raw_reference, qb_entity_type::text AS qb_entity_type,
         qb_deposit_id, entity_id, COALESCE(object_code_override, object_code) AS object_code,
         COALESCE(revenue_location_override, revenue_location) AS revenue_location,
         COALESCE(revenue_class_override, revenue_class) AS revenue_class,
         line_account_names, line_classes
-      FROM staged_payments WHERE id = ANY(${memberIds("qbo_record")}::text[])`),
+      FROM staged_payments WHERE id = ANY(${textArray(memberIds("qbo_record"))})`),
     db.execute(sql`SELECT c.* FROM stripe_staged_charges c
-      WHERE c.id = ANY(${memberIds("stripe_charge")}::text[])`),
+      WHERE c.id = ANY(${textArray(memberIds("stripe_charge"))})`),
     db.execute(sql`SELECT g.id, g.name, g.amount::text AS amount, g.date_received::text AS date_received,
         g.organization_id, g.individual_giver_person_id, g.household_id,
         COALESCE(o.name, concat_ws(' ', pe.first_name, pe.last_name), h.name) AS donor_name,
@@ -484,7 +490,7 @@ async function groupDetails(group: MatchGroup) {
       LEFT JOIN organizations o ON o.id = g.organization_id
       LEFT JOIN people pe ON pe.id = g.individual_giver_person_id
       LEFT JOIN households h ON h.id = g.household_id
-      WHERE g.id = ANY(${memberIds("gift")}::text[])`),
+      WHERE g.id = ANY(${textArray(memberIds("gift"))})`),
   ]);
   return {
     ...groupSummary(group),
