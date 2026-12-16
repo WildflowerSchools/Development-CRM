@@ -74,6 +74,13 @@ async function ensureJournal(pool: Pool) {
   `);
 }
 
+export function expectedBaselineFiles(files: MigrationFile[]): string[] {
+  return files.filter((file) => {
+    const prefix = Number(/^(\d{4})_/.exec(file.file)?.[1]);
+    return Number.isFinite(prefix) && prefix <= 301 && file.file !== "0297_reconciliation_match_groups.sql";
+  }).map((file) => file.file);
+}
+
 export async function adoptMigrationBaseline(pool: Pool, files: MigrationFile[]): Promise<number> {
   const [{ count }] = (await pool.query<{ count: string }>("SELECT count(*) FROM crm_migrations")).rows;
   if (Number(count) > 0) return 0;
@@ -81,10 +88,7 @@ export async function adoptMigrationBaseline(pool: Pool, files: MigrationFile[])
     .split(/\r?\n/).map((line) => line.trim()).filter((line) => line && !line.startsWith("#"));
   const baseline = baselineLines.length > 0
     ? new Set(baselineLines)
-    : new Set(files.filter((file) => {
-      const prefix = Number(/^(\d{4})_/.exec(file.file)?.[1]);
-      return Number.isFinite(prefix) && prefix <= 301 && file.file !== "0297_reconciliation_match_groups.sql";
-    }).map((file) => file.file));
+    : new Set(expectedBaselineFiles(files));
   const known = new Map(files.map((file) => [file.file, file]));
   let adopted = 0;
   for (const name of baseline) {
