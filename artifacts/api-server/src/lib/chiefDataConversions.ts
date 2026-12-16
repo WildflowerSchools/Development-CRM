@@ -1,6 +1,6 @@
 import type { Request } from "express";
 import { z } from "zod";
-import { listMigrationState, pool } from "@workspace/db";
+import { getDataConversionRun, listMigrationState, pool } from "@workspace/db";
 import { ActivityMutationError, requireMutationActor } from "./activityMutations";
 import { setAppUser } from "./appRequest";
 import { resolveViewer, type ChiefViewer } from "./chiefOfStaffRead";
@@ -42,7 +42,7 @@ export async function callChiefDataConversion(
     return listMigrationState(pool);
   }
   const { id } = chiefDataConversionSchemas.get_data_conversion_run.parse(raw);
-  const [row] = (await pool.query("SELECT * FROM crm_data_conversion_runs WHERE id=$1", [id])).rows;
+  const row = await getDataConversionRun(pool, id);
   if (!row) throw new ActivityMutationError(404, "Data conversion run not found.");
   return row;
 }

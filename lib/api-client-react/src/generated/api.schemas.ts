@@ -5,6 +5,95 @@
  * Wildflower Fundraising CRM API (Airtable-aligned schema)
  * OpenAPI spec version: 0.2.0
  */
+export interface DataConversionRunbook {
+  name: string;
+  text: string;
+}
+
+export interface DataConversion {
+  file: string;
+  sha256: string;
+  missingHeader: boolean;
+  noTransaction: boolean;
+  requires: string[];
+  transactionControl: boolean;
+  waitingOn: string[];
+  blocks: string[];
+  runbook: DataConversionRunbook | null;
+}
+
+export interface WaitingSchemaMigration {
+  file: string;
+  waitingOn: string[];
+}
+
+export type DataConversionRunSummaryMode = typeof DataConversionRunSummaryMode[keyof typeof DataConversionRunSummaryMode];
+
+
+export const DataConversionRunSummaryMode = {
+  dry_run: 'dry_run',
+  run: 'run',
+} as const;
+
+export type DataConversionRunSummaryStatus = typeof DataConversionRunSummaryStatus[keyof typeof DataConversionRunSummaryStatus];
+
+
+export const DataConversionRunSummaryStatus = {
+  succeeded: 'succeeded',
+  failed: 'failed',
+  rolled_back: 'rolled_back',
+} as const;
+
+export interface DataConversionRunSummary {
+  id: string;
+  file_name: string;
+  mode: DataConversionRunSummaryMode;
+  started_by: string;
+  started_at: string;
+  /** @nullable */
+  finished_at?: string | null;
+  status: DataConversionRunSummaryStatus;
+  /** @nullable */
+  error?: string | null;
+}
+
+export type DataConversionResultSetRowsItem = { [key: string]: unknown };
+
+export interface DataConversionResultSet {
+  columns: string[];
+  rows: DataConversionResultSetRowsItem[];
+  truncated: boolean;
+}
+
+export type DataConversionRun = DataConversionRunSummary & {
+  sha256: string;
+  results: DataConversionResultSet[];
+};
+
+export interface DataConversionState {
+  conversions: DataConversion[];
+  waitingSchema: WaitingSchemaMigration[];
+  pendingSchema: string[];
+  runs: DataConversionRunSummary[];
+}
+
+export interface DataConversionRunId {
+  id: string;
+}
+
+export interface MarkDataConversionAppliedBody {
+  /**
+     * @minLength 1
+     * @maxLength 4000
+     */
+  note: string;
+}
+
+export interface ApplyWaitingSchemaResult {
+  applied: string[];
+  state: DataConversionState;
+}
+
 export type McpJsonRpcRequestParams = { [key: string]: unknown };
 
 export interface McpJsonRpcRequest {
