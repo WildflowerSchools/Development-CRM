@@ -227,7 +227,7 @@ async function contextDetails(read: Reader,v: ChiefViewer,e: Row,limit: number,o
     SELECT i.kind::text AS channel,i.occurred_at AS at FROM interactions i
       WHERE i.archived_at IS NULL AND ${id}=ANY(i.person_ids) AND i.occurred_at<=NOW()
     UNION ALL SELECT 'email',m.sent_at FROM email_messages m
-      WHERE ${id}=ANY(m.matched_person_ids) AND m.sent_at<=NOW() AND (NOT m.is_private OR m.mailbox_user_id=${v.id})
+      WHERE ${id}=ANY(m.matched_person_ids) AND m.is_draft=false AND m.sent_at<=NOW() AND (NOT m.is_private OR m.mailbox_user_id=${v.id})
     UNION ALL SELECT 'calendar',calendar_events.start_at FROM calendar_events
       WHERE ${id}=ANY(matched_person_ids) AND start_at<=NOW() AND status IS DISTINCT FROM 'cancelled'
         AND ${calendarEventVisibleToCaller(v.id)}

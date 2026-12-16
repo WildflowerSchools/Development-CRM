@@ -4,11 +4,18 @@ import { CHIEF_WRITE_TOOLS } from "./chiefOfStaffWrites";
 import { CHIEF_FEEDBACK_TOOLS } from "./chiefFeedback";
 import { CHIEF_DATA_CONVERSION_TOOLS } from "./chiefDataConversions";
 import { CHIEF_LOOKUP_TOOLS } from "./chiefLookupReads";
+import { CHIEF_RECONCILIATION_TOOLS } from "./chiefReconciliationTools";
 
+/**
+ * Per-person connector tools by role. Reconciliation tools are listed for
+ * every connector role (admin, team member, finance); QuickBooks-side writes
+ * keep the finance rule inside the command. The legacy shared-token endpoint
+ * never lists them.
+ */
 export function chiefToolsForRole(role: ChiefMcpRole) {
   return role === "admin"
-    ? [...CHIEF_TOOLS, ...CHIEF_LOOKUP_TOOLS, ...CHIEF_WRITE_TOOLS, ...CHIEF_FEEDBACK_TOOLS, ...CHIEF_DATA_CONVERSION_TOOLS]
-    : [...CHIEF_TOOLS, ...CHIEF_LOOKUP_TOOLS, ...CHIEF_WRITE_TOOLS];
+    ? [...CHIEF_TOOLS, ...CHIEF_LOOKUP_TOOLS, ...CHIEF_WRITE_TOOLS, ...CHIEF_RECONCILIATION_TOOLS, ...CHIEF_FEEDBACK_TOOLS, ...CHIEF_DATA_CONVERSION_TOOLS]
+    : [...CHIEF_TOOLS, ...CHIEF_LOOKUP_TOOLS, ...CHIEF_WRITE_TOOLS, ...CHIEF_RECONCILIATION_TOOLS];
 }
 
 export function chiefToolAllowedForRole(role: ChiefMcpRole, name: string): boolean {

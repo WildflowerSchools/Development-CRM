@@ -20,17 +20,39 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
+  AdminRecheckGmailDraftsBody,
   CalendarSyncRunResponse,
+  GmailDraftRecheckReport,
   GmailSyncRunResponse,
   GoogleSyncStatus
 } from '../api.schemas';
 
 import { customFetch } from '../../custom-fetch';
-import type { ErrorType } from '../../custom-fetch';
+import type { ErrorType , BodyType } from '../../custom-fetch';
 
 
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
 
+
+const getHeaders = (...sources: (RequestInit['headers'] | Record<string, string | number | boolean | bigint | readonly string[] | undefined>)[]) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries = source instanceof Headers
+      ? source.entries()
+      : Symbol.iterator in source
+        ? Array.from(source as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string])
+        : Object.entries<string | number | boolean | bigint | readonly string[] | undefined>(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase())) layer.push([name, typeof value === 'object' ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<RequestInit['headers'], Record<string, unknown>>;
+};
 
 
 const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKey: K } => {
@@ -187,6 +209,77 @@ export const useRunGmailSync = <TError = ErrorType<void>,
         TContext
       > => {
       return useMutation(getRunGmailSyncMutationOptions(options));
+    }
+    export const getAdminRecheckGmailDraftsUrl = () => {
+
+
+
+
+  return `/api/admin/google-sync/gmail/draft-recheck`
+}
+
+/**
+ * @summary Re-check stored Gmail draft state for one mailbox (admin only). dryRun previews counts without writing.
+ */
+export const adminRecheckGmailDrafts = async (adminRecheckGmailDraftsBody: AdminRecheckGmailDraftsBody, options?: Parameters<typeof customFetch>[1]): Promise<GmailDraftRecheckReport> => {
+
+  return customFetch<GmailDraftRecheckReport>(getAdminRecheckGmailDraftsUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(adminRecheckGmailDraftsBody)
+  }
+);}
+
+
+
+
+
+export const getAdminRecheckGmailDraftsMutationKey = () => ['adminRecheckGmailDrafts'] as const;
+
+export const getAdminRecheckGmailDraftsMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof adminRecheckGmailDrafts>>, TError,AdminRecheckGmailDraftsMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof adminRecheckGmailDrafts>>, TError,AdminRecheckGmailDraftsMutationVariables, TContext> => {
+
+const mutationKey = getAdminRecheckGmailDraftsMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof adminRecheckGmailDrafts>>, AdminRecheckGmailDraftsMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  adminRecheckGmailDrafts(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type AdminRecheckGmailDraftsMutationResult = NonNullable<Awaited<ReturnType<typeof adminRecheckGmailDrafts>>>
+    export type AdminRecheckGmailDraftsMutationBody = BodyType<AdminRecheckGmailDraftsBody>
+    export type AdminRecheckGmailDraftsMutationError = ErrorType<void>
+    export type AdminRecheckGmailDraftsMutationVariables = {data: BodyType<AdminRecheckGmailDraftsBody>}
+
+    /** @summary Re-check stored Gmail draft state for one mailbox (admin only). dryRun previews counts without writing. */
+export const useAdminRecheckGmailDrafts = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof adminRecheckGmailDrafts>>, TError,AdminRecheckGmailDraftsMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof adminRecheckGmailDrafts>>,
+        TError,
+        AdminRecheckGmailDraftsMutationVariables,
+        TContext
+      > => {
+      return useMutation(getAdminRecheckGmailDraftsMutationOptions(options));
     }
     export const getRunCalendarSyncUrl = () => {
 

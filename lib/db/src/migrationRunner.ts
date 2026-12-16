@@ -20,6 +20,22 @@ const migrationsDirectory = path.resolve(
 );
 const BASELINE_FILE = "BASELINE.txt";
 const lockKey = 8_782_941_023;
+// Data conversions take their own lock so a long conversion never holds up an
+// API instance that is starting (and waiting on the schema lock above).
+const conversionLockKey = 8_782_941_024;
+
+/** True when a required name ("0303" or "0303_backfill.sql") is journaled. */
+export function isRequirementMet(required: string, journaled: Iterable<string>): boolean {
+  for (const name of journaled) {
+    if (name === required || name === `${required}.sql` || name.startsWith(`${required}_`)) return true;
+  }
+  return false;
+}
+
+/** Top-level transaction control would break dry runs (a COMMIT inside the file would make them real). */
+export function hasTransactionControl(sql: string): boolean {
+  return /^\s*(BEGIN|COMMIT|ROLLBACK|START\s+TRANSACTION)\s*;/im.test(sql);
+}
 
 function parseHeader(sql: string): MigrationHeader {
   const line = sql.split(/\r?\n/, 1)[0]?.trim() ?? "";
@@ -143,7 +159,7 @@ export async function runStartupSchemaMigrations(pool: Pool, log: (message: stri
         if (prior !== file.sha256) log("Migration file changed after journaling; skipping", { file: file.file });
         continue;
       }
-      if (file.requires.some((required) => !applied.has(required.endsWith(".sql") ? required : `${required}`))) {
+      if (file.requires.some((required) => !isRequirementMet(required, applied.keys()))) {
         log("Migration waiting for required conversion", { file: file.file, requires: file.requires });
         continue;
       }
@@ -164,6 +180,9 @@ export async function runStartupSchemaMigrations(pool: Pool, log: (message: stri
         } catch (error) {
           if (!file.noTransaction) await client.query("ROLLBACK");
           throw error;
+        } finally {
+          await client.query("RESET lock_timeout").catch(() => undefined);
+          if (options.journalSchema && file.noTransaction) await client.query("RESET search_path").catch(() => undefined);
         }
       });
       applied.set(file.file, file.sha256);
@@ -177,32 +196,70 @@ export async function runStartupSchemaMigrations(pool: Pool, log: (message: stri
   }
 }
 
-export async function listMigrationState(pool: Pool) {
-  await ensureJournal(pool);
-  const [files, journal, runs] = await Promise.all([
-    listMigrationFiles(),
+async function readRunbooks(directory: string): Promise<Array<{ name: string; prefixes: string[] }>> {
+  const names = (await readdir(directory)).filter((name) => name.endsWith("_RUNBOOK.md"));
+  return names.map((name) => ({ name, prefixes: [...name.matchAll(/(?:^|[_-])(\d{4})(?=[_-])/g)].map((m) => m[1]!) }));
+}
+
+async function runbookFor(file: string, directory: string, runbooks: Array<{ name: string; prefixes: string[] }>) {
+  const stem = file.replace(/\.sql$/, "");
+  const prefix = /^(\d{4})_/.exec(file)?.[1];
+  const match = runbooks.find((r) => r.name === `${stem}_RUNBOOK.md`)
+    ?? (prefix ? runbooks.find((r) => r.prefixes.includes(prefix)) : undefined);
+  if (!match) return null;
+  const text = await readFile(path.join(directory, match.name), "utf8");
+  return { name: match.name, text: text.slice(0, 20_000) };
+}
+
+export async function listMigrationState(pool: Pool, options: MigrationRunnerOptions = {}) {
+  await ensureJournal(pool, options);
+  const directory = options.migrationsDirectory ?? migrationsDirectory;
+  const [files, journal, runs, runbooks] = await Promise.all([
+    listMigrationFiles(options),
     pool.query<{ file_name: string; source: string; applied_at: Date; applied_by: string }>(
-      "SELECT file_name, source, applied_at, applied_by FROM crm_migrations",
+      `SELECT file_name, source, applied_at, applied_by FROM ${journalTable("crm_migrations", options)}`,
     ),
-    pool.query("SELECT * FROM crm_data_conversion_runs ORDER BY started_at DESC LIMIT 100"),
+    pool.query(
+      `SELECT id, file_name, mode, started_by, started_at, finished_at, status, error
+       FROM ${journalTable("crm_data_conversion_runs", options)} ORDER BY started_at DESC LIMIT 100`,
+    ),
+    readRunbooks(directory),
   ]);
   const applied = new Map(journal.rows.map((row) => [row.file_name, row]));
+  const waitingSchema = files
+    .filter((file) => file.kind === "schema" && !applied.has(file.file))
+    .map((file) => ({ file: file.file, waitingOn: file.requires.filter((r) => !isRequirementMet(r, applied.keys())) }));
+  const pending = files.filter((file) => file.kind === "data" && !applied.has(file.file));
   return {
-    conversions: files.filter((file) => file.kind === "data").map((file) => ({
+    // Only files that still need someone: journaled history (including the baseline) is left out.
+    conversions: await Promise.all(pending.map(async (file) => ({
       file: file.file, sha256: file.sha256, missingHeader: file.missingHeader,
       noTransaction: file.noTransaction, requires: file.requires,
-      applied: applied.get(file.file) ?? null,
-      waitingOn: file.requires.filter((required) => !applied.has(required)),
-    })),
+      transactionControl: hasTransactionControl(file.sql),
+      waitingOn: file.requires.filter((r) => !isRequirementMet(r, applied.keys())),
+      blocks: waitingSchema.filter((w) => w.waitingOn.some((r) => isRequirementMet(r, [file.file]))).map((w) => w.file),
+      runbook: await runbookFor(file.file, directory, runbooks),
+    }))),
+    waitingSchema: waitingSchema.filter((w) => w.waitingOn.length > 0),
+    pendingSchema: waitingSchema.filter((w) => w.waitingOn.length === 0).map((w) => w.file),
     runs: runs.rows,
   };
+}
+
+export async function getDataConversionRun(pool: Pool, id: string, options: MigrationRunnerOptions = {}) {
+  await ensureJournal(pool, options);
+  const [row] = (await pool.query(
+    `SELECT * FROM ${journalTable("crm_data_conversion_runs", options)} WHERE id = $1`, [id],
+  )).rows;
+  return row ?? null;
 }
 
 function resultSets(raw: unknown): Array<{ columns: string[]; rows: unknown[]; truncated: boolean }> {
   const values = Array.isArray(raw) ? raw : [raw];
   return values.filter((value): value is { fields: Array<{ name: string }>; rows: unknown[] } =>
     Boolean(value && typeof value === "object" && "fields" in value && "rows" in value),
-  ).map((value) => ({
+  // Statements that return no columns (CREATE, INSERT without RETURNING) are not result sets.
+  ).filter((value) => value.fields.length > 0).map((value) => ({
     columns: value.fields.map((field) => field.name),
     rows: value.rows.slice(0, 5_000),
     truncated: value.rows.length > 5_000,
@@ -214,60 +271,79 @@ export async function runDataConversion(
   fileName: string,
   actorUserId: string,
   mode: "dry_run" | "run",
+  options: MigrationRunnerOptions = {},
 ) {
-  await ensureJournal(pool);
-  const file = (await listMigrationFiles()).find((entry) => entry.file === fileName && entry.kind === "data");
+  await ensureJournal(pool, options);
+  const migrations = journalTable("crm_migrations", options);
+  const runs = journalTable("crm_data_conversion_runs", options);
+  const file = (await listMigrationFiles(options)).find((entry) => entry.file === fileName && entry.kind === "data");
   if (!file) throw new Error("Data conversion was not found");
   if (file.noTransaction && mode === "dry_run") throw new Error("This conversion cannot be dry-run");
+  if (hasTransactionControl(file.sql)) {
+    throw new Error("This file has its own BEGIN/COMMIT. Remove them so the screen can control the transaction.");
+  }
+  const journaled = (await pool.query<{ file_name: string }>(`SELECT file_name FROM ${migrations}`)).rows.map((r) => r.file_name);
+  const unmet = file.requires.filter((r) => !isRequirementMet(r, journaled));
+  if (unmet.length) throw new Error(`Run these first: ${unmet.join(", ")}`);
+  if (mode === "run" && journaled.includes(file.file)) throw new Error("This conversion has already been applied");
   const client = await pool.connect();
   const id = randomUUID();
+  const inTransaction = !file.noTransaction;
   try {
-    await client.query("SELECT pg_advisory_lock($1)", [lockKey]);
+    await client.query("SELECT pg_advisory_lock($1)", [options.lockKey ?? conversionLockKey]);
+    // The run row is written outside the conversion's transaction, so a failure is still recorded.
     await client.query(
-      `INSERT INTO crm_data_conversion_runs
-       (id, file_name, sha256, mode, started_by, status) VALUES ($1,$2,$3,$4,$5,'failed')`,
+      `INSERT INTO ${runs} (id, file_name, sha256, mode, started_by, status) VALUES ($1,$2,$3,$4,$5,'failed')`,
       [id, file.file, file.sha256, mode, actorUserId],
     );
-    await client.query("SET statement_timeout = '10min'");
-    if (mode === "dry_run") await client.query("BEGIN");
+    if (inTransaction) await client.query("BEGIN");
     try {
-      const result = await client.query(file.sql);
-      const results = resultSets(result);
+      await client.query(inTransaction ? "SET LOCAL statement_timeout = '10min'" : "SET statement_timeout = '10min'");
+      if (options.journalSchema) {
+        await client.query(`${inTransaction ? "SET LOCAL" : "SET"} search_path TO "${options.journalSchema}"`);
+      }
+      const results = resultSets(await client.query(file.sql));
       if (mode === "dry_run") {
         await client.query("ROLLBACK");
-        await client.query("UPDATE crm_data_conversion_runs SET finished_at=now(), status='rolled_back', results=$2 WHERE id=$1", [id, JSON.stringify(results)]);
+        await client.query(`UPDATE ${runs} SET finished_at=now(), status='rolled_back', results=$2 WHERE id=$1`, [id, JSON.stringify(results)]);
       } else {
+        // The journal row commits with the conversion, so a file is never recorded as applied without its changes.
         await client.query(
-          `INSERT INTO crm_migrations (file_name,sha256,kind,applied_by,source)
+          `INSERT INTO ${migrations} (file_name,sha256,kind,applied_by,source)
            VALUES ($1,$2,'data',$3,'admin') ON CONFLICT (file_name) DO NOTHING`,
           [file.file, file.sha256, actorUserId],
         );
-        await client.query("UPDATE crm_data_conversion_runs SET finished_at=now(), status='succeeded', results=$2 WHERE id=$1", [id, JSON.stringify(results)]);
+        if (inTransaction) await client.query("COMMIT");
+        await client.query(`UPDATE ${runs} SET finished_at=now(), status='succeeded', results=$2 WHERE id=$1`, [id, JSON.stringify(results)]);
       }
     } catch (error) {
-      if (mode === "dry_run") await client.query("ROLLBACK").catch(() => undefined);
-      await client.query("UPDATE crm_data_conversion_runs SET finished_at=now(), status='failed', error=$2 WHERE id=$1", [id, error instanceof Error ? error.message.slice(0, 10_000) : String(error)]);
+      if (inTransaction) await client.query("ROLLBACK").catch(() => undefined);
+      await client.query(`UPDATE ${runs} SET finished_at=now(), status='failed', error=$2 WHERE id=$1`, [id, error instanceof Error ? error.message.slice(0, 10_000) : String(error)]);
       throw error;
     }
     return id;
   } finally {
-    await client.query("SELECT pg_advisory_unlock($1)", [lockKey]).catch(() => undefined);
+    if (!inTransaction) {
+      await client.query("RESET statement_timeout").catch(() => undefined);
+      if (options.journalSchema) await client.query("RESET search_path").catch(() => undefined);
+    }
+    await client.query("SELECT pg_advisory_unlock($1)", [options.lockKey ?? conversionLockKey]).catch(() => undefined);
     client.release();
   }
 }
 
-export async function markDataConversionApplied(pool: Pool, fileName: string, actorUserId: string, note: string) {
-  const file = (await listMigrationFiles()).find((entry) => entry.file === fileName && entry.kind === "data");
+export async function markDataConversionApplied(pool: Pool, fileName: string, actorUserId: string, note: string, options: MigrationRunnerOptions = {}) {
+  const file = (await listMigrationFiles(options)).find((entry) => entry.file === fileName && entry.kind === "data");
   if (!file) throw new Error("Data conversion was not found");
-  await ensureJournal(pool);
+  await ensureJournal(pool, options);
   await pool.query(
-    `INSERT INTO crm_migrations (file_name,sha256,kind,applied_by,source)
+    `INSERT INTO ${journalTable("crm_migrations", options)} (file_name,sha256,kind,applied_by,source)
      VALUES ($1,$2,'data',$3,'admin') ON CONFLICT (file_name) DO NOTHING`,
     [file.file, file.sha256, actorUserId],
   );
   const id = randomUUID();
   await pool.query(
-    `INSERT INTO crm_data_conversion_runs
+    `INSERT INTO ${journalTable("crm_data_conversion_runs", options)}
      (id,file_name,sha256,mode,started_by,finished_at,status,error,results)
      VALUES ($1,$2,$3,'run',$4,now(),'succeeded',$5,'[]'::jsonb)`,
     [id, file.file, file.sha256, actorUserId, `Marked applied by hand: ${note.slice(0, 4_000)}`],

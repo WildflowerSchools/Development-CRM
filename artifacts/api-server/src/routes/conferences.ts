@@ -937,7 +937,7 @@ router.post("/conference-events/:id/email-suggestions", asyncHandler(async (req,
   const [event] = await db.select({ event: conferenceEvents, type: conferenceTypes }).from(conferenceEvents).innerJoin(conferenceTypes, eq(conferenceTypes.id, conferenceEvents.conferenceTypeId)).where(eq(conferenceEvents.id, params.id));
   if (!event) return notFound(res, "conference event");
   const terms = [event.type.displayName, ...event.type.aliases].filter(Boolean).map((term) => term.toLowerCase());
-  const messages = await db.select().from(emailMessages).where(sql`${emailMessages.matchedPersonIds} IS NOT NULL`).orderBy(desc(emailMessages.sentAt)).limit(500);
+  const messages = await db.select().from(emailMessages).where(sql`${emailMessages.matchedPersonIds} IS NOT NULL AND ${emailMessages.isDraft} = false`).orderBy(desc(emailMessages.sentAt)).limit(500);
   await db.transaction(async (tx) => {
     for (const message of messages) {
       const evidence = `${message.subject ?? ""} ${message.snippet ?? ""} ${message.aiSummary ?? ""}`.toLowerCase();

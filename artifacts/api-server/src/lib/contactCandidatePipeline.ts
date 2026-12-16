@@ -162,27 +162,32 @@ async function candidateContext(senderEmail: string): Promise<{
         .where(
           and(
             eq(emailMessages.direction, "sent"),
-            sql`${senderEmail} = ANY(COALESCE(${emailMessages.toEmails}, '{}'::text[]))
+            eq(emailMessages.isDraft, false),
+            // Parenthesized: drizzle's and() does not wrap each condition.
+            sql`(${senderEmail} = ANY(COALESCE(${emailMessages.toEmails}, '{}'::text[]))
               OR ${senderEmail} = ANY(COALESCE(${emailMessages.ccEmails}, '{}'::text[]))
-              OR ${senderEmail} = ANY(COALESCE(${emailMessages.bccEmails}, '{}'::text[]))`,
+              OR ${senderEmail} = ANY(COALESCE(${emailMessages.bccEmails}, '{}'::text[])))`,
           ),
         ),
       db
         .select({ count: sql<number>`count(*)::int` })
         .from(emailSyncSkip)
         .where(
-          sql`${senderEmail} = ANY(COALESCE(${emailSyncSkip.toAddrs}, '{}'::text[]))
-            OR ${senderEmail} = ANY(COALESCE(${emailSyncSkip.ccAddrs}, '{}'::text[]))
-            OR ${senderEmail} = ANY(COALESCE(${emailSyncSkip.bccAddrs}, '{}'::text[]))`,
+          and(
+            eq(emailSyncSkip.isDraft, false),
+            sql`(${senderEmail} = ANY(COALESCE(${emailSyncSkip.toAddrs}, '{}'::text[]))
+              OR ${senderEmail} = ANY(COALESCE(${emailSyncSkip.ccAddrs}, '{}'::text[]))
+              OR ${senderEmail} = ANY(COALESCE(${emailSyncSkip.bccAddrs}, '{}'::text[])))`,
+          ),
         ),
       db
         .select({ count: sql<number>`count(distinct ${emailMessages.gmailThreadId})::int` })
         .from(emailMessages)
         .where(
-          sql`${senderEmail} = lower(${emailMessages.fromEmail})
+          sql`${emailMessages.isDraft} = false AND (${senderEmail} = lower(${emailMessages.fromEmail})
             OR ${senderEmail} = ANY(COALESCE(${emailMessages.toEmails}, '{}'::text[]))
             OR ${senderEmail} = ANY(COALESCE(${emailMessages.ccEmails}, '{}'::text[]))
-            OR ${senderEmail} = ANY(COALESCE(${emailMessages.bccEmails}, '{}'::text[]))`,
+            OR ${senderEmail} = ANY(COALESCE(${emailMessages.bccEmails}, '{}'::text[])))`,
         ),
       db
         .select({ count: sql<number>`count(*)::int` })

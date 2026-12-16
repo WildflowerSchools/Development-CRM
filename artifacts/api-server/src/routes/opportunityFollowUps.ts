@@ -102,6 +102,7 @@ async function writeFields(tx: Tx, opp: typeof opportunities.$inferSelect, input
   if (evidenceEmailId && evidenceEmailId !== prior?.evidenceEmailId) {
     const [email] = await tx.select({ id: emailMessages.id }).from(emailMessages).where(and(
       eq(emailMessages.id, evidenceEmailId), eq(emailMessages.isPrivate, false),
+      eq(emailMessages.isDraft, false),
       or(
         opp.organizationId ? sql`(${emailMessages.matchedOrganizationIds} @> ARRAY[${opp.organizationId}]::text[] OR
           ${emailMessages.matchedPersonIds} && ARRAY(select person_id from people_entity_roles where organization_id = ${opp.organizationId} and current = 'current')::text[])` : undefined,
@@ -109,7 +110,7 @@ async function writeFields(tx: Tx, opp: typeof opportunities.$inferSelect, input
         opp.householdId ? sql`${emailMessages.matchedHouseholdIds} @> ARRAY[${opp.householdId}]::text[]` : undefined,
       ),
     ));
-    if (!email) throw new Error("Choose a shared email linked to this funder.");
+    if (!email) throw new Error("Choose a sent or received (not draft) shared email linked to this funder.");
   }
   const dependencyId = input.kind === "waiting" ? input.dependencyId ?? null : null;
   let dependency: OpportunityFollowUpRow | undefined;

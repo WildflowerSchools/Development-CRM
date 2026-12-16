@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { EmailDraftBadge } from "@/components/email-draft-badge";
+import { EmailDraftBadge, emailDirectionLabel } from "@/components/email-draft-badge";
 import { Link } from "wouter";
 import { useQueryClient } from "@tanstack/react-query";
 import {
@@ -1205,7 +1205,7 @@ export function UnifiedActivityFeed({
                   >
                     <div className="flex flex-wrap items-center gap-2">
                       <Mail className="h-4 w-4" />
-                      <Badge variant="outline">Email · {r.direction}</Badge>
+                      <Badge variant="outline">Email · {emailDirectionLabel(r)}</Badge>
                       {r.isPrivate ? (
                         <Badge variant="secondary" className="gap-1">
                           <Lock className="h-3 w-3" /> Private

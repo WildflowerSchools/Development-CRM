@@ -885,7 +885,8 @@ export async function processReplyAddressChange(args: {
           SELECT 1 FROM email_messages sent
           WHERE sent.mailbox_user_id = ${args.mailboxUserId}
             AND sent.gmail_thread_id = ${args.gmailThreadId}
-            AND sent.direction = 'sent' AND sent.sent_at < ${args.sentAt}
+            AND sent.direction = 'sent' AND sent.is_draft = false
+            AND sent.sent_at < ${args.sentAt}
             AND LOWER(e.email) = ANY(SELECT LOWER(addr) FROM unnest(sent.to_emails) addr)
         )
       GROUP BY p.id, p.full_name

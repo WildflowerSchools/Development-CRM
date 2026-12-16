@@ -18,6 +18,7 @@ import { chiefToolAllowedForRole, chiefToolsForRole } from "../lib/chiefOfStaffT
 import { CHIEF_DATA_CONVERSION_TOOLS, callChiefDataConversion, chiefDataConversionSchemas, type ChiefDataConversionName } from "../lib/chiefDataConversions";
 import { CHIEF_LOOKUP_TOOLS, callChiefLookup, chiefLookupSchemas, type ChiefLookupName } from "../lib/chiefLookupReads";
 import { resolveViewer } from "../lib/chiefOfStaffRead";
+import { callChiefReconciliation, chiefReconciliationSchemas, type ChiefReconciliationName } from "../lib/chiefReconciliationTools";
 
 export const CHIEF_MCP_PATH = "/integrations/chief-of-staff/mcp";
 export const CRM_MCP_PATH = "/integrations/crm/mcp";
@@ -71,7 +72,8 @@ export async function handleChiefOfStaffRequest(body: unknown, principal?: Chief
   const params = z.object({ name: z.string(), arguments: z.unknown().optional() }).strip().safeParse(request.params);
   if (!params.success || (!Object.hasOwn(chiefOfStaffSchemas, params.data.name) &&
     !Object.hasOwn(chiefWriteSchemas, params.data.name) && !Object.hasOwn(chiefFeedbackSchemas, params.data.name) &&
-    !Object.hasOwn(chiefDataConversionSchemas, params.data.name) && !Object.hasOwn(chiefLookupSchemas, params.data.name))) {
+    !Object.hasOwn(chiefDataConversionSchemas, params.data.name) && !Object.hasOwn(chiefLookupSchemas, params.data.name) &&
+    !Object.hasOwn(chiefReconciliationSchemas, params.data.name))) {
     return error(-32602, "Unknown tool or invalid parameters");
   }
   if (principal && !chiefToolAllowedForRole(principal.role as "admin" | "team_member" | "finance", params.data.name)) {
@@ -105,6 +107,27 @@ export async function handleChiefOfStaffRequest(body: unknown, principal?: Chief
       return result({ isError: true, content: [{ type: "text", text:
         err instanceof ActivityMutationError ? err.message
           : "Read failed. Confirm your CRM account is active and can access this connector. No CRM data was changed.",
+      }] });
+    }
+  }
+  if (Object.hasOwn(chiefReconciliationSchemas, params.data.name)) {
+    // Per-person sign-in only: the shared-token endpoint never acts as a
+    // reconciliation user.
+    if (!principal) return error(-32602, "Unknown tool or invalid parameters");
+    const name = params.data.name as ChiefReconciliationName;
+    const args = chiefReconciliationSchemas[name].safeParse(params.data.arguments ?? {});
+    if (!args.success) {
+      return error(-32602, `Tool arguments failed validation: ${args.error.issues.map((i) => `${i.path.join(".") || "arguments"}: ${i.message}`).join("; ").slice(0, 500)}`);
+    }
+    try {
+      const data = await callChiefReconciliation(name, args.data, principal);
+      return result({ content: [{ type: "text", text: JSON.stringify(data) }], structuredContent: data });
+    } catch (err) {
+      return result({ isError: true, content: [{ type: "text", text:
+        err instanceof ActivityMutationError ? err.message
+          : name === "apply_reconciliation_fixes" || name === "undo_reconciliation_fixes" || name === "close_qbo_todo"
+            ? "Write could not be confirmed. Check the group's history before retrying."
+            : "Reconciliation read failed. No CRM data was changed.",
       }] });
     }
   }

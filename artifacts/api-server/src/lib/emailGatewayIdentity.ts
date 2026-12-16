@@ -34,6 +34,7 @@ function gatewaySourceMatches(condition: SQLWrapper) {
     SELECT 1 FROM email_messages AS source_email
     WHERE source_email.gmail_message_id = ${trackedEmails.gmailMessageId}
       AND source_email.direction = 'sent'
+      AND source_email.is_draft = false
       AND lower(source_email.from_email) = lower(${trackedEmails.sender})
       AND (${condition})
   )`;

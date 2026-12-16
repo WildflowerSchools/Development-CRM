@@ -85,6 +85,7 @@ import { getValidGoogleAccessTokenForUser } from "../lib/googleTokenStore";
 import { logger } from "../lib/logger";
 import { reviewTripVisitEvidence } from "../lib/reviewTripVisitEvidence";
 import { inferTripTimeZone, isValidTimeZone } from "../lib/tripTimeZone";
+import { gmailIsDraft } from "../lib/emailDeliveryState";
 
 const router: IRouter = Router();
 router.use(requireAuth);
@@ -193,6 +194,8 @@ async function loadLiveVisitGmailEvidence(args: {
   const fetched = await Promise.allSettled(
     page.messages.map(async ({ id }) => {
       const message = await getMessage(grant.accessToken, id, "full");
+      // Gmail search returns unsent drafts too; a draft is not outreach.
+      if (gmailIsDraft(message.labelIds)) return null;
       const sentAt = new Date(Number(message.internalDate ?? Date.now()));
       if (sentAt < args.outreachStart || sentAt > args.outreachEnd) return null;
       const parts = extractMessageParts(message.payload);
@@ -489,6 +492,7 @@ export async function loadTripTravelMessages(trip: TripPlan, callerId: string, r
     .where(
       and(
         eq(emailMessages.mailboxUserId, trip.travelerUserId),
+        eq(emailMessages.isDraft, false),
         gte(emailMessages.sentAt, searchStart),
         lte(emailMessages.sentAt, searchEnd),
         or(...candidateText),
@@ -512,6 +516,7 @@ export async function loadTripTravelMessages(trip: TripPlan, callerId: string, r
     .where(
       and(
         eq(emailSyncSkip.mailboxUserId, trip.travelerUserId),
+        eq(emailSyncSkip.isDraft, false),
         gte(emailSyncSkip.sentAt, searchStart),
         lte(emailSyncSkip.sentAt, searchEnd),
         or(
@@ -699,6 +704,7 @@ export async function loadTripDetail(
               eq(emailMessages.isPrivate, false),
               eq(emailMessages.mailboxUserId, caller.id),
             ),
+            eq(emailMessages.isDraft, false),
             gte(emailMessages.sentAt, outreachStart),
             lte(emailMessages.sentAt, outreachEnd),
             sql`(${emailMessages.matchedPersonIds} && ARRAY[${sql.join(
@@ -1391,6 +1397,7 @@ router.post(
             eq(emailMessages.isPrivate, false),
             eq(emailMessages.mailboxUserId, caller.id),
           ),
+          eq(emailMessages.isDraft, false),
           gte(emailMessages.sentAt, outreachStart),
           lte(emailMessages.sentAt, outreachEnd),
           sql`${emailMessages.matchedPersonIds} @> ARRAY[${visit.personId}]::text[]`,

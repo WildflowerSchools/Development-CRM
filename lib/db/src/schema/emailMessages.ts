@@ -42,6 +42,11 @@ export const emailMessages = pgTable(
       .references(() => users.id, { onDelete: "cascade" }),
     direction: emailDirectionEnum("direction").notNull(),
     isDraft: boolean("is_draft").notNull().default(false),
+    // Set when Gmail deletes a stored draft message (a superseded autosave
+    // version, a discarded draft, or the draft copy of a message that was
+    // then sent under a new id). Such rows are hidden from email lists; the
+    // row itself is kept. Only ever set on is_draft rows. Migration 0306_gmail_draft_state.
+    gmailRemovedAt: timestamp("gmail_removed_at", { withTimezone: true }),
     // Gmail's internalDate (ms since epoch on Google's servers). This
     // is the timeline ordering key — we never re-key off the Date:
     // header since spam-era forwards lie about that.
