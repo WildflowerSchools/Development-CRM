@@ -35,4 +35,35 @@ describe("migration runner", () => {
     expect((await pool.query(`SELECT count(*) FROM "${f.schema}".crm_migrations`)).rows[0].count).toBe("0");
     expect((await pool.query(`SELECT to_regclass('${f.schema}.should_rollback') AS table`)).rows[0].table).toBeNull();
   });
+  it("serializes concurrent runners with one journal row", async () => {
+    const f = await fixture({ "BASELINE.txt": "", "0305_once.sql": "-- migrate: schema\nCREATE TABLE concurrent_marker (id int);" });
+    const opts = { migrationsDirectory: f.dir, journalSchema: f.schema, lockKey: f.lockKey };
+    await Promise.all([runStartupSchemaMigrations(pool, () => undefined, opts), runStartupSchemaMigrations(pool, () => undefined, opts)]);
+    expect((await pool.query(`SELECT count(*) FROM "${f.schema}".crm_migrations`)).rows[0].count).toBe("1");
+  });
+  it("applies a no-transaction schema migration", async () => {
+    const f = await fixture({ "BASELINE.txt": "", "0305_no_tx.sql": "-- migrate: schema no-transaction\nCREATE TABLE no_tx_marker (id int);" });
+    await runStartupSchemaMigrations(pool, () => undefined, { migrationsDirectory: f.dir, journalSchema: f.schema, lockKey: f.lockKey });
+    expect((await pool.query(`SELECT count(*) FROM "${f.schema}".crm_migrations`)).rows[0].count).toBe("1");
+  });
+  it("never auto-runs a headerless migration", async () => {
+    const f = await fixture({ "BASELINE.txt": "", "0305_headerless.sql": "CREATE TABLE should_not_exist (id int);" });
+    await runStartupSchemaMigrations(pool, () => undefined, { migrationsDirectory: f.dir, journalSchema: f.schema, lockKey: f.lockKey });
+    expect((await pool.query(`SELECT to_regclass('${f.schema}.should_not_exist') AS table`)).rows[0].table).toBeNull();
+  });
+  it("waits for a required data migration, then applies", async () => {
+    const f = await fixture({
+      "BASELINE.txt": "",
+      "0305_data.sql": "-- migrate: data\nSELECT 1;",
+      "0306_waiting.sql": "-- migrate: schema requires=0305_data.sql\nCREATE TABLE after_data_marker (id int);",
+    });
+    const opts = { migrationsDirectory: f.dir, journalSchema: f.schema, lockKey: f.lockKey };
+    await runStartupSchemaMigrations(pool, () => undefined, opts);
+    expect((await pool.query(`SELECT count(*) FROM "${f.schema}".crm_migrations`)).rows[0].count).toBe("0");
+    const files = await (await import("@workspace/db")).listMigrationFiles(opts);
+    await (await import("@workspace/db")).adoptMigrationBaseline(pool, [], opts);
+    await pool.query(`INSERT INTO "${f.schema}".crm_migrations (file_name,sha256,kind,applied_by,source) VALUES ($1,$2,'data','test','admin')`, [files[0]!.file, files[0]!.sha256]);
+    await runStartupSchemaMigrations(pool, () => undefined, opts);
+    expect((await pool.query(`SELECT count(*) FROM "${f.schema}".crm_migrations`)).rows[0].count).toBe("2");
+  });
 });

@@ -150,7 +150,9 @@ export async function runStartupSchemaMigrations(pool: Pool, log: (message: stri
       await withRetry(async () => {
         if (!file.noTransaction) await client.query("BEGIN");
         try {
-          if (options.journalSchema) await client.query(`SET LOCAL search_path TO "${options.journalSchema}"`);
+          if (options.journalSchema) await client.query(
+            `${file.noTransaction ? "SET" : "SET LOCAL"} search_path TO "${options.journalSchema}"`,
+          );
           await client.query("SET lock_timeout = '15s'");
           await client.query(file.sql);
           await client.query(
