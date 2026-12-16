@@ -34,12 +34,14 @@ function parseHeader(sql: string): MigrationHeader {
   };
 }
 
-export async function listMigrationFiles(): Promise<MigrationFile[]> {
-  const entries = (await readdir(migrationsDirectory))
+export type MigrationRunnerOptions = { migrationsDirectory?: string; lockKey?: number };
+export async function listMigrationFiles(options: MigrationRunnerOptions = {}): Promise<MigrationFile[]> {
+  const directory = options.migrationsDirectory ?? migrationsDirectory;
+  const entries = (await readdir(directory))
     .filter((file) => file.endsWith(".sql"))
     .sort((a, b) => a.localeCompare(b));
   return Promise.all(entries.map(async (file) => {
-    const sql = await readFile(path.join(migrationsDirectory, file), "utf8");
+    const sql = await readFile(path.join(directory, file), "utf8");
     return {
       file,
       sql,
@@ -81,10 +83,10 @@ export function expectedBaselineFiles(files: MigrationFile[]): string[] {
   }).map((file) => file.file);
 }
 
-export async function adoptMigrationBaseline(pool: Pool, files: MigrationFile[]): Promise<number> {
+export async function adoptMigrationBaseline(pool: Pool, files: MigrationFile[], options: MigrationRunnerOptions = {}): Promise<number> {
   const [{ count }] = (await pool.query<{ count: string }>("SELECT count(*) FROM crm_migrations")).rows;
   if (Number(count) > 0) return 0;
-  const baselineLines = (await readFile(path.join(migrationsDirectory, BASELINE_FILE), "utf8"))
+  const baselineLines = (await readFile(path.join(options.migrationsDirectory ?? migrationsDirectory, BASELINE_FILE), "utf8"))
     .split(/\r?\n/).map((line) => line.trim()).filter((line) => line && !line.startsWith("#"));
   const baseline = baselineLines.length > 0
     ? new Set(baselineLines)
@@ -115,13 +117,14 @@ async function withRetry<T>(work: () => Promise<T>): Promise<T> {
   throw error;
 }
 
-export async function runStartupSchemaMigrations(pool: Pool, log: (message: string, fields?: object) => void): Promise<void> {
+export async function runStartupSchemaMigrations(pool: Pool, log: (message: string, fields?: object) => void, options: MigrationRunnerOptions = {}): Promise<void> {
   const client = await pool.connect();
   try {
-    await client.query("SELECT pg_advisory_lock($1)", [lockKey]);
+    const advisoryLockKey = options.lockKey ?? lockKey;
+    await client.query("SELECT pg_advisory_lock($1)", [advisoryLockKey]);
     await ensureJournal(pool);
-    const files = await listMigrationFiles();
-    const adopted = await adoptMigrationBaseline(pool, files);
+    const files = await listMigrationFiles(options);
+    const adopted = await adoptMigrationBaseline(pool, files, options);
     const applied = new Map((await pool.query<{ file_name: string; sha256: string }>(
       "SELECT file_name, sha256 FROM crm_migrations",
     )).rows.map((row) => [row.file_name, row.sha256]));
@@ -158,7 +161,7 @@ export async function runStartupSchemaMigrations(pool: Pool, log: (message: stri
     }
     log("Schema migration startup complete", { applied: ran, baselineAdopted: adopted });
   } finally {
-    await client.query("SELECT pg_advisory_unlock($1)", [lockKey]).catch(() => undefined);
+    await client.query("SELECT pg_advisory_unlock($1)", [options.lockKey ?? lockKey]).catch(() => undefined);
     client.release();
   }
 }
