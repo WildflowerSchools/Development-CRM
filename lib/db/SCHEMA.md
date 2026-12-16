@@ -463,6 +463,12 @@ a GIN index. Query with array operators (`@>`, `&&`, `<@`), **never**
   sent/received direction; drafts are not delivered-contact evidence.
   `gifts_and_payments.thank_you_not_needed` is an explicit acknowledgement
   dismissal, not a sent date. Both are defaulted additions in migration 0290.
+  `email_messages.gmail_removed_at` (migration 0306) marks a stored draft
+  whose Gmail copy is gone (a superseded autosave or discarded draft); such
+  rows are hidden from lists but kept. `email_sync_skip.is_draft` keeps
+  unsent draft headers out of correspondent discovery. Drafts synced before
+  0290 are corrected by the admin "Re-check draft status" action (Admin →
+  Email), which is audited as `email_draft_recheck`.
 - `email_tracking_resolutions` — idempotent per-mailbox resolution state for
   active outbound and inbound email follow-up queues, with acting-reviewer
   provenance.

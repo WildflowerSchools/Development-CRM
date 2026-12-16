@@ -11,6 +11,16 @@ export function nonDraftEmailSql(alias: SQL = sql.raw('"email_messages"')): SQL<
   return sql<boolean>`${alias}.is_draft = false`;
 }
 
+/**
+ * A draft that Gmail has since deleted (superseded autosave version,
+ * discarded draft, or the draft copy of a message later sent under a new id)
+ * is kept in the table but never listed. Unsent drafts that still exist are
+ * listed, labelled as drafts, and never count as communication.
+ */
+export function listableEmailSql(alias: SQL = sql.raw('"email_messages"')): SQL<boolean> {
+  return sql<boolean>`NOT (${alias}.is_draft AND ${alias}.gmail_removed_at IS NOT NULL)`;
+}
+
 /** Shared priority-thread projection. Private contents retain mailbox-owner visibility. */
 export function recentEmailThreadsExpr(
   matchColumn: "matched_organization_ids" | "matched_person_ids",
@@ -70,6 +80,7 @@ export function recentEmailThreadsExpr(
         m.sent_at, m.is_draft
       FROM email_messages m
       WHERE ${col("m")} @> ARRAY[${entityId}]::text[]
+        AND ${listableEmailSql(sql.raw("m"))}
       ORDER BY COALESCE(m.gmail_thread_id, m.gmail_message_id), m.sent_at DESC,
         m.is_draft ASC, (m.direction = 'sent') DESC, m.id DESC
     ) thread_states ORDER BY sent_at DESC, thread_key LIMIT 3) latest

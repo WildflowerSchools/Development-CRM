@@ -68,6 +68,7 @@ export async function reviewWaitingReply(row: OpportunityFollowUpRow) {
   }).from(emailMessages).where(and(eq(emailMessages.isPrivate, false),
     eq(emailMessages.gmailThreadId, source.thread), eq(emailMessages.mailboxUserId, source.mailbox),
     eq(emailMessages.direction, "received"),
+    eq(emailMessages.isDraft, false),
     gt(emailMessages.sentAt, row.reviewedEmailsThrough ?? source.date),
   )).orderBy(asc(emailMessages.sentAt), emailMessages.id).limit(20);
   if (!replies.length) return row;

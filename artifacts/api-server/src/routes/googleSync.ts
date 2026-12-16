@@ -9,11 +9,14 @@ import {
 } from "@workspace/db/schema";
 import { eq, sql } from "drizzle-orm";
 import { requireAuth } from "../middlewares/requireAuth";
-import { asyncHandler } from "../lib/helpers";
+import { asyncHandler, parseOrBadRequest } from "../lib/helpers";
 import { getAppUser } from "../lib/appRequest";
 import { syncUserGmail } from "../lib/gmailSync";
 import { syncUserCalendar } from "../lib/calendarSync";
 import { withSyncLock } from "../lib/syncLock";
+import { requireAdmin } from "../lib/archive";
+import { recheckMailboxDraftState } from "../lib/gmailDraftRecheck";
+import { AdminRecheckGmailDraftsBody } from "@workspace/api-zod";
 
 /**
  * Per-CRM-user Gmail (and eventually Calendar) sync controls. All
@@ -177,6 +180,42 @@ router.post(
       return;
     }
     res.json({ ok: true, report: outcome.report });
+  }),
+);
+
+/**
+ * Admin repair: re-check stored Gmail delivery state for one mailbox
+ * (default: the caller's). Preview (dryRun) reads Gmail and reports counts
+ * without writing; Run applies the same changes and audit-logs every row id.
+ * Runs under the mailbox's Gmail sync lock so it never races a sync pass.
+ */
+router.post(
+  "/admin/google-sync/gmail/draft-recheck",
+  asyncHandler(async (req, res) => {
+    if (!requireAdmin(req, res)) return;
+    const user = getAppUser(req)!;
+    const body = parseOrBadRequest(AdminRecheckGmailDraftsBody, req.body ?? {}, res);
+    if (!body) return;
+    const mailboxUserId = body.mailboxUserId ?? user.id;
+    const lock = await withSyncLock(mailboxUserId, "gmail", () =>
+      recheckMailboxDraftState({ mailboxUserId, dryRun: body.dryRun, req }),
+    );
+    if (!lock.ran) {
+      res.status(409).json({
+        error: "sync_in_progress",
+        message: "A Gmail sync is running for this mailbox. Try again in a minute.",
+      });
+      return;
+    }
+    const report = lock.result!;
+    if (report.notConnected) {
+      res.status(409).json({
+        error: "not_connected",
+        message: "This mailbox has no active Google connection.",
+      });
+      return;
+    }
+    res.json(report);
   }),
 );
 

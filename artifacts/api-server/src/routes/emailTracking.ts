@@ -800,6 +800,7 @@ router.get(
       WHERE reply_message.gmail_thread_id = ${trackedEmails.gmailThreadId}
         AND reply_message.mailbox_user_id = ${users.id}
         AND reply_message.direction = 'received'
+        AND reply_message.is_draft = false
         AND reply_message.sent_at > ${trackedEmails.createdAt}
         AND (
           reply_message.is_private = false
@@ -902,6 +903,8 @@ router.get(
       WHERE sent_message.mailbox_user_id = ${emailMessages.mailboxUserId}
         AND sent_message.gmail_thread_id = ${emailMessages.gmailThreadId}
         AND sent_message.direction = 'sent'
+        -- An unsent draft reply does not answer the thread.
+        AND sent_message.is_draft = false
         AND sent_message.sent_at > ${emailMessages.sentAt}
         AND (
           sent_message.is_private = false
@@ -941,6 +944,7 @@ router.get(
       .where(
         and(
           eq(emailMessages.direction, "received"),
+          eq(emailMessages.isDraft, false),
           sql`${emailMessages.sentAt} <= ${twentyFourHoursAgo}`,
           hasExactCrmSender,
           isNotMailboxOwner,

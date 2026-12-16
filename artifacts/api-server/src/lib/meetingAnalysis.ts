@@ -75,6 +75,7 @@ export async function meetingRelationshipContext(
       excerpt: sql<string | null>`left(coalesce(nullif(${emailMessages.bodyText}, ''), ${emailMessages.aiSummary}, ${emailMessages.snippet}), 3200)`,
     }).from(emailMessages).where(and(
       eq(emailMessages.isPrivate, false),
+      eq(emailMessages.isDraft, false),
       lt(emailMessages.sentAt, before),
       scope(sql`${emailMessages.matchedPersonIds}`, sql`${emailMessages.matchedOrganizationIds}`, sql`${emailMessages.matchedHouseholdIds}`),
     )).orderBy(desc(emailMessages.sentAt), emailMessages.id).limit(36);
@@ -140,6 +141,7 @@ export async function meetingRelationshipContext(
     excerpt: sql<string | null>`left(coalesce(nullif(${emailMessages.bodyText}, ''), ${emailMessages.aiSummary}, ${emailMessages.snippet}), 3200)`,
   }).from(emailMessages).where(and(
     eq(emailMessages.isPrivate, false),
+    eq(emailMessages.isDraft, false),
     gte(emailMessages.sentAt, before),
     or(...threads.map((item) => and(eq(emailMessages.gmailThreadId, item.thread!), eq(emailMessages.mailboxUserId, item.mailbox))),
       subjects.length ? sql`lower(trim(regexp_replace(${emailMessages.subject}, '^(?:(?:re|fw|fwd):[[:space:]]*)+', '', 'i'))) in (${sql.join(subjects.map((s) => sql`${s}`), sql`, `)})` : undefined),

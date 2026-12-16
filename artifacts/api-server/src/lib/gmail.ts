@@ -168,6 +168,7 @@ export interface GmailHistoryItem {
   id: string;
   messages?: GmailHistoryMessage[];
   messagesAdded?: { message: GmailHistoryMessage }[];
+  messagesDeleted?: { message: GmailHistoryMessage }[];
   labelsAdded?: { message: GmailHistoryMessage; labelIds: string[] }[];
   labelsRemoved?: { message: GmailHistoryMessage; labelIds: string[] }[];
 }
@@ -188,6 +189,9 @@ export async function listHistory(
   sp.append("historyTypes", "messageAdded");
   sp.append("historyTypes", "labelAdded");
   sp.append("historyTypes", "labelRemoved");
+  // Gmail gives a draft a new message id on every save and deletes the old
+  // one; sync uses these to retire superseded/discarded draft rows.
+  sp.append("historyTypes", "messageDeleted");
   if (pageToken) sp.set("pageToken", pageToken);
   try {
     const r = await gmailFetch(accessToken, `/history?${sp.toString()}`);

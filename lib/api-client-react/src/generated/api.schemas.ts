@@ -12973,6 +12973,27 @@ export interface ContactCandidateSuppression {
   createdAt: string;
 }
 
+export interface AdminRecheckGmailDraftsBody {
+  dryRun: boolean;
+  mailboxUserId?: string;
+}
+
+export interface GmailDraftRecheckReport {
+  mailboxUserId: string;
+  dryRun: boolean;
+  notConnected: boolean;
+  currentDrafts: number;
+  messagesMarkedDraft: number;
+  skipRowsMarkedDraft: number;
+  labelChecksMarkedDraft: number;
+  draftsRetired: number;
+  draftsMarkedSent: number;
+  goneLeftUnchanged: number;
+  labelChecks: number;
+  remaining: number;
+  errors: number;
+}
+
 export interface ContactCandidateScanStart {
   started: boolean;
   days: number;

@@ -7,7 +7,7 @@ import {
   users,
   type EmailSyncState,
 } from "@workspace/db/schema";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { logger } from "./logger";
 import { newId } from "./helpers";
 import { enqueueMatchedSignal } from "./taskSuggestionQueue";
@@ -388,7 +388,9 @@ export async function runIncrementalPass(
 
     const addedIds: string[] = [];
     const deliveryChanges = new Set<string>();
+    const deletedIds = new Set<string>();
     for (const h of page.history) {
+      for (const d of h.messagesDeleted ?? []) deletedIds.add(d.message.id);
       for (const a of h.messagesAdded ?? []) addedIds.push(a.message.id);
       for (const m of h.messages ?? []) addedIds.push(m.id);
       for (const change of [...(h.labelsAdded ?? []), ...(h.labelsRemoved ?? [])]) {
@@ -398,12 +400,17 @@ export async function runIncrementalPass(
         }
       }
     }
-    const unique = [...new Set(addedIds)];
+    // A message both added and deleted within the window (typical for a
+    // draft autosave version) is never fetched: Gmail would 404 it anyway.
+    const unique = [...new Set(addedIds)].filter((id) => !deletedIds.has(id));
+    if (deletedIds.size > 0) {
+      await markRemovedDrafts(grant.userId, [...deletedIds]);
+    }
     let pageErrors = 0;
     if (unique.length > 0) {
       const newIds = [...new Set([
         ...await filterUnseenIds(grant.userId, unique),
-        ...deliveryChanges,
+        ...[...deliveryChanges].filter((id) => !deletedIds.has(id)),
       ])];
       report.candidates += newIds.length;
       for (const id of newIds) {
@@ -501,6 +508,32 @@ async function filterUnseenIds(
     ...existingSkip.map((r) => r.id),
   ]);
   return ids.filter((id) => !seen.has(id));
+}
+
+/**
+ * Gmail deleted these message ids. Stored DRAFT rows among them are retired
+ * (gmail_removed_at) so superseded autosave versions and discarded drafts
+ * stop showing. Deleted non-draft mail is deliberately left alone. Exported
+ * for the draft re-check job and tests.
+ */
+export async function markRemovedDrafts(
+  userId: string,
+  gmailIds: string[],
+): Promise<number> {
+  if (gmailIds.length === 0) return 0;
+  const changed = await db
+    .update(emailMessages)
+    .set({ gmailRemovedAt: new Date(), updatedAt: new Date() })
+    .where(
+      and(
+        eq(emailMessages.mailboxUserId, userId),
+        inArray(emailMessages.gmailMessageId, gmailIds),
+        eq(emailMessages.isDraft, true),
+        isNull(emailMessages.gmailRemovedAt),
+      ),
+    )
+    .returning({ id: emailMessages.id });
+  return changed.length;
 }
 
 /**
@@ -801,6 +834,9 @@ async function processOneMessage(
       }
     }
 
+    // A draft that is later sent comes back through here (label change), so
+    // refresh the delivery flag on conflict rather than ignoring it.
+    const skipIsDraft = gmailIsDraft(meta.labelIds);
     await db
       .insert(emailSyncSkip)
       .values({
@@ -812,8 +848,12 @@ async function processOneMessage(
         bccAddrs: bccAddrs,
         subject,
         sentAt,
+        isDraft: skipIsDraft,
       })
-      .onConflictDoNothing();
+      .onConflictDoUpdate({
+        target: [emailSyncSkip.mailboxUserId, emailSyncSkip.gmailMessageId],
+        set: { isDraft: skipIsDraft, sentAt },
+      });
 
     // People-worth-knowing is intentionally outside the cursor-critical
     // unmatched path. It may fetch a body and call AI, so queue a bounded
@@ -1006,7 +1046,7 @@ async function processOneMessage(
     wasNewMessage = existing.isDraft && !isDraft;
     // Labels and Gmail internalDate can change when a stored draft is sent.
     // Refresh only delivery metadata; never use From alone as proof of sending.
-    await db.update(emailMessages).set({ isDraft, sentAt, direction, updatedAt: new Date() })
+    await db.update(emailMessages).set({ isDraft, sentAt, direction, gmailRemovedAt: null, updatedAt: new Date() })
       .where(eq(emailMessages.id, existing.id));
   }
 

@@ -14,3 +14,11 @@ export function EmailDraftBadge({ row }: { row: { isDraft?: boolean } | null | u
     </Badge>
   );
 }
+
+/** Direction wording for an email row: an unsent draft never reads as "sent". */
+export function emailDirectionLabel(
+  row: { isDraft?: boolean; direction?: string | null } | null | undefined,
+): string {
+  if (isDraftEmail(row)) return "draft, not sent";
+  return row?.direction ?? "";
+}
