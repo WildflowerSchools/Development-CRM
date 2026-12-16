@@ -152,7 +152,9 @@ export const CreatePersonBody = zod.object({
   "connectionStatus": zod.enum(['connected', 'have_a_connector', 'no_connection']).optional(),
   "enthusiasm": zod.enum(['7-advocate', '6-supportive', '5-warm', '4-neutral', '3-cool', '2-unsupportive', '1-hostile']).optional(),
   "priority": zod.enum(['top', 'high', 'medium', 'low']).optional().describe('Manual overall assessment of the strongest prospects for future giving, considering capacity, connection, enthusiasm, and organizational fit. Blank means not assessed.'),
-  "anonymous": zod.boolean().optional()
+  "anonymous": zod.boolean().optional(),
+  "email": zod.email().optional().describe('Initial person email, checked against active CRM people before creation.'),
+  "confirmDistinct": zod.boolean().optional().describe('Confirms this person is distinct from a detected active email match.')
 })
 
 export const CreatePersonResponse = zod.object({

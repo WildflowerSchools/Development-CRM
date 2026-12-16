@@ -139,7 +139,8 @@ export const CreateOrganizationBody = zod.object({
   "crunchbase": zod.string().optional(),
   "quickbooksCustomerId": zod.string().optional(),
   "priority": zod.enum(['top', 'high', 'medium', 'low']).optional().describe('Manual overall assessment of the strongest prospects for future giving, considering capacity, connection, enthusiasm, and organizational fit. Blank means not assessed.'),
-  "anonymous": zod.boolean().optional()
+  "anonymous": zod.boolean().optional(),
+  "confirmDistinct": zod.boolean().optional().describe('Confirms this organization is distinct from a detected active website-domain match.')
 })
 
 export const createOrganizationResponseEinRegExp = new RegExp('^\\d{2}-\\d{7}$');

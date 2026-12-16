@@ -221,6 +221,23 @@ export const requireAuth: RequestHandler = async (req, res, next) => {
     }
 
     setAppUser(req, result.user);
+    // Read-only is an application-wide role, not a UI convention. Keep this
+    // narrow list of self-service writes available while denying every other
+    // state change after authentication has resolved the CRM user.
+    const pathname = req.path;
+    const allowReadOnlyWrite =
+      (pathname.startsWith("/saved-views") && !pathname.includes("/admin")) ||
+      pathname.startsWith("/preferences") ||
+      pathname === "/feedback" ||
+      pathname.startsWith("/feedback/");
+    if (
+      result.user.role === "read_only" &&
+      !["GET", "HEAD", "OPTIONS"].includes(req.method) &&
+      !allowReadOnlyWrite
+    ) {
+      res.status(403).json({ error: "read_only", message: "This CRM account has read-only access." });
+      return;
+    }
     next();
   } catch (err) {
     next(err);

@@ -48,6 +48,7 @@ export * from "./mediaMentions";
 export * from "./mediaIngestState";
 export * from "./taskSuggestionState";
 export * from "./tasks";
+export * from "./connectorRequestDeduplication";
 export * from "./taskProposals";
 export * from "./meetingNotes";
 export * from "./zoomTranscriptJobs";

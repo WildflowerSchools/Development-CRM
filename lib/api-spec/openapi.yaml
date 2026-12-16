@@ -17229,6 +17229,8 @@ components:
         quickbooksCustomerId: { type: string }
         priority: { $ref: "#/components/schemas/Priority" }
         anonymous: { type: boolean }
+        confirmDistinct:
+          { type: boolean, description: "Confirms this organization is distinct from a detected active website-domain match." }
     UpdateOrganizationBody:
       type: object
       properties:
@@ -17881,6 +17883,10 @@ components:
         enthusiasm: { $ref: "#/components/schemas/Enthusiasm" }
         priority: { $ref: "#/components/schemas/Priority" }
         anonymous: { type: boolean }
+        email:
+          { type: string, format: email, description: "Initial person email, checked against active CRM people before creation." }
+        confirmDistinct:
+          { type: boolean, description: "Confirms this person is distinct from a detected active email match." }
     UpdatePersonBody:
       type: object
       properties:

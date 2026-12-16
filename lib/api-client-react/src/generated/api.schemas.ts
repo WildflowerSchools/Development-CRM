@@ -3216,6 +3216,8 @@ export interface CreateOrganizationBody {
   quickbooksCustomerId?: string;
   priority?: Priority;
   anonymous?: boolean;
+  /** Confirms this organization is distinct from a detected active website-domain match. */
+  confirmDistinct?: boolean;
 }
 
 export interface UpdateOrganizationBody {
@@ -3703,6 +3705,10 @@ export interface CreatePersonBody {
   enthusiasm?: Enthusiasm;
   priority?: Priority;
   anonymous?: boolean;
+  /** Initial person email, checked against active CRM people before creation. */
+  email?: string;
+  /** Confirms this person is distinct from a detected active email match. */
+  confirmDistinct?: boolean;
 }
 
 export interface UpdatePersonBody {

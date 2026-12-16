@@ -686,12 +686,29 @@ export async function createOrganizationCommand(req: Request, res: Response, ori
     const insertedRows = await db.transaction(async tx => {
       await requireMutationActor(tx, req, origin);
       if(origin==="chief-of-staff") await requireVisibleReferences(tx,req,body);
+      const { confirmDistinct, ...organizationFields } = body;
+      const registrableDomain = (website?: string) => {
+        if (!website) return null;
+        try {
+          const host = new URL(website.includes("://") ? website : `https://${website}`).hostname.toLowerCase().replace(/^www\./, "");
+          const pieces = host.split(".");
+          return pieces.length >= 2 ? pieces.slice(-2).join(".") : host;
+        } catch { return null; }
+      };
+      const sharedDomains = new Set(["gmail.com", "yahoo.com", "outlook.com", "hotmail.com", "icloud.com", "linkedin.com", "facebook.com", "x.com"]);
+      const domain = registrableDomain(organizationFields.website);
+      if (domain && !sharedDomains.has(domain) && !confirmDistinct) {
+        const candidates = await tx.select({ id: organizations.id, name: organizations.name, anonymous: organizations.anonymous, ownerUserId: organizations.ownerUserId, website: organizations.website })
+          .from(organizations).where(isNull(organizations.archivedAt));
+        const existing = candidates.find((candidate) => registrableDomain(candidate.website ?? undefined) === domain);
+        if (existing) throw new ActivityMutationError(409, `An organization with this website domain already exists: ${maskName(existing.name, existing, getViewer(req))}.`, "duplicate_organization");
+      }
       const rows = await tx
       .insert(organizations)
       .values({
         id: newId(),
-        ...body,
-        entityType: (body.entityType ?? null) as never,
+        ...organizationFields,
+        entityType: (organizationFields.entityType ?? null) as never,
       })
       .returning(orgColumns)
       .catch((error: unknown) => {
@@ -704,11 +721,14 @@ export async function createOrganizationCommand(req: Request, res: Response, ori
       const row = rows?.[0];
       if (origin === "chief-of-staff" && row && !canSeeIdentity(row,getViewer(req))) throw new ActivityMutationError(403,"This change would hide the identity from Matt.");
       if (row) await auditActivityMutation(tx, req, origin, "organization", undefined, row);
-      return rows;
+      const possibleDuplicates = await tx.select({ id: organizations.id, name: organizations.name }).from(organizations)
+        .where(and(sql`lower(${organizations.name}) = lower(${organizationFields.name})`, isNull(organizations.archivedAt), sql`${organizations.id} <> ${row?.id ?? ""}`));
+      return { rows, possibleDuplicates };
     });
     if (!insertedRows) return;
-    const [row] = insertedRows;
-    res.status(201).json({ ...row, name: maskName(row.name, row, getViewer(req)) });
+    const [row] = insertedRows.rows ?? [];
+    if (!row) return;
+    res.status(201).json({ ...row, name: maskName(row.name, row, getViewer(req)), possibleDuplicates: insertedRows.possibleDuplicates });
 }
 router.post("/organizations", asyncHandler((req,res)=>activityCommandResponse(res,()=>createOrganizationCommand(req,res))));
 

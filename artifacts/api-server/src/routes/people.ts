@@ -852,14 +852,32 @@ export async function createPersonCommand(req: Request, res: Response, origin: M
       });
       return;
     }
-    const { newsletter, ...personFields } = body;
+    const { newsletter, email, confirmDistinct, ...personFields } = body;
     const row = await db.transaction(async (tx) => {
-      await requireMutationActor(tx, req, origin);
+      const actor = await requireMutationActor(tx, req, origin);
       if(origin==="chief-of-staff") await requireVisibleReferences(tx,req,body);
+      const normalizedEmail = email?.trim().toLowerCase();
+      if (normalizedEmail && !confirmDistinct) {
+        const [existing] = await tx.select({ id: people.id, fullName: people.fullName, firstName: people.firstName, lastName: people.lastName, anonymous: people.anonymous, ownerUserId: people.ownerUserId })
+          .from(emails).innerJoin(people, eq(people.id, emails.personId))
+          .where(and(sql`lower(trim(${emails.email})) = ${normalizedEmail}`, isNull(people.archivedAt)))
+          .limit(1);
+        if (existing) {
+          const displayName = maskName(
+            existing.fullName ?? ([existing.firstName, existing.lastName].filter(Boolean).join(" ") || "Unnamed person"),
+            existing,
+            getViewer(req),
+          );
+          throw new ActivityMutationError(409, `A person with this email already exists: ${displayName}.`, "duplicate_person");
+        }
+      }
       const [created] = await tx
         .insert(people)
         .values({ id: newId(), ...personFields })
         .returning();
+      if (created && normalizedEmail) {
+        await tx.insert(emails).values({ id: newId(), email: normalizedEmail, personId: created.id });
+      }
       if (newsletter)
         await recordNewsletterPreference(tx, {
           personId: created.id,
@@ -877,14 +895,19 @@ export async function createPersonCommand(req: Request, res: Response, origin: M
         .then((r) => r[0]);
       if (origin === "chief-of-staff" && row && !canSeeIdentity(row, getViewer(req))) throw new ActivityMutationError(403, "This change would hide the identity from Matt.");
       if (row) await auditActivityMutation(tx, req, origin, "person", undefined, row);
-      return row;
+      const possibleDuplicates = personFields.fullName
+        ? await tx.select({ id: people.id, name: people.fullName }).from(people)
+          .where(and(sql`lower(${people.fullName}) = lower(${personFields.fullName})`, isNull(people.archivedAt), sql`${people.id} <> ${created.id}`))
+        : [];
+      if (confirmDistinct) await auditActivityMutation(tx, req, origin, "person", row, row);
+      return { row, possibleDuplicates };
     });
-    if (row) {
+    if (row?.row) {
       // Push newsletter membership to Flodesk (fire-and-forget; safe + no-op
       // when Flodesk isn't configured or the person has no usable email).
-      syncPersonToFlodeskInBackground(row.id);
+      syncPersonToFlodeskInBackground(row.row.id);
     }
-    res.status(201).json(row ? maskPersonIdentity(row, getViewer(req)) : row);
+    res.status(201).json(row?.row ? { ...maskPersonIdentity(row.row, getViewer(req)), possibleDuplicates: row.possibleDuplicates } : row);
 }
 router.post("/people", asyncHandler((req, res) => activityCommandResponse(res, () => createPersonCommand(req, res))));
 

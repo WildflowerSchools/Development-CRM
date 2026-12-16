@@ -103,13 +103,20 @@ export async function saveActivityTaskInTransaction(tx: Tx, req: Request, input:
       if (!source || (source.event?.isPrivate && source.event.calendarUserId !== user.id))
         throw new ActivityMutationError(404, "Source meeting is not available.");
     }
+    if (id && body.assigneeUserId === null) {
+      throw new ActivityMutationError(400, "A task owner cannot be cleared.");
+    }
     const owner = sourceMeetingNoteId ? await resolveMeetingOwner(tx,
       body.assigneeUserId !== undefined ? body.assigneeUserId : before?.assigneeUserId) : null;
     const ownership = owner ? {
       assigneeUserId: owner.user.id,
       assignmentNeedsReview: assignmentNeedsReview || owner.assignmentNeedsReview ||
         (body.assigneeUserId === undefined && !!before?.assignmentNeedsReview),
-    } : {};
+    } : {
+      // Every non-meeting task is owned by its creator unless the caller
+      // explicitly selected another owner. Updates retain the existing owner.
+      assigneeUserId: body.assigneeUserId ?? before?.assigneeUserId ?? user.id,
+    };
     const [row] = id
       ? await tx.update(tasks).set({ ...body, ...ownership, completedAt, updatedAt: new Date() }).where(eq(tasks.id, id)).returning()
       : await tx.insert(tasks).values({ ...CreateTaskBody.parse(body), ...ownership, id: newId(), createdByUserId: user.id, completedAt }).returning();
