@@ -1,3 +1,4 @@
+-- migrate: schema requires=0303_backfill_open_task_owners.sql
 -- SCHEMA CHANGE ONLY. Run only after 0303 reports zero open_tasks_still_unowned.
 DO $$
 BEGIN

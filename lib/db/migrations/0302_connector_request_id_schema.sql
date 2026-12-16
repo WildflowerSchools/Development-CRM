@@ -1,3 +1,4 @@
+-- migrate: schema
 -- SCHEMA CHANGE ONLY. Additive, idempotent request-deduplication ledger.
 -- Do not run application backfills from this file.
 CREATE TABLE IF NOT EXISTS connector_request_deduplication (

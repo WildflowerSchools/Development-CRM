@@ -1,3 +1,4 @@
+-- migrate: data
 -- DATA CHANGE ONLY. Run after the application is published and before 0304.
 -- Idempotently assigns open, non-archived tasks with no owner.
 WITH audit_actors AS (

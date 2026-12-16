@@ -1,0 +1,6 @@
+# Production baseline adopted by the migration runner.
+#
+# Every SQL migration whose numeric prefix is 0001 through 0301 is baseline,
+# except 0297_reconciliation_match_groups.sql. The runner expands this checked-in
+# policy against the migration directory, so no historical migration is ever
+# executed automatically on first startup.

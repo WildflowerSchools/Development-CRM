@@ -5,6 +5,7 @@ import CleanupQueuePage from "@/pages/cleanup-queue";
 import FutureFunctionality from "@/pages/future-functionality";
 import PotentialDuplicatesPage from "@/pages/potential-duplicates";
 import RestrictionTextReviewPage from "@/pages/restriction-text-review";
+import DataConversionsPage from "@/pages/data-conversions";
 
 function requestedTab(fallback: string, allowed: readonly string[]): string {
   const requested = new URLSearchParams(window.location.search).get("tab");
@@ -59,7 +60,7 @@ export function AppImprovementsHub() {
     return <p role="alert">Only admins can review app improvements.</p>;
   }
 
-  const allowed = ["feedback", "future-functionality"] as const;
+  const allowed = ["feedback", "future-functionality", "data-conversions"] as const;
   return (
     <Tabs
       defaultValue={requestedTab("feedback", allowed)}
@@ -70,6 +71,7 @@ export function AppImprovementsHub() {
         <TabsTrigger value="future-functionality">
           Future Functionality
         </TabsTrigger>
+        <TabsTrigger value="data-conversions">Data conversions</TabsTrigger>
       </TabsList>
 
       <TabsContent value="feedback">
@@ -77,6 +79,9 @@ export function AppImprovementsHub() {
       </TabsContent>
       <TabsContent value="future-functionality">
         <FutureFunctionality />
+      </TabsContent>
+      <TabsContent value="data-conversions">
+        <DataConversionsPage />
       </TabsContent>
     </Tabs>
   );

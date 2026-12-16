@@ -1,3 +1,4 @@
+-- migrate: schema
 -- Reconciliation match-group foundation (docs/adr-match-groups.md).
 -- Additive only. This file is safe with psql -1.
 

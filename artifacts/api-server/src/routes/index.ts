@@ -81,6 +81,7 @@ import tripPlansRouter from "./tripPlans";
 import enrichmentRouter from "./enrichment";
 import conferenceResearchRouter from "./conferenceResearch";
 import conferencesRouter from "./conferences";
+import dataConversionsRouter from "./dataConversions";
 
 const router: IRouter = Router();
 
@@ -184,5 +185,6 @@ router.use(enrichmentRouter);
 // legacy draft-only research handler in conferencesRouter.
 router.use(conferenceResearchRouter);
 router.use(conferencesRouter);
+router.use(dataConversionsRouter);
 
 export default router;

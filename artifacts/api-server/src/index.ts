@@ -19,6 +19,7 @@ import { analyzePendingForUser } from "./lib/analyzePending";
 import { startGrantLeadSummaryScheduler } from "./lib/grantLeadSummaryScheduler";
 import { shouldStartConferenceResearchScheduler, startConferenceResearchScheduler } from "./lib/conferenceResearchWorker";
 import { startConferenceResearchProductionScheduler } from "./lib/conferenceResearchProductionScheduler";
+import { pool, runStartupSchemaMigrations } from "@workspace/db";
 
 const rawPort = process.env["PORT"];
 
@@ -34,7 +35,9 @@ if (Number.isNaN(port) || port <= 0) {
   throw new Error(`Invalid PORT value: "${rawPort}"`);
 }
 
-app.listen(port, (err) => {
+async function start(): Promise<void> {
+  await runStartupSchemaMigrations(pool, (message, fields) => logger.info(fields ?? {}, message));
+  app.listen(port, (err) => {
   if (err) {
     logger.error({ err }, "Error listening on port");
     process.exit(1);
@@ -144,4 +147,10 @@ app.listen(port, (err) => {
       );
     }
   }
+  });
+}
+
+start().catch((err) => {
+  logger.error({ err }, "Schema migration startup failed");
+  process.exit(1);
 });

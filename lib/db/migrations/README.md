@@ -1,3 +1,18 @@
+# Migration runner
+
+Every new SQL migration starts with one of these first-line headers:
+
+- `-- migrate: schema` — applied automatically when the API starts.
+- `-- migrate: data` — never applied at startup; an administrator runs it from
+  **App Improvements → Data conversions**.
+- `-- migrate: schema no-transaction` — for PostgreSQL statements that cannot
+  run in a transaction, such as `ALTER TYPE ... ADD VALUE` and
+  `CREATE INDEX CONCURRENTLY`.
+- `-- migrate: schema requires=<file.sql>` — waits without blocking startup
+  until the listed file has a journal entry.
+
+A headerless SQL file is treated as a data conversion and is never run
+automatically. Historical baseline files intentionally remain headerless.
 # Migration numbering rule
 
 Before adding a new migration file, check the highest sequence number already
