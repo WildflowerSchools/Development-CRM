@@ -11,6 +11,7 @@ import router,{handleChiefOfStaffRequest} from "./chiefOfStaffMcp";
 import { CHIEF_TOOLS } from "../lib/chiefOfStaffSchemas";
 import { CHIEF_WRITE_TOOLS } from "../lib/chiefOfStaffWrites";
 import { CHIEF_LOOKUP_TOOLS } from "../lib/chiefLookupReads";
+import { chiefActionToolsForRole } from "../lib/chiefAppActions";
 
 let server: Server,base:string;
 beforeAll(async()=>{
@@ -70,6 +71,7 @@ describe("chief-of-staff authentication and MCP surface",()=>{
       "create_pledge_allocation","update_pledge_allocation","replace_pledge_allocations",
       "create_note","update_note","archive_note",
       "create_household","update_household","add_household_member","remove_household_member",
+      ...chiefActionToolsForRole("team_member").map(t=>t.name),
     ]);
     for(const tool of CHIEF_WRITE_TOOLS) {
       expect(tool.annotations).toMatchObject({readOnlyHint:false,destructiveHint:tool.name.startsWith("archive_")||tool.name==="remove_household_member",idempotentHint:false});
@@ -140,7 +142,7 @@ describe("chief-of-staff authentication and MCP surface",()=>{
     vi.stubEnv("CHIEF_OF_STAFF_MCP_AUTH_TOKEN","unit-test-only-token");
     const headers={authorization:"Bearer unit-test-only-token","content-type":"application/json"};
     const r=await fetch(base+"/integrations/chief-of-staff/mcp",{method:"POST",headers,body:JSON.stringify(request("tools/list"))});
-    expect(r.status).toBe(200);expect((await r.json()).result.tools).toHaveLength(6+CHIEF_LOOKUP_TOOLS.length+CHIEF_WRITE_TOOLS.length);
+    expect(r.status).toBe(200);expect((await r.json()).result.tools).toHaveLength(6+CHIEF_LOOKUP_TOOLS.length+CHIEF_WRITE_TOOLS.length+chiefActionToolsForRole("team_member").length);
     for(const method of ["GET","PUT","PATCH","DELETE"]) {
       expect((await fetch(base+"/integrations/chief-of-staff/mcp",{method,headers})).status).toBe(405);
     }

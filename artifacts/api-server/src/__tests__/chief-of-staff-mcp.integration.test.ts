@@ -10,6 +10,7 @@ import chiefRouter from "../routes/chiefOfStaffMcp";
 import * as auditHelpers from "../lib/audit";
 import { CHIEF_WRITE_TOOLS } from "../lib/chiefOfStaffWrites";
 import { CHIEF_LOOKUP_TOOLS } from "../lib/chiefLookupReads";
+import { chiefActionToolsForRole } from "../lib/chiefAppActions";
 import { proveChiefIdentityWrites } from "../test/chiefIdentityProof";
 import { proveChiefArchivesAndTravel } from "../test/chiefTravelProof";
 import { proveChiefContactWrites } from "../test/chiefContactProof";
@@ -417,7 +418,7 @@ describe("chief-of-staff reader against isolated PostgreSQL",()=>{
         expect(response.status).toBe(200);
         const body=await response.json();
         expect(body.error===undefined && body.result?.isError!==true).toBe(true);
-        if(method==="tools/list")expect(body.result.tools.length).toBe(6+CHIEF_LOOKUP_TOOLS.length+CHIEF_WRITE_TOOLS.length);
+        if(method==="tools/list")expect(body.result.tools.length).toBe(6+CHIEF_LOOKUP_TOOLS.length+CHIEF_WRITE_TOOLS.length+chiefActionToolsForRole("team_member").length);
         if(method==="tools/call")expect(body.result.structuredContent.rows.length).toBe(1);
       }
       const refused=await fetch(url,{method:"POST",headers:{"content-type":"application/json"},body:"{}"});

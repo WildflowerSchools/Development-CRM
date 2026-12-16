@@ -89,6 +89,12 @@ export async function recordAudit(
   event: AuditEvent,
 ): Promise<void> {
   const actor = getAppUser(req);
+  // Screen routes invoked by the CRM connector are marked on the request, so
+  // their history says which connector tool made the change.
+  const connectorTool = (req as unknown as { chiefConnectorTool?: string }).chiefConnectorTool;
+  const metadata = connectorTool
+    ? { ...(event.metadata ?? {}), source: "chief-of-staff", tool: (event.metadata as { tool?: unknown } | null | undefined)?.tool ?? connectorTool }
+    : event.metadata ?? null;
   await exec.insert(auditLog).values({
     id: newId(),
     actorUserId: actor?.id ?? null,
@@ -97,7 +103,7 @@ export async function recordAudit(
     entityId: event.entityId,
     summary: event.summary ?? null,
     changes: event.changes && event.changes.length > 0 ? event.changes : null,
-    metadata: event.metadata ?? null,
+    metadata,
   });
 }
 
