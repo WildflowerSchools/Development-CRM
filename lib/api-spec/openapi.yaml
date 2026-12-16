@@ -1510,6 +1510,97 @@ paths:
         "403": { description: Admin required }
         "404": { $ref: "#/components/responses/NotFound" }
 
+  /admin/data-conversions:
+    get:
+      operationId: listDataConversions
+      tags: [data-conversions]
+      summary: Admin-only pending data conversions, schema files waiting on them, and recent runs.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DataConversionState" }
+        "403": { description: Admin required }
+  /admin/data-conversions/runs/{id}:
+    get:
+      operationId: getDataConversionRun
+      tags: [data-conversions]
+      summary: Admin-only detail of one data conversion run, including its result sets.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DataConversionRun" }
+        "403": { description: Admin required }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /admin/data-conversions/apply-waiting-schema:
+    post:
+      operationId: applyWaitingSchemaMigrations
+      tags: [data-conversions]
+      summary: Admin-only. Applies schema files whose required data conversions are now applied.
+      responses:
+        "200":
+          description: Applied files and the refreshed state.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApplyWaitingSchemaResult" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { description: Admin required }
+  /admin/data-conversions/{file}/dry-run:
+    post:
+      operationId: dryRunDataConversion
+      tags: [data-conversions]
+      summary: Admin-only. Runs a data conversion in a transaction, saves its result sets, then rolls back.
+      parameters:
+        - { name: file, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: The saved run.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DataConversionRunId" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { description: Admin required }
+  /admin/data-conversions/{file}/run:
+    post:
+      operationId: runDataConversion
+      tags: [data-conversions]
+      summary: Admin-only. Runs and commits a data conversion, saving its result sets.
+      parameters:
+        - { name: file, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: The saved run.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DataConversionRunId" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { description: Admin required }
+  /admin/data-conversions/{file}/mark-applied:
+    post:
+      operationId: markDataConversionApplied
+      tags: [data-conversions]
+      summary: Admin-only. Records a data conversion as already applied by hand, without running it.
+      parameters:
+        - { name: file, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/MarkDataConversionAppliedBody" }
+      responses:
+        "200":
+          description: The recorded run.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DataConversionRunId" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { description: Admin required }
+
   # ─── Email-intelligence admin console ──────────────────────────────────────
   /admin/email-intel/prompts:
     get:
@@ -14172,6 +14263,85 @@ components:
         }
 
   schemas:
+    DataConversionRunbook:
+      type: object
+      required: [name, text]
+      properties:
+        name: { type: string }
+        text: { type: string }
+    DataConversion:
+      type: object
+      required: [file, sha256, missingHeader, noTransaction, requires, transactionControl, waitingOn, blocks, runbook]
+      properties:
+        file: { type: string }
+        sha256: { type: string }
+        missingHeader: { type: boolean }
+        noTransaction: { type: boolean }
+        requires: { type: array, items: { type: string } }
+        transactionControl: { type: boolean }
+        waitingOn: { type: array, items: { type: string } }
+        blocks: { type: array, items: { type: string } }
+        runbook:
+          oneOf:
+            - { $ref: "#/components/schemas/DataConversionRunbook" }
+            - { type: "null" }
+    WaitingSchemaMigration:
+      type: object
+      required: [file, waitingOn]
+      properties:
+        file: { type: string }
+        waitingOn: { type: array, items: { type: string } }
+    DataConversionRunSummary:
+      type: object
+      required: [id, file_name, mode, started_by, started_at, status]
+      properties:
+        id: { type: string }
+        file_name: { type: string }
+        mode: { type: string, enum: [dry_run, run] }
+        started_by: { type: string }
+        started_at: { type: string, format: date-time }
+        finished_at: { type: [string, "null"], format: date-time }
+        status: { type: string, enum: [succeeded, failed, rolled_back] }
+        error: { type: [string, "null"] }
+    DataConversionResultSet:
+      type: object
+      required: [columns, rows, truncated]
+      properties:
+        columns: { type: array, items: { type: string } }
+        rows: { type: array, items: { type: object, additionalProperties: true } }
+        truncated: { type: boolean }
+    DataConversionRun:
+      allOf:
+        - { $ref: "#/components/schemas/DataConversionRunSummary" }
+        - type: object
+          required: [sha256, results]
+          properties:
+            sha256: { type: string }
+            results: { type: array, items: { $ref: "#/components/schemas/DataConversionResultSet" } }
+    DataConversionState:
+      type: object
+      required: [conversions, waitingSchema, pendingSchema, runs]
+      properties:
+        conversions: { type: array, items: { $ref: "#/components/schemas/DataConversion" } }
+        waitingSchema: { type: array, items: { $ref: "#/components/schemas/WaitingSchemaMigration" } }
+        pendingSchema: { type: array, items: { type: string } }
+        runs: { type: array, items: { $ref: "#/components/schemas/DataConversionRunSummary" } }
+    DataConversionRunId:
+      type: object
+      required: [id]
+      properties:
+        id: { type: string }
+    MarkDataConversionAppliedBody:
+      type: object
+      required: [note]
+      properties:
+        note: { type: string, minLength: 1, maxLength: 4000 }
+    ApplyWaitingSchemaResult:
+      type: object
+      required: [applied, state]
+      properties:
+        applied: { type: array, items: { type: string } }
+        state: { $ref: "#/components/schemas/DataConversionState" }
     McpJsonRpcRequest:
       type: object
       required: [jsonrpc, method]
