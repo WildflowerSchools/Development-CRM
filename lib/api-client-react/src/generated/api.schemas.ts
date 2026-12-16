@@ -12612,6 +12612,7 @@ export const EmailProposalKind = {
   thank_you_acknowledgment: 'thank_you_acknowledgment',
   wildflower_update: 'wildflower_update',
   contact_candidate: 'contact_candidate',
+  newsletter_insight: 'newsletter_insight',
 } as const;
 
 export type EmailProposalStatus = typeof EmailProposalStatus[keyof typeof EmailProposalStatus];
@@ -12674,7 +12675,49 @@ export interface ContactCandidateProposalPayload {
   [key: string]: unknown;
  }
 
-export type EmailProposalPayload = ContactCandidateProposalPayload | { [key: string]: unknown };
+export type NewsletterInsightProposalPayloadTopic = typeof NewsletterInsightProposalPayloadTopic[keyof typeof NewsletterInsightProposalPayloadTopic];
+
+
+export const NewsletterInsightProposalPayloadTopic = {
+  donor_or_funder_news: 'donor_or_funder_news',
+  federal_funding: 'federal_funding',
+  policy: 'policy',
+  research: 'research',
+  other: 'other',
+} as const;
+
+export type NewsletterInsightProposalPayloadSourceGmailIdsItem = {
+  mailboxUserId: string;
+  gmailMessageId: string;
+};
+
+export type NewsletterInsightProposalPayloadMatchedOrganizationsItem = {
+  id: string;
+  name: string;
+};
+
+export type NewsletterInsightProposalPayloadMatchedPeopleItem = {
+  id: string;
+  name: string;
+};
+
+export interface NewsletterInsightProposalPayload {
+  headline: string;
+  summary: string;
+  whyItMatters: string;
+  topic: NewsletterInsightProposalPayloadTopic;
+  /** @nullable */
+  sourceUrl?: string | null;
+  sender: string;
+  /** @nullable */
+  subject: string | null;
+  sentAt: string;
+  sourceGmailIds: NewsletterInsightProposalPayloadSourceGmailIdsItem[];
+  matchedOrganizations: NewsletterInsightProposalPayloadMatchedOrganizationsItem[];
+  matchedPeople: NewsletterInsightProposalPayloadMatchedPeopleItem[];
+}
+
+export type EmailProposalPayload = ContactCandidateProposalPayload | NewsletterInsightProposalPayload | { [key: string]: unknown };
 
 export type ProposedActionType = typeof ProposedActionType[keyof typeof ProposedActionType];
 

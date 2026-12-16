@@ -8,6 +8,7 @@ import {
   useListEmailMessages,
   useListCalendarEvents,
   useListEmailProposals,
+  useGetEmailProposalSummary,
   useListMeetingNotes,
   useListNotes,
   useListTasks,
@@ -22,6 +23,7 @@ import {
   getListEmailMessagesQueryKey,
   getListCalendarEventsQueryKey,
   getListEmailProposalsQueryKey,
+  getGetEmailProposalSummaryQueryKey,
   getListMeetingNotesQueryKey,
   getListNotesQueryKey,
   getListTasksQueryKey,
@@ -209,6 +211,7 @@ const PROPOSAL_KIND_LABEL: Record<EmailProposalKind, string> = {
   thank_you_acknowledgment: "Thank-you acknowledgment",
   wildflower_update: "Wildflower update",
   contact_candidate: "Person worth knowing",
+  newsletter_insight: "Newsletter insight",
 };
 
 const CONTACT_CANDIDATE_CATEGORY_LABEL: Record<string, string> = {
@@ -420,6 +423,12 @@ export function UnifiedActivityFeed({
       queryKey: getListEmailProposalsQueryKey(proposalParams),
     },
   });
+  const proposalSummary = useGetEmailProposalSummary({
+    query: {
+      enabled: global,
+      queryKey: getGetEmailProposalSummaryQueryKey(),
+    },
+  });
 
   // Notes + tasks support every context (person/funder/household/opp/gift).
   const noteTaskParams = {
@@ -609,11 +618,13 @@ export function UnifiedActivityFeed({
         at: r.startAt,
         row: r,
       })),
-      ...(proposals.data?.data ?? []).map<Item>((r) => ({
+      ...(proposals.data?.data ?? [])
+        .filter((r) => r.kind !== "newsletter_insight")
+        .map<Item>((r) => ({
         source: "intel",
         at: r.createdAt,
         row: r,
-      })),
+        })),
       ...(meetings.data?.data ?? []).map<Item>((r) => ({
         source: "meeting",
         at: r.meetingDate,
@@ -673,6 +684,7 @@ export function UnifiedActivityFeed({
         cals.isLoading ||
         meetings.isLoading)) ||
     (proposalsEnabled && proposals.isLoading) ||
+    (global && proposalSummary.isLoading) ||
     (mediaEnabled && media.isLoading);
 
   const counts = useMemo(() => {
@@ -682,7 +694,22 @@ export function UnifiedActivityFeed({
       interaction: relationScoped ? (ints.data?.pagination.total ?? 0) : 0,
       email: relationScoped ? (emails.data?.pagination.total ?? 0) : 0,
       calendar: relationScoped ? (cals.data?.pagination.total ?? 0) : 0,
-      intel: proposalsEnabled ? (proposals.data?.pagination.total ?? 0) : 0,
+      intel: proposalsEnabled
+        ? Math.max(
+            0,
+            (proposals.data?.pagination.total ?? 0) -
+              (global
+                ? (proposalSummary.data?.byKind.find(
+                    (entry) => entry.kind === "newsletter_insight",
+                  )?.pending ?? 0)
+                : 0),
+          ) +
+            (global
+              ? (proposalSummary.data?.byKind.find(
+                  (entry) => entry.kind === "newsletter_insight",
+                )?.pending ?? 0)
+              : 0)
+        : 0,
       meeting: relationScoped ? (meetings.data?.pagination.total ?? 0) : 0,
       media: mediaEnabled ? (media.data?.pagination.total ?? 0) : 0,
     };
@@ -694,6 +721,7 @@ export function UnifiedActivityFeed({
     emails.data,
     cals.data,
     proposals.data,
+    proposalSummary.data,
     meetings.data,
     media.data,
     relationScoped,
@@ -872,6 +900,24 @@ export function UnifiedActivityFeed({
             const isActive =
               (c.key === "all" && activeSource === null) ||
               c.key === activeSource;
+            if (global && c.key === "intel") {
+              return (
+                <Link
+                  key={c.key}
+                  href="/email-intelligence?kind=newsletter_insight"
+                  className={cn(
+                    "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition-colors",
+                    "border-border bg-background text-muted-foreground hover:bg-muted",
+                  )}
+                  data-testid="activity-source-intel"
+                >
+                  <span>{c.label}</span>
+                  <span className="rounded-full bg-muted px-1.5 text-[10px] tabular-nums">
+                    {c.count}
+                  </span>
+                </Link>
+              );
+            }
             return (
               <button
                 key={c.key}

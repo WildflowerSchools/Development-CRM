@@ -89,6 +89,7 @@ const PROPOSAL_KIND_LABEL: Record<EmailProposalKind, string> = {
   thank_you_acknowledgment: "Thank-you acknowledgment",
   wildflower_update: "Wildflower update",
   contact_candidate: "Person worth knowing",
+  newsletter_insight: "Newsletter insight",
 };
 
 function InteractionIcon({ kind }: { kind: InteractionKind }) {

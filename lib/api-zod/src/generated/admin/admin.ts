@@ -200,7 +200,7 @@ export const adminListEmailIntelFeedbackQueryPageMin = 1;
 
 
 export const AdminListEmailIntelFeedbackQueryParams = zod.object({
-  "kind": zod.enum(['linkedin_job_change', 'auto_responder_move', 'bounce_invalid', 'bounce_soft', 'signature_update', 'grant_opportunity', 'thank_you_acknowledgment', 'wildflower_update', 'contact_candidate']).optional(),
+  "kind": zod.enum(['linkedin_job_change', 'auto_responder_move', 'bounce_invalid', 'bounce_soft', 'signature_update', 'grant_opportunity', 'thank_you_acknowledgment', 'wildflower_update', 'contact_candidate', 'newsletter_insight']).optional(),
   "status": zod.enum(['pending', 'applied', 'rejected', 'ignored']).optional(),
   "reviewerSource": zod.enum(['all', 'real']).default(adminListEmailIntelFeedbackQueryReviewerSourceDefault).describe('Filter the feed by who resolved each proposal. `all` (default) returns every resolved proposal. `real` excludes feedback authored by automated test accounts (the "Test Dev"/"Test Admin" users auto-provisioned during end-to-end test runs), leaving only feedback from real human reviewers.\n'),
   "limit": zod.coerce.number().int().min(adminListEmailIntelFeedbackQueryLimitMin).max(adminListEmailIntelFeedbackQueryLimitMax).default(adminListEmailIntelFeedbackQueryLimitDefault),
@@ -210,7 +210,7 @@ export const AdminListEmailIntelFeedbackQueryParams = zod.object({
 export const AdminListEmailIntelFeedbackResponse = zod.object({
   "data": zod.array(zod.object({
   "id": zod.string(),
-  "kind": zod.enum(['linkedin_job_change', 'auto_responder_move', 'bounce_invalid', 'bounce_soft', 'signature_update', 'grant_opportunity', 'thank_you_acknowledgment', 'wildflower_update', 'contact_candidate']),
+  "kind": zod.enum(['linkedin_job_change', 'auto_responder_move', 'bounce_invalid', 'bounce_soft', 'signature_update', 'grant_opportunity', 'thank_you_acknowledgment', 'wildflower_update', 'contact_candidate', 'newsletter_insight']),
   "status": zod.enum(['pending', 'applied', 'rejected', 'ignored']),
   "reviewerNote": zod.string().nullish(),
   "mailboxUserId": zod.string(),

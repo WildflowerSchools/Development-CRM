@@ -18,7 +18,7 @@ export const listEmailProposalsQueryPageMin = 1;
 
 
 export const ListEmailProposalsQueryParams = zod.object({
-  "kind": zod.enum(['linkedin_job_change', 'auto_responder_move', 'bounce_invalid', 'bounce_soft', 'signature_update', 'grant_opportunity', 'thank_you_acknowledgment', 'wildflower_update', 'contact_candidate']).optional(),
+  "kind": zod.enum(['linkedin_job_change', 'auto_responder_move', 'bounce_invalid', 'bounce_soft', 'signature_update', 'grant_opportunity', 'thank_you_acknowledgment', 'wildflower_update', 'contact_candidate', 'newsletter_insight']).optional(),
   "status": zod.enum(['pending', 'applied', 'rejected', 'ignored']).optional(),
   "mailboxUserId": zod.coerce.string().optional(),
   "allMailboxes": zod.coerce.boolean().optional().describe('Admin-only: when true, list proposals across ALL synced mailboxes (each row carries mailboxUserName). Ignored for non-admins — they only ever see their own mailbox.'),
@@ -41,7 +41,7 @@ export const ListEmailProposalsResponse = zod.object({
   "id": zod.string(),
   "mailboxUserId": zod.string(),
   "mailboxUserName": zod.string().nullish().describe('Denormalized display name of the mailbox user.'),
-  "kind": zod.enum(['linkedin_job_change', 'auto_responder_move', 'bounce_invalid', 'bounce_soft', 'signature_update', 'grant_opportunity', 'thank_you_acknowledgment', 'wildflower_update', 'contact_candidate']),
+  "kind": zod.enum(['linkedin_job_change', 'auto_responder_move', 'bounce_invalid', 'bounce_soft', 'signature_update', 'grant_opportunity', 'thank_you_acknowledgment', 'wildflower_update', 'contact_candidate', 'newsletter_insight']),
   "status": zod.enum(['pending', 'applied', 'rejected', 'ignored']),
   "sourceMessageId": zod.string().nullish(),
   "targetPersonId": zod.string().nullish(),
@@ -69,6 +69,27 @@ export const ListEmailProposalsResponse = zod.object({
   "sentAt": zod.iso.datetime({"offset":true}),
   "excerpt": zod.string().nullish(),
   "signatureBlock": zod.string().nullish()
+}))
+}),zod.object({
+  "headline": zod.string(),
+  "summary": zod.string(),
+  "whyItMatters": zod.string(),
+  "topic": zod.enum(['donor_or_funder_news', 'federal_funding', 'policy', 'research', 'other']),
+  "sourceUrl": zod.string().nullish(),
+  "sender": zod.string(),
+  "subject": zod.string().nullable(),
+  "sentAt": zod.iso.datetime({"offset":true}),
+  "sourceGmailIds": zod.array(zod.object({
+  "mailboxUserId": zod.string(),
+  "gmailMessageId": zod.string()
+})),
+  "matchedOrganizations": zod.array(zod.object({
+  "id": zod.string(),
+  "name": zod.string()
+})),
+  "matchedPeople": zod.array(zod.object({
+  "id": zod.string(),
+  "name": zod.string()
 }))
 }),zod.record(zod.string(), zod.unknown())]),
   "proposedActions": zod.array(zod.looseObject({
@@ -100,7 +121,7 @@ export const ListEmailProposalsResponse = zod.object({
 
 export const GetEmailProposalSummaryResponse = zod.object({
   "byKind": zod.array(zod.object({
-  "kind": zod.enum(['linkedin_job_change', 'auto_responder_move', 'bounce_invalid', 'bounce_soft', 'signature_update', 'grant_opportunity', 'thank_you_acknowledgment', 'wildflower_update', 'contact_candidate']),
+  "kind": zod.enum(['linkedin_job_change', 'auto_responder_move', 'bounce_invalid', 'bounce_soft', 'signature_update', 'grant_opportunity', 'thank_you_acknowledgment', 'wildflower_update', 'contact_candidate', 'newsletter_insight']),
   "pending": zod.int()
 })),
   "totalPending": zod.int()
@@ -127,7 +148,7 @@ export const AcceptEmailProposalResponse = zod.object({
   "id": zod.string(),
   "mailboxUserId": zod.string(),
   "mailboxUserName": zod.string().nullish().describe('Denormalized display name of the mailbox user.'),
-  "kind": zod.enum(['linkedin_job_change', 'auto_responder_move', 'bounce_invalid', 'bounce_soft', 'signature_update', 'grant_opportunity', 'thank_you_acknowledgment', 'wildflower_update', 'contact_candidate']),
+  "kind": zod.enum(['linkedin_job_change', 'auto_responder_move', 'bounce_invalid', 'bounce_soft', 'signature_update', 'grant_opportunity', 'thank_you_acknowledgment', 'wildflower_update', 'contact_candidate', 'newsletter_insight']),
   "status": zod.enum(['pending', 'applied', 'rejected', 'ignored']),
   "sourceMessageId": zod.string().nullish(),
   "targetPersonId": zod.string().nullish(),
@@ -155,6 +176,27 @@ export const AcceptEmailProposalResponse = zod.object({
   "sentAt": zod.iso.datetime({"offset":true}),
   "excerpt": zod.string().nullish(),
   "signatureBlock": zod.string().nullish()
+}))
+}),zod.object({
+  "headline": zod.string(),
+  "summary": zod.string(),
+  "whyItMatters": zod.string(),
+  "topic": zod.enum(['donor_or_funder_news', 'federal_funding', 'policy', 'research', 'other']),
+  "sourceUrl": zod.string().nullish(),
+  "sender": zod.string(),
+  "subject": zod.string().nullable(),
+  "sentAt": zod.iso.datetime({"offset":true}),
+  "sourceGmailIds": zod.array(zod.object({
+  "mailboxUserId": zod.string(),
+  "gmailMessageId": zod.string()
+})),
+  "matchedOrganizations": zod.array(zod.object({
+  "id": zod.string(),
+  "name": zod.string()
+})),
+  "matchedPeople": zod.array(zod.object({
+  "id": zod.string(),
+  "name": zod.string()
 }))
 }),zod.record(zod.string(), zod.unknown())]),
   "proposedActions": zod.array(zod.looseObject({
@@ -197,7 +239,7 @@ export const RejectEmailProposalResponse = zod.object({
   "id": zod.string(),
   "mailboxUserId": zod.string(),
   "mailboxUserName": zod.string().nullish().describe('Denormalized display name of the mailbox user.'),
-  "kind": zod.enum(['linkedin_job_change', 'auto_responder_move', 'bounce_invalid', 'bounce_soft', 'signature_update', 'grant_opportunity', 'thank_you_acknowledgment', 'wildflower_update', 'contact_candidate']),
+  "kind": zod.enum(['linkedin_job_change', 'auto_responder_move', 'bounce_invalid', 'bounce_soft', 'signature_update', 'grant_opportunity', 'thank_you_acknowledgment', 'wildflower_update', 'contact_candidate', 'newsletter_insight']),
   "status": zod.enum(['pending', 'applied', 'rejected', 'ignored']),
   "sourceMessageId": zod.string().nullish(),
   "targetPersonId": zod.string().nullish(),
@@ -225,6 +267,27 @@ export const RejectEmailProposalResponse = zod.object({
   "sentAt": zod.iso.datetime({"offset":true}),
   "excerpt": zod.string().nullish(),
   "signatureBlock": zod.string().nullish()
+}))
+}),zod.object({
+  "headline": zod.string(),
+  "summary": zod.string(),
+  "whyItMatters": zod.string(),
+  "topic": zod.enum(['donor_or_funder_news', 'federal_funding', 'policy', 'research', 'other']),
+  "sourceUrl": zod.string().nullish(),
+  "sender": zod.string(),
+  "subject": zod.string().nullable(),
+  "sentAt": zod.iso.datetime({"offset":true}),
+  "sourceGmailIds": zod.array(zod.object({
+  "mailboxUserId": zod.string(),
+  "gmailMessageId": zod.string()
+})),
+  "matchedOrganizations": zod.array(zod.object({
+  "id": zod.string(),
+  "name": zod.string()
+})),
+  "matchedPeople": zod.array(zod.object({
+  "id": zod.string(),
+  "name": zod.string()
 }))
 }),zod.record(zod.string(), zod.unknown())]),
   "proposedActions": zod.array(zod.looseObject({
@@ -266,7 +329,7 @@ export const RetryEmailProposalResponse = zod.object({
   "id": zod.string(),
   "mailboxUserId": zod.string(),
   "mailboxUserName": zod.string().nullish().describe('Denormalized display name of the mailbox user.'),
-  "kind": zod.enum(['linkedin_job_change', 'auto_responder_move', 'bounce_invalid', 'bounce_soft', 'signature_update', 'grant_opportunity', 'thank_you_acknowledgment', 'wildflower_update', 'contact_candidate']),
+  "kind": zod.enum(['linkedin_job_change', 'auto_responder_move', 'bounce_invalid', 'bounce_soft', 'signature_update', 'grant_opportunity', 'thank_you_acknowledgment', 'wildflower_update', 'contact_candidate', 'newsletter_insight']),
   "status": zod.enum(['pending', 'applied', 'rejected', 'ignored']),
   "sourceMessageId": zod.string().nullish(),
   "targetPersonId": zod.string().nullish(),
@@ -294,6 +357,27 @@ export const RetryEmailProposalResponse = zod.object({
   "sentAt": zod.iso.datetime({"offset":true}),
   "excerpt": zod.string().nullish(),
   "signatureBlock": zod.string().nullish()
+}))
+}),zod.object({
+  "headline": zod.string(),
+  "summary": zod.string(),
+  "whyItMatters": zod.string(),
+  "topic": zod.enum(['donor_or_funder_news', 'federal_funding', 'policy', 'research', 'other']),
+  "sourceUrl": zod.string().nullish(),
+  "sender": zod.string(),
+  "subject": zod.string().nullable(),
+  "sentAt": zod.iso.datetime({"offset":true}),
+  "sourceGmailIds": zod.array(zod.object({
+  "mailboxUserId": zod.string(),
+  "gmailMessageId": zod.string()
+})),
+  "matchedOrganizations": zod.array(zod.object({
+  "id": zod.string(),
+  "name": zod.string()
+})),
+  "matchedPeople": zod.array(zod.object({
+  "id": zod.string(),
+  "name": zod.string()
 }))
 }),zod.record(zod.string(), zod.unknown())]),
   "proposedActions": zod.array(zod.looseObject({
@@ -343,7 +427,7 @@ export const ReviseEmailProposalResponse = zod.object({
   "id": zod.string(),
   "mailboxUserId": zod.string(),
   "mailboxUserName": zod.string().nullish().describe('Denormalized display name of the mailbox user.'),
-  "kind": zod.enum(['linkedin_job_change', 'auto_responder_move', 'bounce_invalid', 'bounce_soft', 'signature_update', 'grant_opportunity', 'thank_you_acknowledgment', 'wildflower_update', 'contact_candidate']),
+  "kind": zod.enum(['linkedin_job_change', 'auto_responder_move', 'bounce_invalid', 'bounce_soft', 'signature_update', 'grant_opportunity', 'thank_you_acknowledgment', 'wildflower_update', 'contact_candidate', 'newsletter_insight']),
   "status": zod.enum(['pending', 'applied', 'rejected', 'ignored']),
   "sourceMessageId": zod.string().nullish(),
   "targetPersonId": zod.string().nullish(),
@@ -371,6 +455,27 @@ export const ReviseEmailProposalResponse = zod.object({
   "sentAt": zod.iso.datetime({"offset":true}),
   "excerpt": zod.string().nullish(),
   "signatureBlock": zod.string().nullish()
+}))
+}),zod.object({
+  "headline": zod.string(),
+  "summary": zod.string(),
+  "whyItMatters": zod.string(),
+  "topic": zod.enum(['donor_or_funder_news', 'federal_funding', 'policy', 'research', 'other']),
+  "sourceUrl": zod.string().nullish(),
+  "sender": zod.string(),
+  "subject": zod.string().nullable(),
+  "sentAt": zod.iso.datetime({"offset":true}),
+  "sourceGmailIds": zod.array(zod.object({
+  "mailboxUserId": zod.string(),
+  "gmailMessageId": zod.string()
+})),
+  "matchedOrganizations": zod.array(zod.object({
+  "id": zod.string(),
+  "name": zod.string()
+})),
+  "matchedPeople": zod.array(zod.object({
+  "id": zod.string(),
+  "name": zod.string()
 }))
 }),zod.record(zod.string(), zod.unknown())]),
   "proposedActions": zod.array(zod.looseObject({
@@ -412,7 +517,7 @@ export const ReopenEmailProposalResponse = zod.object({
   "id": zod.string(),
   "mailboxUserId": zod.string(),
   "mailboxUserName": zod.string().nullish().describe('Denormalized display name of the mailbox user.'),
-  "kind": zod.enum(['linkedin_job_change', 'auto_responder_move', 'bounce_invalid', 'bounce_soft', 'signature_update', 'grant_opportunity', 'thank_you_acknowledgment', 'wildflower_update', 'contact_candidate']),
+  "kind": zod.enum(['linkedin_job_change', 'auto_responder_move', 'bounce_invalid', 'bounce_soft', 'signature_update', 'grant_opportunity', 'thank_you_acknowledgment', 'wildflower_update', 'contact_candidate', 'newsletter_insight']),
   "status": zod.enum(['pending', 'applied', 'rejected', 'ignored']),
   "sourceMessageId": zod.string().nullish(),
   "targetPersonId": zod.string().nullish(),
@@ -440,6 +545,27 @@ export const ReopenEmailProposalResponse = zod.object({
   "sentAt": zod.iso.datetime({"offset":true}),
   "excerpt": zod.string().nullish(),
   "signatureBlock": zod.string().nullish()
+}))
+}),zod.object({
+  "headline": zod.string(),
+  "summary": zod.string(),
+  "whyItMatters": zod.string(),
+  "topic": zod.enum(['donor_or_funder_news', 'federal_funding', 'policy', 'research', 'other']),
+  "sourceUrl": zod.string().nullish(),
+  "sender": zod.string(),
+  "subject": zod.string().nullable(),
+  "sentAt": zod.iso.datetime({"offset":true}),
+  "sourceGmailIds": zod.array(zod.object({
+  "mailboxUserId": zod.string(),
+  "gmailMessageId": zod.string()
+})),
+  "matchedOrganizations": zod.array(zod.object({
+  "id": zod.string(),
+  "name": zod.string()
+})),
+  "matchedPeople": zod.array(zod.object({
+  "id": zod.string(),
+  "name": zod.string()
 }))
 }),zod.record(zod.string(), zod.unknown())]),
   "proposedActions": zod.array(zod.looseObject({

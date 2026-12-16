@@ -319,6 +319,31 @@ router.post(
         if (!accepted) return undefined;
         return { proposal: accepted, applyResults: [] as ApplyActionResult[] };
       }
+      // Newsletter insights are review-only. They are materialized with no
+      // proposed actions, so accepting one simply acknowledges it; never send
+      // their untrusted newsletter payload through the action dispatcher.
+      if (candidateForAcceptance?.kind === "newsletter_insight") {
+        const [accepted] = await tx
+          .update(emailProposals)
+          .set({
+            status: "applied",
+            resolvedAt: new Date(),
+            resolvedByUserId: user.id,
+            ...(reviewerNote
+              ? { reviewerNote: appendReviewerNoteSql(reviewerNote) }
+              : {}),
+            updatedAt: new Date(),
+          })
+          .where(
+            and(
+              ...proposalMutationScope(user, proposalId),
+              eq(emailProposals.status, "pending"),
+            ),
+          )
+          .returning();
+        if (!accepted) return undefined;
+        return { proposal: accepted, applyResults: [] as ApplyActionResult[] };
+      }
       const [claimed] = await tx
         .update(emailProposals)
         .set({

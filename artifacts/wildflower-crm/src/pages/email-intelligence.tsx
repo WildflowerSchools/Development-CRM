@@ -56,7 +56,8 @@ type Kind =
   | "bounce_soft"
   | "signature_update"
   | "thank_you_acknowledgment"
-  | "contact_candidate";
+  | "contact_candidate"
+  | "newsletter_insight";
 
 const KIND_TABS: { value: Kind; label: string }[] = [
   { value: "linkedin_job_change", label: "Job changes" },
@@ -66,6 +67,7 @@ const KIND_TABS: { value: Kind; label: string }[] = [
   { value: "signature_update", label: "Contact updates" },
   { value: "thank_you_acknowledgment", label: "Thank-you acks" },
   { value: "contact_candidate", label: "People worth knowing" },
+  { value: "newsletter_insight", label: "Newsletter insights" },
 ];
 
 const UNRECOGNIZED_TAB = "unrecognized";
@@ -443,9 +445,14 @@ function ProposalList({
   const orderedRows =
     kind === "contact_candidate"
       ? sortContactCandidatesByScore(rows)
+      : kind === "newsletter_insight"
+        ? sortNewsletterInsightsBySentAt(rows)
       : rows;
   const retriable = rows.filter(
-    (proposal) => proposal.kind !== "contact_candidate" && isRetriable(proposal),
+    (proposal) =>
+      proposal.kind !== "contact_candidate" &&
+      proposal.kind !== "newsletter_insight" &&
+      isRetriable(proposal),
   );
   if (rows.length === 0) {
     return (
@@ -579,6 +586,30 @@ function ProposalList({
                 Dismiss
               </Button>
             </div>
+          ) : kind === "newsletter_insight" ? (
+            <div className="px-6 pb-3 flex flex-wrap items-center gap-2">
+              <Button
+                size="sm"
+                className="h-8 bg-green-600 text-white hover:bg-green-700"
+                disabled={accept.isPending}
+                onClick={() => accept.mutate(newsletterInsightAcceptVariables(p.id))}
+                data-testid={`btn-mark-useful-newsletter-insight-${p.id}`}
+              >
+                <Check className="h-4 w-4 mr-1.5" />
+                Mark useful
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-8 border-red-600/40 text-red-600 hover:bg-red-50 hover:text-red-700"
+                disabled={reject.isPending}
+                onClick={() => reject.mutate(newsletterInsightDismissVariables(p.id))}
+                data-testid={`btn-dismiss-newsletter-insight-${p.id}`}
+              >
+                <X className="h-4 w-4 mr-1.5" />
+                Dismiss
+              </Button>
+            </div>
           ) : (
           <div className="px-6 pb-3 flex flex-wrap items-center gap-x-2 gap-y-2">
             {/* Positive group */}
@@ -681,9 +712,14 @@ function ProposalList({
           <CardContent>
             {kind === "contact_candidate" ? (
               <ContactCandidateDetail proposal={p} />
+            ) : kind === "newsletter_insight" ? (
+              <NewsletterInsightDetail proposal={p} />
             ) : (
               <>
-                <ProposalDetail kind={kind} payload={p.payload ?? {}} />
+                <ProposalDetail
+                  kind={kind}
+                  payload={(p.payload ?? {}) as Record<string, unknown>}
+                />
                 <ProposedActionsBlock
               proposalId={p.id}
               actions={(p.proposedActions ?? []) as ProposedActionView[]}
@@ -982,6 +1018,148 @@ export function contactCandidateAcceptVariables(
 
 export const CONTACT_CANDIDATE_DISMISS_CONFIRMATION =
   "Dismiss and never suggest this sender again?";
+
+export type NewsletterInsightPayload = {
+  headline: string;
+  summary: string;
+  whyItMatters: string;
+  topic: string;
+  sourceUrl?: string | null;
+  sender: string;
+  subject?: string | null;
+  sentAt: string;
+  sourceGmailIds: Array<{ mailboxUserId: string; gmailMessageId: string }>;
+  matchedOrganizations: Array<{ id: string; name: string }>;
+  matchedPeople: Array<{ id: string; name: string }>;
+};
+
+const NEWSLETTER_TOPIC_LABEL: Record<string, string> = {
+  donor_or_funder_news: "Donor or funder news",
+  federal_funding: "Federal funding",
+  policy: "Policy",
+  research: "Research",
+  other: "Other",
+};
+
+export function newsletterInsightPayload(
+  proposal: { kind: string; payload?: unknown },
+): NewsletterInsightPayload | null {
+  if (proposal.kind !== "newsletter_insight" || !proposal.payload) return null;
+  const payload = proposal.payload as Partial<NewsletterInsightPayload>;
+  return typeof payload.headline === "string" &&
+    typeof payload.summary === "string" &&
+    typeof payload.whyItMatters === "string" &&
+    typeof payload.topic === "string" &&
+    typeof payload.sender === "string" &&
+    typeof payload.sentAt === "string" &&
+    Array.isArray(payload.matchedOrganizations) &&
+    Array.isArray(payload.matchedPeople)
+    ? (payload as NewsletterInsightPayload)
+    : null;
+}
+
+export function sortNewsletterInsightsBySentAt<T extends {
+  kind: string;
+  emailSentAt?: string | null;
+  payload?: unknown;
+}>(proposals: T[]): T[] {
+  return [...proposals].sort((a, b) => {
+    const aPayload = newsletterInsightPayload(a);
+    const bPayload = newsletterInsightPayload(b);
+    const aSent = a.emailSentAt ?? aPayload?.sentAt ?? "";
+    const bSent = b.emailSentAt ?? bPayload?.sentAt ?? "";
+    return bSent.localeCompare(aSent);
+  });
+}
+
+export function newsletterInsightAcceptVariables(proposalId: string) {
+  return { id: proposalId, data: {} };
+}
+
+export function newsletterInsightDismissVariables(proposalId: string) {
+  return { id: proposalId, data: {} };
+}
+
+export function isSafeExternalUrl(value: string | null | undefined): value is string {
+  if (!value) return false;
+  try {
+    const url = new URL(value);
+    return url.protocol === "http:" || url.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+export function NewsletterInsightDetail({
+  proposal,
+}: {
+  proposal: { kind: string; payload?: unknown };
+}) {
+  const payload = newsletterInsightPayload(proposal);
+  if (!payload) return null;
+  const sourceDate = new Date(payload.sentAt);
+  return (
+    <div className="space-y-3" data-testid="newsletter-insight-detail">
+      <div className="flex flex-wrap items-center gap-2">
+        <Badge variant="secondary">
+          {NEWSLETTER_TOPIC_LABEL[payload.topic] ?? payload.topic}
+        </Badge>
+      </div>
+      <div className="space-y-1.5 text-sm">
+        <p className="font-semibold">{payload.headline}</p>
+        <p className="whitespace-pre-wrap text-muted-foreground">{payload.summary}</p>
+        <p>
+          <span className="font-medium">Why it matters: </span>
+          <span className="text-muted-foreground">{payload.whyItMatters}</span>
+        </p>
+        <p className="text-xs text-muted-foreground">
+          {payload.sender}
+          {payload.subject ? ` · ${payload.subject}` : ""}
+          {!Number.isNaN(sourceDate.valueOf())
+            ? ` · ${sourceDate.toLocaleDateString()}`
+            : ""}
+        </p>
+      </div>
+      {isSafeExternalUrl(payload.sourceUrl) ? (
+        <a
+          href={payload.sourceUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex items-center gap-1 text-sm text-primary hover:underline"
+          data-testid="link-newsletter-insight-source"
+        >
+          Open source <ExternalLink className="h-3.5 w-3.5" />
+        </a>
+      ) : null}
+      {payload.matchedOrganizations.length || payload.matchedPeople.length ? (
+        <div className="flex flex-wrap gap-2">
+          {payload.matchedOrganizations.map((organization) => (
+            <Link
+              key={`org-${organization.id}`}
+              href={`/funding-entities/${organization.id}`}
+              className="inline-flex"
+            >
+              <Badge variant="outline" className="cursor-pointer">
+                {organization.name}
+              </Badge>
+            </Link>
+          ))}
+          {payload.matchedPeople.map((person) => (
+            <Link
+              key={`person-${person.id}`}
+              href={`/individuals/${person.id}`}
+              className="inline-flex"
+            >
+              <Badge variant="outline" className="cursor-pointer">
+                {person.name}
+              </Badge>
+            </Link>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
 
 function ContactCandidateDetail({
   proposal,
@@ -1439,7 +1617,7 @@ function summarizeProposal(p: {
   kind: string;
   subjectName?: string | null;
   subjectEmail?: string | null;
-  payload?: Record<string, unknown>;
+  payload?: unknown;
 }): string {
   const payload = (p.payload ?? {}) as Record<string, unknown>;
   switch (p.kind) {
@@ -1471,6 +1649,8 @@ function summarizeProposal(p: {
       if (amount) parts.push(`($${amount.toLocaleString()})`);
       return parts.join(" ");
     }
+    case "newsletter_insight":
+      return (payload.headline as string | undefined) ?? "Newsletter insight";
     default:
       return p.subjectName ?? p.subjectEmail ?? p.kind;
   }

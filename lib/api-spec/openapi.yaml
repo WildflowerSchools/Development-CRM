@@ -27580,6 +27580,7 @@ components:
           thank_you_acknowledgment,
           wildflower_update,
           contact_candidate,
+           newsletter_insight,
         ]
     EmailProposalStatus:
       type: string
@@ -27627,6 +27628,7 @@ components:
         payload:
           anyOf:
             - { $ref: "#/components/schemas/ContactCandidateProposalPayload" }
+            - { $ref: "#/components/schemas/NewsletterInsightProposalPayload" }
             - { type: object, additionalProperties: true }
         proposedActions:
           {
@@ -27737,6 +27739,45 @@ components:
           type: string
           nullable: true
           description: Required only when accepting a contact_candidate after the reviewer has created the person through the normal form.
+    NewsletterInsightProposalPayload:
+      type: object
+      required:
+        [headline, summary, whyItMatters, topic, sender, subject, sentAt, sourceGmailIds, matchedOrganizations, matchedPeople]
+      properties:
+        headline: { type: string }
+        summary: { type: string }
+        whyItMatters: { type: string }
+        topic:
+          type: string
+          enum: [donor_or_funder_news, federal_funding, policy, research, other]
+        sourceUrl: { type: [string, "null"] }
+        sender: { type: string }
+        subject: { type: [string, "null"] }
+        sentAt: { type: string, format: date-time }
+        sourceGmailIds:
+          type: array
+          items:
+            type: object
+            required: [mailboxUserId, gmailMessageId]
+            properties:
+              mailboxUserId: { type: string }
+              gmailMessageId: { type: string }
+        matchedOrganizations:
+          type: array
+          items:
+            type: object
+            required: [id, name]
+            properties:
+              id: { type: string }
+              name: { type: string }
+        matchedPeople:
+          type: array
+          items:
+            type: object
+            required: [id, name]
+            properties:
+              id: { type: string }
+              name: { type: string }
     RejectEmailProposalBody:
       # Optional reviewer feedback captured at reject time. The whole
       # body is optional so existing clients that POST with no body keep
