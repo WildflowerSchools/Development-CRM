@@ -65,10 +65,14 @@ the new read authority.
 
 1. Add group tables and read-only derivation/endpoints (this step).
 2. Convert old link evidence to groups with an idempotent, reviewable data
-   migration. `0298_reconciliation_match_groups_conversion.sql` ranks
-   source-link claims, deposit/component facts, payout pairs, and unit→gift
-   facts by specificity; its psql output records the kept group and every
-   dropped candidate for each conflict.
+   migration. `0298_reconciliation_match_groups_conversion.sql` builds
+   connected components across source links, deposit/component facts, payout
+   pairs, and unit→gift facts. This preserves multi-deposit gifts and brings
+   charge-funded gifts into their Stripe payout group. For databases that ran
+   the earlier conversion, `0299_rebuild_reconciliation_match_group_components.sql`
+   archives only untouched conversion output and rebuilds it by the same rule.
+   Both conversions report exclusion-versus-fundraising conflicts, oversized
+   components, and any conversion group preserved because a user changed it.
 3. Add match-group writes and move reconciliation work to the approved
    connector workflow.
 4. Flip reports and exports to the group derivation after parity verification.
