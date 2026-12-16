@@ -727,13 +727,14 @@ export async function createOrganizationCommand(req: Request, res: Response, ori
         throw error;
       });
       const row = rows?.[0];
-      if (origin === "chief-of-staff" && row && !canSeeIdentity(row,getViewer(req))) throw new ActivityMutationError(403,"This change would hide the identity from Matt.");
+      if (origin === "chief-of-staff" && row && !canSeeIdentity(row,getViewer(req))) throw new ActivityMutationError(403,"This change would hide the identity from you.");
       if (row) await auditActivityMutation(
         tx, req, origin, "organization", undefined, row, undefined, undefined,
         confirmDistinct ? { confirmDistinct: true } : undefined,
       );
-      const possibleDuplicates = await tx.select({ id: organizations.id, name: organizations.name }).from(organizations)
-        .where(and(sql`lower(${organizations.name}) = lower(${organizationFields.name})`, isNull(organizations.archivedAt), sql`${organizations.id} <> ${row?.id ?? ""}`));
+      const possibleDuplicates = (await tx.select({ id: organizations.id, name: organizations.name, anonymous: organizations.anonymous, ownerUserId: organizations.ownerUserId }).from(organizations)
+        .where(and(sql`lower(${organizations.name}) = lower(${organizationFields.name})`, isNull(organizations.archivedAt), sql`${organizations.id} <> ${row?.id ?? ""}`)))
+        .map(({ anonymous, ownerUserId, ...dup }) => ({ ...dup, name: maskName(dup.name, { anonymous, ownerUserId }, getViewer(req)) }));
       return { rows, possibleDuplicates };
     });
     if (!insertedRows) return;
@@ -784,7 +785,7 @@ export async function updateOrganizationCommand(req: Request, res: Response, ori
       if (origin==="chief-of-staff") {
         if(!auditBefore || auditBefore.archivedAt || !canSeeIdentity(auditBefore,getViewer(req))) throw new ActivityMutationError(404,"Organization not found.");
         guardConnectorEdit(body,auditBefore);
-        if(!canSeeIdentity({...auditBefore,...body},getViewer(req))) throw new ActivityMutationError(403,"This change would hide the identity from Matt.");
+        if(!canSeeIdentity({...auditBefore,...body},getViewer(req))) throw new ActivityMutationError(403,"This change would hide the identity from you.");
       }
       const before=needsTracking?auditBefore:undefined;
       const updatedRows = await tx

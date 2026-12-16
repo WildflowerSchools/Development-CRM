@@ -9,8 +9,10 @@ import {
   conferenceTypes,
   connectorRequestDeduplication,
   emails,
+  households,
   interactions,
   meetingNotes,
+  notes,
   opportunitiesAndPledges,
   organizations,
   people,
@@ -32,6 +34,7 @@ import { archiveCommands,archiveSchemas } from "./chiefArchiveCommands";
 import { travelCommands,travelSchemas } from "./chiefTravelCommands";
 import { contactCommands,contactOwnerLink,contactSchemas } from "./chiefContactCommands";
 import { opportunityCommands,opportunitySchemas } from "./chiefOpportunityCommands";
+import { NOTE_HOUSEHOLD_DESCRIPTIONS,noteHouseholdCommands,noteHouseholdSchemas } from "./chiefNoteHouseholdCommands";
 import { getAppUser } from "./appRequest";
 import { logger } from "./logger";
 
@@ -99,6 +102,8 @@ async function reloadConnectorResult(entityType: string, entityId: string): Prom
     case "pledge_expected_payment_plan":
       return db.select().from(pledgeExpectedPayments)
         .where(eq(pledgeExpectedPayments.pledgeOrOpportunityId, entityId)) as Promise<Array<Record<string, unknown>>>;
+    case "note": return (await db.select().from(notes).where(eq(notes.id, entityId)).limit(1))[0];
+    case "household": return (await db.select().from(households).where(eq(households.id, entityId)).limit(1))[0];
     case "trip": return (await db.select().from(tripPlans).where(eq(tripPlans.id, entityId)).limit(1))[0];
     case "conference_event": return (await db.select().from(conferenceEvents).where(eq(conferenceEvents.id, entityId)).limit(1))[0];
     case "conference_type": return (await db.select().from(conferenceTypes).where(eq(conferenceTypes.id, entityId)).limit(1))[0];
@@ -138,7 +143,7 @@ function chiefWriteResponse(
     id: entityId,
     link: derivedContactLink ?? `/api/${command?.collection ?? entityType}s/${encodeURIComponent(entityId)}`,
     appLink: derivedContactLink ?? (command
-      ? (["trip", "conference_event", "conference_type"].includes(entityType)
+      ? (["trip", "conference_event", "conference_type", "note"].includes(entityType)
         ? `/${command.page}`
         : `/${command.page}/${encodeURIComponent(String(entityType === "affiliation" && primary && "personId" in primary ? primary.personId : entityId))}`)
       : entityType === "meeting_note" ? `/meetings/notes/${encodeURIComponent(entityId)}` : "/feed"),
@@ -167,25 +172,28 @@ export const chiefWriteSchemas = {
   ...travelSchemas,
   ...contactSchemas,
   ...opportunitySchemas,
+  ...noteHouseholdSchemas,
 };
 export type ChiefWriteName = keyof typeof chiefWriteSchemas;
 export const CHIEF_WRITE_TOOLS = Object.entries(chiefWriteSchemas).map(([name, schema]) => ({
   name,
-  description: name.endsWith("action_item")
-    ? "Create/edit one CRM task. Status open/waiting/done/cancelled supports completion, reopening and reversible cancellation. No field clearing or link removal. Audit history records Matt and connector."
+  description: Object.hasOwn(noteHouseholdCommands,name)
+    ? NOTE_HOUSEHOLD_DESCRIPTIONS[name as keyof typeof noteHouseholdCommands]
+    : name.endsWith("action_item")
+    ? "Create/edit one CRM task. Status open/waiting/done/cancelled supports completion, reopening and reversible cancellation. Every open task needs an owner; if you leave it out, the creator owns it. History records you as the editor."
     : name.endsWith("meeting_note")
-      ? "Create/edit a text meeting-note document with the app's link and calendar privacy rules. No source uploads, transcript processing, action-item replacement, field clearing or removal of links."
+      ? "Create/edit a text meeting-note document with the app's link and calendar privacy rules. A typed note must link at least one CRM person, organization or household that qualifies under the meetings rule. No source uploads or transcript processing."
       : Object.hasOwn(archiveCommands,name)
-        ? "Reversibly archive one visible CRM record, or restore it with the app's existing administrator permission. Data is retained; never hard delete. Audit records Matt and connector."
+        ? "Reversibly archive one visible CRM record, or restore it with the app's existing administrator permission. Data is retained; never hard delete. History records you as the editor."
         : Object.hasOwn(travelCommands,name)
-          ? "Create/edit one trip, annual conference edition or conference type using the app's own rules. Trip archive is reversible; restore and type administration retain the CRM's admin-only permissions. No deletion or clearing. Normal calendar-refresh/research scheduling follows a successful save."
+          ? "Create/edit one trip, annual conference edition or conference type using the app's own rules. Trip archive is reversible; restore and type administration retain the CRM's admin-only permissions. No deletion. Normal calendar-refresh/research scheduling follows a successful save."
           : Object.hasOwn(contactCommands,name)
-            ? "Create/edit one email address, phone number or postal address for a visible active person, organization or household. No deletion, clearing, ownership transfer, consent or payment-intermediary changes. Email preference/history handling follows the same app command and commits with connector audit history."
+            ? "Create/edit one email address, phone number or postal address for a visible active person, organization or household. No deletion, ownership transfer, consent or payment-intermediary changes. Email preference/history handling follows the same app command and commits with connector audit history."
             : Object.hasOwn(opportunityCommands,name)
-              ? "Create/edit one opportunity, pledge lifecycle step, expected payment, or allocation through the CRM's derived-field, freeze, permission, and audit rules. No gifts, payments, write-offs, award close/reopen, deletion, clearing, or link removal."
+              ? "Create/edit one opportunity, pledge lifecycle step, expected payment, or allocation through the CRM's derived-field, freeze, permission, and audit rules. Mark lost or dormant with update_opportunity: lossType, actualCompletionDate and lossReason; reopen by setting lossType to null. No gifts, payments, write-offs or deletion."
             : Object.hasOwn(identityCommands,name)
-        ? "Create/edit one visible CRM identity or organization affiliation, using the app's own rules and atomic connector history. Priority/owner and board roles are supported; no deletion, field clearing, link removal, consent, QBO or household donor-routing edits."
-        : "Create/edit one manually logged contact (interaction). No clearing or link removal. Audit history records Matt and connector.",
+        ? "Create/edit one visible CRM identity or organization affiliation, using the app's own rules and atomic connector history. Creating a person or organization whose email or website already exists returns the existing record (409) unless confirmDistinct is set. Only admins and the record owner can change the anonymous flag. No deletion, consent or QBO edits; use the household tools for household membership."
+        : "Create/edit one manually logged contact (interaction). History records you as the editor.",
   inputSchema: {
     ...inputSchema(schema),
     properties: {
@@ -193,7 +201,7 @@ export const CHIEF_WRITE_TOOLS = Object.entries(chiefWriteSchemas).map(([name, s
       requestId: { type: "string", minLength: 1, maxLength: 100, description: "Stable id for retrying this create or replacement." },
     },
   },
-  annotations: { readOnlyHint: false, destructiveHint: name.startsWith("archive_"), idempotentHint: false, openWorldHint: false },
+  annotations: { readOnlyHint: false, destructiveHint: name.startsWith("archive_") || name === "remove_household_member", idempotentHint: false, openWorldHint: false },
 }));
 
 export async function writeChiefOfStaffTool(name: ChiefWriteName, raw: unknown, principal?: ChiefViewer) {
@@ -211,12 +219,15 @@ export async function writeChiefOfStaffTool(name: ChiefWriteName, raw: unknown, 
   const isCreateOrReplace = name.startsWith("create_") || name.startsWith("replace_");
   const recordId = "id" in parsed ? parsed.id : undefined;
   req.params = recordId ? { id: recordId } : {};
-  req.body = "fields" in parsed?parsed.fields:{};
+  // Tools without a fields object pass their own arguments (minus the record id).
+  const { id: _recordId, ...topLevelArgs } = parsed as Record<string, unknown>;
+  req.body = "fields" in parsed?parsed.fields:topLevelArgs;
   req.query = {};
   const identityCommand=Object.hasOwn(identityCommands,name)?identityCommands[name as keyof typeof identityCommands]:
     Object.hasOwn(archiveCommands,name)?archiveCommands[name as keyof typeof archiveCommands]:
     Object.hasOwn(travelCommands,name)?travelCommands[name as keyof typeof travelCommands]:
-    Object.hasOwn(contactCommands,name)?contactCommands[name as keyof typeof contactCommands]:undefined;
+    Object.hasOwn(contactCommands,name)?contactCommands[name as keyof typeof contactCommands]:
+    Object.hasOwn(noteHouseholdCommands,name)?noteHouseholdCommands[name as keyof typeof noteHouseholdCommands]:undefined;
   const opportunityCommand=Object.hasOwn(opportunityCommands,name)
     ? opportunityCommands[name as keyof typeof opportunityCommands]
     : undefined;

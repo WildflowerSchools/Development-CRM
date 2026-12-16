@@ -16,6 +16,8 @@ import { CHIEF_FEEDBACK_TOOLS, chiefFeedbackSchemas, canUseChiefFeedback, callCh
 import { resolveChiefMcpPrincipal } from "../lib/chiefOfStaffPrincipal";
 import { chiefToolAllowedForRole, chiefToolsForRole } from "../lib/chiefOfStaffToolAccess";
 import { CHIEF_DATA_CONVERSION_TOOLS, callChiefDataConversion, chiefDataConversionSchemas, type ChiefDataConversionName } from "../lib/chiefDataConversions";
+import { CHIEF_LOOKUP_TOOLS, callChiefLookup, chiefLookupSchemas, type ChiefLookupName } from "../lib/chiefLookupReads";
+import { resolveViewer } from "../lib/chiefOfStaffRead";
 import { callChiefReconciliation, chiefReconciliationSchemas, type ChiefReconciliationName } from "../lib/chiefReconciliationTools";
 
 export const CHIEF_MCP_PATH = "/integrations/chief-of-staff/mcp";
@@ -62,7 +64,7 @@ export async function handleChiefOfStaffRequest(body: unknown, principal?: Chief
   if (request.method === "ping") return result({});
   if (request.method === "tools/list") {
     if (principal) return result({ tools: chiefToolsForRole(principal.role as "admin" | "team_member" | "finance") });
-    return result({ tools: [...CHIEF_TOOLS, ...CHIEF_WRITE_TOOLS, ...(await canUseChiefFeedback() ? CHIEF_FEEDBACK_TOOLS : [])] });
+    return result({ tools: [...CHIEF_TOOLS, ...CHIEF_LOOKUP_TOOLS, ...CHIEF_WRITE_TOOLS, ...(await canUseChiefFeedback() ? CHIEF_FEEDBACK_TOOLS : [])] });
   }
   if (request.method !== "tools/call") return error(-32601, "Method not found");
   // MCP clients can attach request metadata (e.g. _meta.progressToken).
@@ -70,7 +72,7 @@ export async function handleChiefOfStaffRequest(body: unknown, principal?: Chief
   const params = z.object({ name: z.string(), arguments: z.unknown().optional() }).strip().safeParse(request.params);
   if (!params.success || (!Object.hasOwn(chiefOfStaffSchemas, params.data.name) &&
     !Object.hasOwn(chiefWriteSchemas, params.data.name) && !Object.hasOwn(chiefFeedbackSchemas, params.data.name) &&
-    !Object.hasOwn(chiefDataConversionSchemas, params.data.name) &&
+    !Object.hasOwn(chiefDataConversionSchemas, params.data.name) && !Object.hasOwn(chiefLookupSchemas, params.data.name) &&
     !Object.hasOwn(chiefReconciliationSchemas, params.data.name))) {
     return error(-32602, "Unknown tool or invalid parameters");
   }
@@ -91,6 +93,20 @@ export async function handleChiefOfStaffRequest(body: unknown, principal?: Chief
         err instanceof ActivityMutationError ? err.message : name === "update_feedback"
           ? "Write could not be confirmed. Check CRM history before retrying."
           : "Feedback access failed. Confirm your CRM account has active administrator access.",
+      }] });
+    }
+  }
+  if (Object.hasOwn(chiefLookupSchemas, params.data.name)) {
+    const name = params.data.name as ChiefLookupName;
+    const args = chiefLookupSchemas[name].safeParse(params.data.arguments ?? {});
+    if (!args.success) return error(-32602, "Tool arguments failed validation");
+    try {
+      const data = await callChiefLookup(name, args.data, principal ?? await resolveViewer()) as Record<string, unknown>;
+      return result({ content: [{ type: "text", text: JSON.stringify(data) }], structuredContent: data });
+    } catch (err) {
+      return result({ isError: true, content: [{ type: "text", text:
+        err instanceof ActivityMutationError ? err.message
+          : "Read failed. Confirm your CRM account is active and can access this connector. No CRM data was changed.",
       }] });
     }
   }
@@ -128,16 +144,31 @@ export async function handleChiefOfStaffRequest(body: unknown, principal?: Chief
   }
   if (Object.hasOwn(chiefWriteSchemas, params.data.name)) {
     const name = params.data.name as ChiefWriteName;
-    const args = chiefWriteSchemas[name].safeParse(params.data.arguments ?? {});
+    // requestId is the connector's retry key, advertised on every write tool;
+    // validate it separately so the strict field schemas stay unchanged.
+    const envelope = z.object({ requestId: z.string().trim().min(1).max(100).optional() }).passthrough()
+      .safeParse(params.data.arguments ?? {});
+    if (!envelope.success) return error(-32602, "Tool arguments failed validation");
+    const { requestId, ...toolArguments } = envelope.data;
+    const args = chiefWriteSchemas[name].safeParse(toolArguments);
     if (!args.success) return error(-32602, "Tool arguments failed validation");
+    const writeArgs = requestId ? { ...args.data, requestId } : args.data;
     try {
       const data = principal
-        ? await writeChiefOfStaffTool(name, args.data, principal)
-        : await writeChiefOfStaffTool(name, args.data);
+        ? await writeChiefOfStaffTool(name, writeArgs, principal)
+        : await writeChiefOfStaffTool(name, writeArgs);
       return result({ content: [{ type: "text", text: JSON.stringify(data) }], structuredContent: data });
     } catch (err) {
+      if (err instanceof ActivityMutationError) {
+        // Keep the app's error code and details (e.g. the existing record on a
+        // duplicate, or the totals on an unbalanced pledge plan).
+        const detail = { error: err.errorCode ?? "refused", status: err.status, message: err.message, ...err.details };
+        return result({ isError: true, structuredContent: detail, content: [{ type: "text", text:
+          err.details ? `${err.message} ${JSON.stringify(err.details)}` : err.message,
+        }] });
+      }
       return result({ isError: true, content: [{ type: "text", text:
-        err instanceof ActivityMutationError ? err.message : "Write could not be confirmed. Check CRM history before retrying.",
+        "Write could not be confirmed. Check CRM history before retrying.",
       }] });
     }
   }

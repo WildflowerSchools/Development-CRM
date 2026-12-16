@@ -1,4 +1,4 @@
-import { Router, type IRouter } from "express";
+import { Router, type IRouter, type Request, type Response } from "express";
 import { db } from "@workspace/db";
 import { calendarEvents, notes } from "@workspace/db/schema";
 import { and, desc, count, eq, ilike, sql, type SQL } from "drizzle-orm";
@@ -10,6 +10,12 @@ import {
 import { requireAuth } from "../middlewares/requireAuth";
 import { getAppUser } from "../lib/appRequest";
 import { diffChanges, recordAudit } from "../lib/audit";
+import {
+  guardConnectorEdit,
+  requireMutationActor,
+  requireVisibleReferences,
+  type MutationOrigin,
+} from "../lib/activityMutations";
 import {
   asyncHandler,
   newId,
@@ -102,104 +108,134 @@ router.get(
   }),
 );
 
+/** Shared by the UI routes and the CRM connector (origin "chief-of-staff"). */
+export async function createNoteCommand(req: Request, res: Response, origin: MutationOrigin = "ui") {
+  const body = parseOrBadRequest(CreateNoteBody, req.body, res);
+  if (!body) return;
+  if (!getAppUser(req)) return notFound(res, "user");
+  if (origin === "chief-of-staff") guardConnectorEdit(body);
+  if (
+    body.calendarEventId &&
+    !(await canLinkCalendarEvent(body.calendarEventId))
+  ) {
+    res.status(400).json({
+      error: "validation_error",
+      message: "The selected meeting was not found or is private.",
+    });
+    return;
+  }
+  const row = await db.transaction(async (tx) => {
+    const user = origin === "chief-of-staff"
+      ? await requireMutationActor(tx, req, origin)
+      : getAppUser(req)!;
+    if (origin === "chief-of-staff") await requireVisibleReferences(tx, req, body);
+    const [created] = await tx
+      .insert(notes)
+      .values({
+        id: newId(),
+        authorUserId: user.id,
+        ...body,
+      })
+      .returning();
+    await recordAudit(tx, req, {
+      action: "create",
+      entityType: "note",
+      entityId: created.id,
+      summary: origin === "chief-of-staff" ? "Created note through CRM connector" : "Created note",
+      changes: diffChanges(undefined, created, Object.keys(created)),
+      metadata: { source: origin, ...(origin === "chief-of-staff" ? { tool: "create_note" } : {}) },
+    });
+    return created;
+  });
+  res.status(201).json(row);
+}
+
+export async function updateNoteCommand(req: Request, res: Response, origin: MutationOrigin = "ui") {
+  const body = parseOrBadRequest(UpdateNoteBody, req.body, res);
+  if (!body) return;
+  if (!getAppUser(req)) return notFound(res, "user");
+  if (origin === "chief-of-staff") guardConnectorEdit(body);
+  if (
+    typeof body.calendarEventId === "string" &&
+    !(await canLinkCalendarEvent(body.calendarEventId))
+  ) {
+    res.status(400).json({
+      error: "validation_error",
+      message: "The selected meeting was not found or is private.",
+    });
+    return;
+  }
+  const id = paramId(req);
+  const row = await db.transaction(async (tx) => {
+    if (origin === "chief-of-staff") {
+      await requireMutationActor(tx, req, origin);
+      await requireVisibleReferences(tx, req, body);
+    }
+    const [before] = await tx.select().from(notes).where(eq(notes.id, id)).for("update");
+    if (!before) return undefined;
+    if (origin === "chief-of-staff" && before.archivedAt) return undefined;
+    const [updated] = await tx
+      .update(notes)
+      .set({ ...body, updatedAt: new Date() })
+      .where(eq(notes.id, id))
+      .returning();
+    await recordAudit(tx, req, {
+      action: "update",
+      entityType: "note",
+      entityId: updated.id,
+      summary: origin === "chief-of-staff" ? "Updated note through CRM connector" : "Updated note",
+      changes: diffChanges(before, updated, Object.keys(body)),
+      metadata: { source: origin, ...(origin === "chief-of-staff" ? { tool: "update_note" } : {}) },
+    });
+    return updated;
+  });
+  if (!row) return notFound(res, "note");
+  res.json(row);
+}
+
+/** Reversible: sets archivedAt. Returns the archived row (the UI route answers 204). */
+export async function archiveNoteCommand(req: Request, res: Response, origin: MutationOrigin = "ui") {
+  const id = paramId(req);
+  const row = await db.transaction(async (tx) => {
+    if (origin === "chief-of-staff") await requireMutationActor(tx, req, origin);
+    const [before] = await tx.select().from(notes).where(eq(notes.id, id)).for("update");
+    if (!before) return undefined;
+    if (before.archivedAt) return before;
+    const [archived] = await tx.update(notes).set({ archivedAt: new Date(), updatedAt: new Date() }).where(eq(notes.id, id)).returning();
+    await recordAudit(tx, req, {
+      action: "archive",
+      entityType: "note",
+      entityId: archived.id,
+      summary: origin === "chief-of-staff" ? "Archived note through CRM connector" : "Archived note",
+      changes: diffChanges(before, archived, ["archivedAt"]),
+      metadata: { source: origin, ...(origin === "chief-of-staff" ? { tool: "archive_note" } : {}) },
+    });
+    return archived;
+  });
+  if (!row) return notFound(res, "note");
+  res.json(row);
+}
+
 router.post(
   "/notes",
-  asyncHandler(async (req, res) => {
-    const body = parseOrBadRequest(CreateNoteBody, req.body, res);
-    if (!body) return;
-    const user = getAppUser(req);
-    if (!user) return notFound(res, "user");
-    if (
-      body.calendarEventId &&
-      !(await canLinkCalendarEvent(body.calendarEventId))
-    ) {
-      res.status(400).json({
-        error: "validation_error",
-        message: "The selected meeting was not found or is private.",
-      });
-      return;
-    }
-    const row = await db.transaction(async (tx) => {
-      const [created] = await tx
-        .insert(notes)
-        .values({
-          id: newId(),
-          authorUserId: user.id,
-          ...body,
-        })
-        .returning();
-      await recordAudit(tx, req, {
-        action: "create",
-        entityType: "note",
-        entityId: created.id,
-        summary: "Created note",
-        changes: diffChanges(undefined, created, Object.keys(created)),
-        metadata: { source: "ui" },
-      });
-      return created;
-    });
-    res.status(201).json(row);
-  }),
+  asyncHandler(async (req, res) => createNoteCommand(req, res, "ui")),
 );
 
 router.patch(
   "/notes/:id",
-  asyncHandler(async (req, res) => {
-    const body = parseOrBadRequest(UpdateNoteBody, req.body, res);
-    if (!body) return;
-    const user = getAppUser(req);
-    if (!user) return notFound(res, "user");
-    if (
-      typeof body.calendarEventId === "string" &&
-      !(await canLinkCalendarEvent(body.calendarEventId))
-    ) {
-      res.status(400).json({
-        error: "validation_error",
-        message: "The selected meeting was not found or is private.",
-      });
-      return;
-    }
-    const id = paramId(req);
-    const row = await db.transaction(async (tx) => {
-      const [before] = await tx.select().from(notes).where(eq(notes.id, id)).for("update");
-      if (!before) return undefined;
-      const [updated] = await tx
-        .update(notes)
-        .set({ ...body, updatedAt: new Date() })
-        .where(eq(notes.id, id))
-        .returning();
-      await recordAudit(tx, req, {
-        action: "update",
-        entityType: "note",
-        entityId: updated.id,
-        summary: "Updated note",
-        changes: diffChanges(before, updated, Object.keys(body)),
-        metadata: { source: "ui" },
-      });
-      return updated;
-    });
-    if (!row) return notFound(res, "note");
-    res.json(row);
-  }),
+  asyncHandler(async (req, res) => updateNoteCommand(req, res, "ui")),
 );
 
 router.delete(
   "/notes/:id",
   asyncHandler(async (req, res) => {
-    const id = paramId(req);
-    await db.transaction(async (tx) => {
-      const [before] = await tx.select().from(notes).where(eq(notes.id, id)).for("update");
-      if (!before) return;
-      const [row] = await tx.update(notes).set({ archivedAt: new Date(), updatedAt: new Date() }).where(eq(notes.id, id)).returning();
-      await recordAudit(tx, req, {
-        action: "archive",
-        entityType: "note",
-        entityId: row.id,
-        summary: "Archived note",
-        changes: diffChanges(before, row, ["archivedAt"]),
-        metadata: { source: "ui" },
-      });
-    });
+    const capture = {
+      statusCode: 200,
+      status(code: number) { capture.statusCode = code; return capture; },
+      json(_value: unknown) { return capture; },
+    };
+    await archiveNoteCommand(req, capture as unknown as Response, "ui");
+    // Preserve the old contract: 204 whether or not the note existed.
     res.status(204).end();
   }),
 );

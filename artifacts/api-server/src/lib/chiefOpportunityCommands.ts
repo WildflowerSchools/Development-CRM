@@ -41,6 +41,9 @@ const opportunityFields = {
   winProbability: true, applicationDeadline: true, reportingRequired: true,
   primaryContactPersonId: true, individualAdvisorPersonId: true,
   paymentDetails: true, usageNotes: true,
+  // Lets the connector mark lost/dormant (lossType + date + reason) and
+  // reopen, through the same close-transition validation as the screen.
+  actualCompletionDate: true,
 } as const;
 const addIssues = (
   issues: { path: string; message: string }[],

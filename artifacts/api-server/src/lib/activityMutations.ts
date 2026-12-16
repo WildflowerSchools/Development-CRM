@@ -26,11 +26,21 @@ export class ActivityMutationError extends Error {
  */
 export function guardConnectorEdit(body: Record<string, unknown>, before?: Record<string, unknown>) {
   if (!Object.keys(body).length) throw new ActivityMutationError(400, "Empty edits are not permitted.");
+  const withinLimits = (value: unknown, depth: number): boolean => {
+    if (typeof value === "string") return value.length <= 40_000;
+    if (Array.isArray(value)) {
+      // Id lists stay short strings; plan rows (replace_* tools) are bounded objects.
+      return value.length <= 100 && value.every(v =>
+        typeof v === "string" ? v.length <= 300
+          : depth === 0 && v !== null && typeof v === "object" && !Array.isArray(v) && withinLimits(v, depth + 1));
+    }
+    if (value !== null && typeof value === "object") {
+      return depth <= 1 && Object.values(value).every(v => v !== undefined && withinLimits(v, depth + 1));
+    }
+    return true;
+  };
   for (const value of Object.values(body)) {
-    if (value === undefined ||
-      (typeof value === "string" && value.length > 40_000) ||
-      (Array.isArray(value) && (value.length > 100 ||
-        value.some(v => typeof v !== "string" || v.length > 300)))) {
+    if (value === undefined || !withinLimits(value, 0)) {
       throw new ActivityMutationError(400, "An edit value exceeds the connector limits.");
     }
   }

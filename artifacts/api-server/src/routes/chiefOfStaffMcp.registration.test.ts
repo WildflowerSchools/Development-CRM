@@ -14,6 +14,7 @@ vi.mock("../lib/chiefFeedback", async importOriginal => ({
 // must fail these HTTP checks even if the standalone MCP tests still pass.
 import apiRouter from "./index";
 import { CHIEF_WRITE_TOOLS } from "../lib/chiefOfStaffWrites";
+import { CHIEF_LOOKUP_TOOLS } from "../lib/chiefLookupReads";
 
 let server: Server;
 let url: string;
@@ -64,7 +65,7 @@ describe("chief-of-staff registration before session guards", () => {
       const body = await response.json();
       expect(body.error).toBeUndefined();
       expect(body.result.isError).not.toBe(true);
-      if (method === "tools/list") expect(body.result.tools).toHaveLength(6+CHIEF_WRITE_TOOLS.length);
+      if (method === "tools/list") expect(body.result.tools).toHaveLength(6+CHIEF_LOOKUP_TOOLS.length+CHIEF_WRITE_TOOLS.length);
       if (method === "tools/call") expect(body.result.structuredContent).toEqual(data);
     }
     expect(reads.tool).toHaveBeenCalledExactlyOnceWith("list_my_action_items", {
