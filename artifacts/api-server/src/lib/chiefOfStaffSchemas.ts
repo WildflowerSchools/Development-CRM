@@ -49,7 +49,10 @@ export const CHIEF_INSTRUCTIONS =
   "meeting notes, trips, conferences, team members and allowed values. Write tools create and edit tasks, logged contacts, " +
   "meeting notes, notes, people, organizations, households and members, affiliations, contact details, trips, conferences, " +
   "opportunities (including marking lost or dormant and reopening), verbal commitments, pledge finalization, expected payments and allocations. " +
-  "Administrators also have feedback-queue and data-conversion tools. " +
+  "Signed pledges can be recorded with a grant letter link; meeting notes can get proposed next steps, applied after review, " +
+  "and follow-up drafts (text only). Finance can close and reopen cost-reimbursement awards. Administrators can find and merge " +
+  "duplicates (merges are not reversible: confirm the pair first), revert a pledge to an opportunity, and use the feedback-queue " +
+  "and data-conversion tools. " +
   "Find before you create: search_records by name, email or website first. A create whose email or website matches an existing " +
   "record returns that record instead (409); only set confirmDistinct when the user confirms it is a different record. " +
   "Send a stable requestId on every create or full-plan replacement; a retry with the same requestId returns the first result. " +
