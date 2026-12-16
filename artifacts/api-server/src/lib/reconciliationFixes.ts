@@ -69,20 +69,13 @@ export const fixActions = z.array(fixAction).min(1).max(50);
 export type Principal = Viewer & { id: string; role: string };
 
 /**
- * Who may do what. QuickBooks-side changes keep the app's finance rule
- * (financeGuard: admin ⊇ finance); everything else is CRM-side matching,
- * open to every connector user (admin, team member, finance).
+ * Who may do what (Matt, Dec 16): every connector user (admin, team member,
+ * finance) may make any change inside the CRM, including links to QuickBooks
+ * records and fee adjustments. Changing QuickBooks itself is Finance's own
+ * step, taken from the QuickBooks to-do list (closing a to-do is finance-only).
  */
 export function canManageAccounting(role: string) {
   return role === "finance" || role === "admin";
-}
-export function financeReasonFor(action: FixAction, touchesQbo: boolean): string | null {
-  if (action.type === "add_adjustment" && action.kind !== "not_fundraising_portion") {
-    return "Fee adjustments change accounting totals.";
-  }
-  if (action.type === "archive_adjustment") return "Removing an adjustment changes accounting totals.";
-  if (touchesQbo) return "This moves a QuickBooks record between groups.";
-  return null;
 }
 
 type StateGroup = {
@@ -120,7 +113,6 @@ type Plan = {
   before: Record<string, ReturnType<typeof statusOf>>;
   after: Record<string, ReturnType<typeof statusOf> & { archived: boolean }>;
   warnings: string[];
-  financeRequired: string[];
   touched: { groupIds: string[]; sources: Array<[MemberSource, string]>; adjustmentIds: string[]; reviewIds: string[] };
 };
 
@@ -138,7 +130,6 @@ export async function planFixes(
   const refs = new Map<string, string>();
   const effects: Effect[] = [];
   const warnings: string[] = [];
-  const financeRequired: string[] = [];
   const touchedSources: Array<[MemberSource, string]> = [];
   const touchedAdjustments: string[] = [];
   const touchedReviews: string[] = [];
@@ -196,11 +187,6 @@ export async function planFixes(
     return { group, member };
   }
 
-  const requireFinanceFor = (action: FixAction, touchesQbo: boolean) => {
-    const reason = financeReasonFor(action, touchesQbo);
-    if (reason) financeRequired.push(`${action.type}: ${reason}`);
-  };
-
   for (const action of actions) {
     switch (action.type) {
       case "create_group": {
@@ -241,7 +227,6 @@ export async function planFixes(
         target.members.push(member);
         effects.push({ type: "add_member", groupId: target.id, sourceType: action.sourceType, sourceId: action.sourceId });
         touchedSources.push([action.sourceType, action.sourceId]);
-        requireFinanceFor(action, action.sourceType === "qbo_record");
         break;
       }
       case "remove_member": {
@@ -250,7 +235,6 @@ export async function planFixes(
         group.members = group.members.filter((m) => m !== member);
         effects.push({ type: "remove_member", groupId: group.id, sourceType: action.sourceType, sourceId: action.sourceId });
         touchedSources.push([action.sourceType, action.sourceId]);
-        requireFinanceFor(action, action.sourceType === "qbo_record");
         break;
       }
       case "merge_groups": {
@@ -268,7 +252,6 @@ export async function planFixes(
           touchedSources.push([implicit.sourceType, implicit.sourceId]);
           into = promoted;
         }
-        const movesQbo = from.members.some((m) => m.sourceType === "qbo_record");
         for (const member of from.members) {
           if (from.explicit) effects.push({ type: "remove_member", groupId: from.id, sourceType: member.sourceType, sourceId: member.sourceId });
           effects.push({ type: "add_member", groupId: into.id, sourceType: member.sourceType, sourceId: member.sourceId });
@@ -287,7 +270,6 @@ export async function planFixes(
         if (from.explicit) effects.push({ type: "retire_group", groupId: from.id, mergedInto: into.id });
         from.members = [];
         from.archived = true;
-        requireFinanceFor(action, movesQbo);
         break;
       }
       case "add_adjustment": {
@@ -301,7 +283,6 @@ export async function planFixes(
         target.adjustments.push({ id: adjustmentId, kind: action.kind, amount: Number(action.amount), archived: false, isNew: true });
         effects.push({ type: "add_adjustment", groupId: target.id, adjustmentId, kind: action.kind, amount: action.amount,
           source: action.source, giftId: action.giftId ?? null, note: action.note ?? null });
-        requireFinanceFor(action, false);
         break;
       }
       case "archive_adjustment": {
@@ -316,7 +297,6 @@ export async function planFixes(
         found.adjustments.find((a) => a.id === action.adjustmentId)!.archived = true;
         effects.push({ type: "archive_adjustment", groupId: found.id, adjustmentId: action.adjustmentId });
         touchedAdjustments.push(action.adjustmentId);
-        requireFinanceFor(action, false);
         break;
       }
       case "set_not_fundraising":
@@ -370,7 +350,7 @@ export async function planFixes(
     after[group.id] = { ...statusOf(group), archived: group.archived };
   }
   return {
-    effects, before, after, warnings, financeRequired,
+    effects, before, after, warnings,
     touched: {
       groupIds: [...state.values()].filter((g) => !g.isNew && g.explicit).map((g) => g.id),
       sources: touchedSources, adjustmentIds: touchedAdjustments, reviewIds: touchedReviews,
@@ -404,8 +384,6 @@ export async function previewFixes(actions: FixAction[], principal: Principal) {
   const plan = await planFixes(actions, groups, db);
   return {
     fingerprint: await fingerprint(db, plan.touched),
-    canApply: plan.financeRequired.length === 0 || canManageAccounting(principal.role),
-    financeRequired: plan.financeRequired,
     warnings: plan.warnings,
     before: plan.before,
     after: plan.after,
@@ -434,13 +412,9 @@ export async function applyFixes(
 ) {
   const groups = await loadGroups({ viewer: principal });
   return db.transaction(async (tx) => {
-    const active = await requireActive(tx);
+    await requireActive(tx);
     await tx.execute(sql`SET LOCAL statement_timeout = '20s'`);
     const plan = await planFixes(actions, groups, tx);
-    if (plan.financeRequired.length > 0 && !canManageAccounting(active.role)) {
-      throw new ActivityMutationError(403,
-        `Only finance-team members (or admins) can apply this: ${plan.financeRequired.join(" ")}`, "finance_role_required");
-    }
     if (plan.touched.groupIds.length > 0) {
       await tx.execute(sql`SELECT id FROM reconciliation_groups WHERE id = ANY(${textArray(plan.touched.groupIds)}) FOR UPDATE`);
     }
@@ -559,7 +533,7 @@ export async function undoFixes(
   requireActive: (tx: Tx) => Promise<{ role: string }>,
 ) {
   return db.transaction(async (tx) => {
-    const active = await requireActive(tx);
+    await requireActive(tx);
     const [row] = (await tx.execute<{ metadata: { change: ChangeSet; actions: FixAction[]; affectedGroups: string[] } }>(sql`
       SELECT metadata FROM audit_log
       WHERE entity_type = 'reconciliation_change_set' AND entity_id = ${changeSetId} AND action = 'reconciliation_apply'
@@ -569,13 +543,6 @@ export async function undoFixes(
       WHERE entity_type = 'reconciliation_change_set' AND entity_id = ${changeSetId} AND action = 'reconciliation_undo' LIMIT 1`)).rows;
     if (undone) throw new ActivityMutationError(409, "That change set was already undone.");
     const { change, actions } = row.metadata;
-    const touchesFinance = actions.some((action) => financeReasonFor(action, false))
-      || (await tx.execute(sql`SELECT 1 FROM reconciliation_group_members
-          WHERE (id = ANY(${textArray(change.insertedMembers)}) OR id = ANY(${textArray(change.archivedMembers)}))
-            AND source_type = 'qbo_record' LIMIT 1`)).rows.length > 0;
-    if (touchesFinance && !canManageAccounting(active.role)) {
-      throw new ActivityMutationError(403, "Only finance-team members (or admins) can undo this change set.", "finance_role_required");
-    }
     // Refuse if anything this change set wrote has since been changed again.
     const stillActive = async (table: string, ids: string[]) => ids.length === 0 ? true
       : Number((await tx.execute<{ n: string }>(sql`SELECT count(*)::text AS n FROM ${sql.raw(table)}

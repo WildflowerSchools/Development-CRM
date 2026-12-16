@@ -20,9 +20,9 @@ import { searchForMatch } from "./reconciliationMatchSearch";
 import { applyFixes, canManageAccounting, fixActions, previewFixes, undoFixes, fixSourceType } from "./reconciliationFixes";
 
 /**
- * Reconciliation tools for the per-person CRM connector. Reads are open to
- * every connector role; QuickBooks-side writes keep the finance rule inside
- * the command (see reconciliationFixes.financeReasonFor).
+ * Reconciliation tools for the per-person CRM connector. Every connector role
+ * may read and make any change inside the CRM; only closing a QuickBooks
+ * to-do (Finance's record that QuickBooks itself was changed) is finance-only.
  */
 const id = z.string().trim().min(1).max(400);
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD");
@@ -92,9 +92,9 @@ const descriptions: Record<ChiefReconciliationName, string> = {
   get_reconciliation_gift:
     "One gift with its allocations, payment units (Stripe charge, QuickBooks record, Donorbox donation links) and its reconciliation group.",
   propose_reconciliation_fixes:
-    "Preview a list of fixes without writing anything: create_group, add_member (moveFromCurrentGroup to move a record), remove_member, merge_groups, add_adjustment (processor_fee, portal_fee, not_fundraising_portion, other; manual needs a note), archive_adjustment, set_not_fundraising, set_group_note, resolve_review, create_qbo_todo. Returns before/after status for every affected group, warnings, whether finance is required, and a fingerprint for apply. Use new:<ref> to refer to a group created earlier in the same list. Investigate with search_reconciliation_matches first.",
+    "Preview a list of fixes without writing anything: create_group, add_member (moveFromCurrentGroup to move a record), remove_member, merge_groups, add_adjustment (processor_fee, portal_fee, not_fundraising_portion, other; manual needs a note), archive_adjustment, set_not_fundraising, set_group_note, resolve_review, create_qbo_todo. Returns before/after status for every affected group, warnings, and a fingerprint for apply. Use new:<ref> to refer to a group created earlier in the same list. Investigate with search_reconciliation_matches first.",
   apply_reconciliation_fixes:
-    "Apply exactly the actions you previewed, with the preview's fingerprint, in one transaction. Refuses if anything changed since the preview. QuickBooks-side changes (moving QuickBooks records, fee adjustments) need a finance or admin account. Returns a changeSetId for undo. Never writes to QuickBooks itself.",
+    "Apply exactly the actions you previewed, with the preview's fingerprint, in one transaction. Refuses if anything changed since the preview. Changes stay inside the CRM; when a fix implies QuickBooks should change, add a create_qbo_todo for Finance. Returns a changeSetId for undo. Never writes to QuickBooks itself.",
   undo_reconciliation_fixes:
     "Reverse an applied change set by changeSetId, if nothing in it was changed again since.",
   list_qbo_todos:
