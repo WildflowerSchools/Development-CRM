@@ -12,6 +12,6 @@ BEGIN
     WHERE conrelid = 'tasks'::regclass AND conname = 'tasks_open_owner_required'
   ) THEN
     ALTER TABLE tasks ADD CONSTRAINT tasks_open_owner_required
-      CHECK (status <> 'open' OR assignee_user_id IS NOT NULL);
+      CHECK (status <> 'open' OR archived_at IS NOT NULL OR assignee_user_id IS NOT NULL);
   END IF;
 END $$;

@@ -32,7 +32,7 @@ import { fiscalYearSlugForDate } from "../lib/giftAllocationSeed";
 import { applyActiveGrantTermsToAllocations } from "../lib/grantTerms";
 import { activityCommandResponse, type ChiefCommand } from "../lib/chiefCommand";
 import { diffChanges, recordAudit } from "../lib/audit";
-import { ActivityMutationError } from "../lib/activityMutations";
+import { ActivityMutationError, requireMutationActor } from "../lib/activityMutations";
 import { assertFinalizedPledgePlanInTransaction } from "./opportunityCommitments";
 
 const router: IRouter = Router();
@@ -233,6 +233,7 @@ export const replacePledgeAllocationsCommand: ChiefCommand = async (req, res, or
   const freeze = await resolvePledgeAllocationFreeze(body.pledgeOrOpportunityId);
   if (freeze.frozen) return respondFrozen(res, freeze);
   const rows = await db.transaction(async (tx) => {
+    await requireMutationActor(tx, req, origin);
     const before = await tx.select().from(pledgeAllocations)
       .where(eq(pledgeAllocations.pledgeOrOpportunityId, body.pledgeOrOpportunityId)).for("update");
     await tx.delete(pledgeAllocations)

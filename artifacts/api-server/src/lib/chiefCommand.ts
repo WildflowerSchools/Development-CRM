@@ -23,10 +23,12 @@ export async function invokeChiefCommand(command: ChiefCommand, req: Request) {
       : "The app refused this change. Check record visibility, required fields and concurrent edits.";
     throw new ActivityMutationError(status, message);
   }
-  if (!payload || typeof payload !== "object" || !("id" in payload)) {
+  if (!payload || typeof payload !== "object" || (Array.isArray(payload)
+    ? !payload.every((row) => row && typeof row === "object")
+    : !("id" in payload))) {
     throw new Error("Domain command did not return a record.");
   }
-  return payload as Record<string, unknown> & { id: string };
+  return payload as (Record<string, unknown> & { id: string }) | Array<Record<string, unknown>>;
 }
 
 export async function activityCommandResponse(res: Response, command: () => Promise<unknown>) {

@@ -13,7 +13,7 @@ import { asyncHandler, newId, notFound, parseOrBadRequest, parsePagination, para
 import { resolvePledgeFreezeById, respondFrozen } from "../lib/freezeGuard";
 import { activityCommandResponse, type ChiefCommand } from "../lib/chiefCommand";
 import { diffChanges, recordAudit } from "../lib/audit";
-import { ActivityMutationError } from "../lib/activityMutations";
+import { ActivityMutationError, requireMutationActor } from "../lib/activityMutations";
 import { assertFinalizedPledgePlanInTransaction } from "./opportunityCommitments";
 
 // Task #788 — installment schedule (expected payments) for FIXED-COMMITMENT
@@ -135,6 +135,7 @@ export const replacePledgeExpectedPaymentsCommand: ChiefCommand = async (req, re
   const freeze = await resolvePledgeFreezeById(body.pledgeOrOpportunityId);
   if (freeze.frozen) return respondFrozen(res, freeze);
   const rows = await db.transaction(async (tx) => {
+    await requireMutationActor(tx, req, origin);
     const before = await tx.select().from(pledgeExpectedPayments)
       .where(eq(pledgeExpectedPayments.pledgeOrOpportunityId, body.pledgeOrOpportunityId)).for("update");
     await tx.delete(pledgeExpectedPayments)

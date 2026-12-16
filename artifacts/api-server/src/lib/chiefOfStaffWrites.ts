@@ -3,7 +3,24 @@ import { z } from "zod";
 import { CreateTaskBody, UpdateTaskBody, CreateInteractionBody, UpdateInteractionBody, CreateMeetingNoteBody, UpdateMeetingNoteBody } from "@workspace/api-zod";
 import { ActivityMutationError, guardConnectorEdit, requireMutationActor, saveActivityInteraction, saveActivityTask } from "./activityMutations";
 import { db } from "@workspace/db";
-import { connectorRequestDeduplication } from "@workspace/db/schema";
+import {
+  addresses,
+  conferenceEvents,
+  conferenceTypes,
+  connectorRequestDeduplication,
+  emails,
+  interactions,
+  meetingNotes,
+  opportunitiesAndPledges,
+  organizations,
+  people,
+  peopleEntityRoles,
+  phoneNumbers,
+  pledgeAllocations,
+  pledgeExpectedPayments,
+  tasks,
+  tripPlans,
+} from "@workspace/db/schema";
 import { and, eq, gt } from "drizzle-orm";
 import { setAppUser } from "./appRequest";
 import { resolveViewer, type ChiefViewer } from "./chiefOfStaffRead";
@@ -16,6 +33,7 @@ import { travelCommands,travelSchemas } from "./chiefTravelCommands";
 import { contactCommands,contactOwnerLink,contactSchemas } from "./chiefContactCommands";
 import { opportunityCommands,opportunitySchemas } from "./chiefOpportunityCommands";
 import { getAppUser } from "./appRequest";
+import { logger } from "./logger";
 
 const id = z.string().trim().min(1).max(300);
 const connectorRequestId = z.string().trim().min(1).max(100);
@@ -38,7 +56,7 @@ async function findPriorConnectorResult(actorUserId: string, entityType: string,
     if (!isMissingDeduplicationTable(error)) throw error;
     if (!requestDeduplicationUnavailableLogged) {
       requestDeduplicationUnavailableLogged = true;
-      console.warn("connector_request_deduplication is not available; requestId retries are temporarily ignored.");
+      logger.warn("connector_request_deduplication is not available; requestId retries are temporarily ignored.");
     }
     return undefined;
   }
@@ -53,9 +71,81 @@ async function rememberConnectorResult(actorUserId: string, entityType: string, 
     if (!isMissingDeduplicationTable(error)) throw error;
     if (!requestDeduplicationUnavailableLogged) {
       requestDeduplicationUnavailableLogged = true;
-      console.warn("connector_request_deduplication is not available; requestId retries are temporarily ignored.");
+      logger.warn("connector_request_deduplication is not available; requestId retries are temporarily ignored.");
     }
   }
+}
+
+type ChiefResult = Record<string, unknown> | Array<Record<string, unknown>>;
+
+async function reloadConnectorResult(entityType: string, entityId: string): Promise<ChiefResult | undefined> {
+  switch (entityType) {
+    case "person": return (await db.select().from(people).where(eq(people.id, entityId)).limit(1))[0];
+    case "organization": return (await db.select().from(organizations).where(eq(organizations.id, entityId)).limit(1))[0];
+    case "affiliation": return (await db.select().from(peopleEntityRoles).where(eq(peopleEntityRoles.id, entityId)).limit(1))[0];
+    case "email": return (await db.select().from(emails).where(eq(emails.id, entityId)).limit(1))[0];
+    case "phone_number": return (await db.select().from(phoneNumbers).where(eq(phoneNumbers.id, entityId)).limit(1))[0];
+    case "address": return (await db.select().from(addresses).where(eq(addresses.id, entityId)).limit(1))[0];
+    case "task": return (await db.select().from(tasks).where(eq(tasks.id, entityId)).limit(1))[0];
+    case "interaction": return (await db.select().from(interactions).where(eq(interactions.id, entityId)).limit(1))[0];
+    case "meeting_note": return (await db.select().from(meetingNotes).where(eq(meetingNotes.id, entityId)).limit(1))[0];
+    case "opportunity":
+    case "pledge": return (await db.select().from(opportunitiesAndPledges).where(eq(opportunitiesAndPledges.id, entityId)).limit(1))[0];
+    case "pledge_allocation": return (await db.select().from(pledgeAllocations).where(eq(pledgeAllocations.id, entityId)).limit(1))[0];
+    case "pledge_expected_payment": return (await db.select().from(pledgeExpectedPayments).where(eq(pledgeExpectedPayments.id, entityId)).limit(1))[0];
+    case "pledge_allocation_plan":
+      return db.select().from(pledgeAllocations)
+        .where(eq(pledgeAllocations.pledgeOrOpportunityId, entityId)) as Promise<Array<Record<string, unknown>>>;
+    case "pledge_expected_payment_plan":
+      return db.select().from(pledgeExpectedPayments)
+        .where(eq(pledgeExpectedPayments.pledgeOrOpportunityId, entityId)) as Promise<Array<Record<string, unknown>>>;
+    case "trip": return (await db.select().from(tripPlans).where(eq(tripPlans.id, entityId)).limit(1))[0];
+    case "conference_event": return (await db.select().from(conferenceEvents).where(eq(conferenceEvents.id, entityId)).limit(1))[0];
+    case "conference_type": return (await db.select().from(conferenceTypes).where(eq(conferenceTypes.id, entityId)).limit(1))[0];
+    default: return undefined;
+  }
+}
+
+function publicConnectorResult(result: ChiefResult): ChiefResult {
+  const redact = (row: Record<string, unknown>) => {
+    const { quickbooksCustomerId: _privateSourceReference, ...publicRecord } = row;
+    return publicRecord;
+  };
+  return Array.isArray(result) ? result.map(redact) : redact(result);
+}
+
+function resultEntityId(
+  result: ChiefResult,
+  parsed: { fields?: Record<string, unknown> },
+): string | undefined {
+  if (!Array.isArray(result)) return typeof result.id === "string" ? result.id : undefined;
+  const parentId = parsed.fields?.pledgeOrOpportunityId;
+  return typeof parentId === "string" ? parentId : undefined;
+}
+
+function chiefWriteResponse(
+  result: ChiefResult,
+  entityType: string,
+  entityId: string,
+  command: { collection: string; page: string } | undefined,
+  contactLink?: string,
+  replayed = false,
+) {
+  const publicRecord = publicConnectorResult(result);
+  const primary = Array.isArray(publicRecord) ? publicRecord[0] : publicRecord;
+  const derivedContactLink = contactLink;
+  return {
+    id: entityId,
+    link: derivedContactLink ?? `/api/${command?.collection ?? entityType}s/${encodeURIComponent(entityId)}`,
+    appLink: derivedContactLink ?? (command
+      ? (["trip", "conference_event", "conference_type"].includes(entityType)
+        ? `/${command.page}`
+        : `/${command.page}/${encodeURIComponent(String(entityType === "affiliation" && primary && "personId" in primary ? primary.personId : entityId))}`)
+      : entityType === "meeting_note" ? `/meetings/notes/${encodeURIComponent(entityId)}` : "/feed"),
+    historyLink: `/audit-log?entityType=${entityType}&entityId=${encodeURIComponent(entityId)}`,
+    record: publicRecord,
+    history: { entityType, entityId, source: "chief-of-staff", ...(replayed ? { replayed: true } : {}) },
+  };
 }
 // Exact allowlist, derived from the same generated contract as the UI.
 // Strict nested objects reject id/actor/source/archive/SQL/route injection.
@@ -133,17 +223,25 @@ export async function writeChiefOfStaffTool(name: ChiefWriteName, raw: unknown, 
   const entityType = identityCommand?.entityType ?? opportunityCommand?.entityType ??
     (name.endsWith("meeting_note") ? "meeting_note" : name.endsWith("action_item") ? "task" : "interaction");
   const actor = getAppUser(req);
+  const command = identityCommand ?? opportunityCommand;
   if (requestId && isCreateOrReplace && actor) {
     const prior = await findPriorConnectorResult(actor.id, entityType, requestId);
     if (prior) {
-      return {
-        id: prior.entityId,
-        link: `/api/${opportunityCommand?.collection ?? identityCommand?.collection ?? entityType}s/${encodeURIComponent(prior.entityId)}`,
-        appLink: "/feed",
-        historyLink: `/audit-log?entityType=${entityType}&entityId=${encodeURIComponent(prior.entityId)}`,
-        record: { id: prior.entityId },
-        history: { entityType, entityId: prior.entityId, source: "chief-of-staff", replayed: true },
-      };
+      const priorRecord = await reloadConnectorResult(entityType, prior.entityId);
+      if (!priorRecord) {
+        throw new ActivityMutationError(404, "The record created by this request no longer exists.");
+      }
+      const priorContactLink = Object.hasOwn(contactCommands, name)
+        ? contactOwnerLink(Array.isArray(priorRecord) ? priorRecord[0]! : priorRecord)
+        : undefined;
+      return chiefWriteResponse(
+        priorRecord,
+        entityType,
+        prior.entityId,
+        command,
+        priorContactLink,
+        true,
+      );
     }
   }
   const record = identityCommand
@@ -156,15 +254,13 @@ export async function writeChiefOfStaffTool(name: ChiefWriteName, raw: unknown, 
     ? await saveActivityTask(req, req.body, recordId, "chief-of-staff")
     : await saveActivityInteraction(req, req.body, recordId, "chief-of-staff");
   if (!record) throw new ActivityMutationError(404, "Record not found.");
+  const entityId = resultEntityId(record, parsed as { fields?: Record<string, unknown> });
+  if (!entityId) throw new Error("Create command did not return a stable entity id.");
   if (requestId && isCreateOrReplace && actor) {
-    await rememberConnectorResult(actor.id, entityType, requestId, String(record.id));
+    await rememberConnectorResult(actor.id, entityType, requestId, entityId);
   }
-  const {quickbooksCustomerId:_privateSourceReference,...publicRecord}=record as Record<string,unknown>;
-  const contactLink=Object.hasOwn(contactCommands,name)?contactOwnerLink(publicRecord):undefined;
-  // Return real session-protected record URLs and existing human screens.
-  const command = identityCommand ?? opportunityCommand;
-  return { id: record.id, link: contactLink ?? `/api/${command?.collection ?? (entityType === "meeting_note" ? "meeting-notes" : entityType === "task" ? "tasks" : "interactions")}/${encodeURIComponent(String(record.id))}`,
-    appLink: contactLink ?? (command ? (["trip","conference_event","conference_type"].includes(entityType)?`/${command.page}`:`/${command.page}/${encodeURIComponent(String(entityType==="affiliation" && "personId" in record?record.personId:record.id))}`) : entityType === "meeting_note" ? `/meetings/notes/${encodeURIComponent(String(record.id))}` : "/feed"),
-    historyLink: `/audit-log?entityType=${entityType}&entityId=${encodeURIComponent(String(record.id))}`,
-    record:publicRecord, history: { entityType, entityId: record.id, source: "chief-of-staff" } };
+  const contactLink = Object.hasOwn(contactCommands, name)
+    ? contactOwnerLink(Array.isArray(record) ? record[0]! : record)
+    : undefined;
+  return chiefWriteResponse(record, entityType, entityId, command, contactLink);
 }
