@@ -10,7 +10,7 @@ export default function ReconciliationRulesPage() {
     return (
       <div className="space-y-4">
         <Button asChild variant="outline" size="sm">
-          <a href="/reconciliation/deposits">
+          <a href="/reconciliation">
             <ArrowLeft className="mr-1.5 h-3.5 w-3.5" />
             Back to reconciliation
           </a>
@@ -26,7 +26,7 @@ export default function ReconciliationRulesPage() {
     <div className="space-y-4">
       <div>
         <Button asChild variant="ghost" size="sm" className="-ml-2 mb-2">
-          <a href="/reconciliation/deposits">
+          <a href="/reconciliation">
             <ArrowLeft className="mr-1.5 h-3.5 w-3.5" />
             Back to reconciliation
           </a>

@@ -60,10 +60,10 @@ router.get(
 );
 
 /**
- * These small writes are the sole group-membership boundary. They are
- * finance-only because group membership changes accounting relationships; the
- * database partial unique index remains the final at-most-one-active-group
- * invariant.
+ * These small writes are the sole group-membership boundary. Any CRM user may
+ * make them (Matt, Dec 16): they change CRM records only. Closing a QuickBooks
+ * to-do stays finance-only. The database partial unique index remains the
+ * final at-most-one-active-group invariant.
  */
 router.post("/reconciliation/match/groups", asyncHandler(async (req, res) => {
   const note = req.body?.note === undefined ? null : stringBody(req.body.note);

@@ -267,7 +267,7 @@ export default function Dashboard() {
         </p>
         </div>
         <Button asChild size="sm">
-          <Link href="/reconciliation/deposits">Process incoming money</Link>
+          <Link href="/reconciliation">Reconciliation status</Link>
         </Button>
       </div>
 
@@ -492,7 +492,7 @@ const WORKLIST_ITEMS: ReadonlyArray<{
     key: "stagedUnprocessed",
     label: "Money staged, not processed",
     desc: "Staged QuickBooks / Stripe payments awaiting reconciliation.",
-    href: "/reconciliation/deposits",
+    href: "/reconciliation",
   },
   {
     key: "giftsMissingAllocations",

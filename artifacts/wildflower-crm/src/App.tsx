@@ -37,6 +37,7 @@ import Campaigns from "@/pages/campaigns";
 import Settings from "@/pages/settings";
 import ReconciliationDeposits from "@/pages/reconciliation-deposits";
 import ReconciliationRules from "@/pages/reconciliation-rules";
+import Reconciliation from "@/pages/reconciliation";
 import EmailIntelligence from "@/pages/email-intelligence";
 import GrantLeads from "@/pages/grant-leads";
 import EmailTracking from "@/pages/email-tracking";
@@ -230,16 +231,16 @@ function ClerkProviderWithRoutes() {
           
           <Route path="/gifts"><ProtectedRoute component={Gifts} /></Route>
           <Route path="/gifts/:id"><ProtectedRoute component={GiftDetail} /></Route>
-          {/* Legacy reconciliation surfaces — all superseded by the deposit-first workbench. */}
-          <Route path="/staged-payments"><Redirect to="/reconciliation/deposits" /></Route>
-          <Route path="/stripe-staged-charges"><Redirect to="/reconciliation/deposits" /></Route>
-          <Route path="/stripe-reconciliation"><Redirect to="/reconciliation/deposits" /></Route>
-          <Route path="/donorbox-review"><Redirect to="/reconciliation/deposits" /></Route>
-          <Route path="/reconciliation"><Redirect to="/reconciliation/deposits" /></Route>
-          <Route path="/reconciliation-workbench"><Redirect to="/reconciliation/deposits" /></Route>
+          {/* Legacy reconciliation surfaces. Reconciliation now runs in Claude; /reconciliation is the status report. */}
+          <Route path="/staged-payments"><Redirect to="/reconciliation" /></Route>
+          <Route path="/stripe-staged-charges"><Redirect to="/reconciliation" /></Route>
+          <Route path="/stripe-reconciliation"><Redirect to="/reconciliation" /></Route>
+          <Route path="/donorbox-review"><Redirect to="/reconciliation" /></Route>
+          <Route path="/reconciliation-workbench"><Redirect to="/reconciliation" /></Route>
           <Route path="/reconciliation/rules"><ProtectedRoute component={ReconciliationRules} /></Route>
           <Route path="/reconciliation/deposits"><ProtectedRoute component={ReconciliationDeposits} /></Route>
-          <Route path="/reconciliation/clusters"><Redirect to="/reconciliation/deposits" /></Route>
+          <Route path="/reconciliation"><ProtectedRoute component={Reconciliation} /></Route>
+          <Route path="/reconciliation/clusters"><Redirect to="/reconciliation" /></Route>
           <Route path="/moves"><ProtectedRoute component={Moves} /></Route>
           <Route path="/meetings"><ProtectedRoute component={Meetings} /></Route>
           <Route path="/meetings/development"><ProtectedRoute component={DevelopmentMeetingHistory} /></Route>
@@ -272,7 +273,7 @@ function ClerkProviderWithRoutes() {
           <Route path="/admin/future-functionality"><Redirect to="/admin/app-improvements?tab=future-functionality" /></Route>
           <Route path="/audit-log"><ProtectedRoute component={AuditLog} /></Route>
           <Route path="/revenue-extractor"><ProtectedRoute component={RevenueExtractor} /></Route>
-          <Route path="/financial-corrections"><Redirect to="/reconciliation/deposits" /></Route>
+          <Route path="/financial-corrections"><Redirect to="/reconciliation" /></Route>
           <Route path="/enrichment-queue"><ProtectedRoute component={EnrichmentQueue} /></Route>
           <Route path="/data-cleanup"><ProtectedRoute component={DataCleanupHub} /></Route>
           <Route path="/cleanup-queue"><Redirect to="/data-cleanup?tab=cleanup-queue" /></Route>
