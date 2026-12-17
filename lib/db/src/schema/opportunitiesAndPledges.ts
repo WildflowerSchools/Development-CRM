@@ -17,6 +17,7 @@ import {
   opportunityTypeEnum,
   opportunityStageEnum,
   opportunityCommitmentPathEnum,
+  commitmentEvidenceLevelEnum,
   opportunityConditionalEnum,
   opportunityConditionsMetEnum,
   loanOrGrantEnum,
@@ -207,6 +208,14 @@ export const opportunitiesAndPledges = pgTable(
     // Date the donor verbally confirmed the expected outcome. Required whenever
     // commitmentPath is populated.
     verbalCommitmentAt: date("verbal_commitment_at"),
+    // Derived by applyDerivedOppFields, never written directly: the strongest
+    // evidence behind the recorded commitment. formal_agreement when a grant
+    // letter / signed agreement is on file, else the strongest active
+    // commitment_evidence row, else verbal for a commitment recorded before
+    // evidence levels existed. Null when no commitment is recorded.
+    commitmentEvidenceLevel: commitmentEvidenceLevelEnum(
+      "commitment_evidence_level",
+    ),
     // Authoritative pledge boundary. Non-null means a real written or verbal
     // pledge exists and may accept pledge payments.
     pledgeCommittedAt: date("pledge_committed_at"),
@@ -274,6 +283,9 @@ export const opportunitiesAndPledges = pgTable(
       ),
     index("opportunities_and_pledges_owner_user_id_idx").on(t.ownerUserId),
     index("opportunities_and_pledges_commitment_path_idx").on(t.commitmentPath),
+    index("opportunities_and_pledges_commitment_evidence_level_idx").on(
+      t.commitmentEvidenceLevel,
+    ),
     index("opportunities_and_pledges_pledge_committed_at_idx").on(
       t.pledgeCommittedAt,
     ),

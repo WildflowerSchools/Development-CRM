@@ -4823,11 +4823,14 @@ paths:
             value applies a composite server-side filter on top of any other
             filters (status, owner, entity scope, etc.) and is the canonical,
             drift-proof definition shared with the dashboard worklist counts:
-              verbal_no_letter — stage=verbal_confirmation, written_pledge=false,
-                                 grant_letter_url IS NULL, status=open. A verbal
-                                 yes with no recorded written commitment yet.
-                                 Rows are ordered stalest-first (least recently
-                                 updated) so the oldest sit at the top.
+              no_formal_agreement — a recorded commitment (open or pledge)
+                                 whose strongest evidence is verbal or an
+                                 informal written yes: no signed agreement or
+                                 grant letter on file yet. Rows are ordered
+                                 stalest-first (least recently updated).
+              commitment_verbal, commitment_informal_written,
+              commitment_formal_agreement — commitments at that evidence level
+                                 (any status except lost and dormant).
               committed_unpaid — status=pledge with $0 received. A written pledge
                                  nothing has been paid against yet.
               partially_paid   — status=pledge with >$0 received (a pledge fully
@@ -4844,7 +4847,10 @@ paths:
               type: string,
               enum:
                 [
-                  verbal_no_letter,
+                  no_formal_agreement,
+                  commitment_verbal,
+                  commitment_informal_written,
+                  commitment_formal_agreement,
                   committed_unpaid,
                   partially_paid,
                   overdue_fixed_close,
@@ -14003,6 +14009,33 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           description: The opportunity is already closed, paid, archived, or finalized as a pledge.
+  /opportunities-and-pledges/{id}/commitment-evidence:
+    post:
+      operationId: addCommitmentEvidence
+      tags:
+        - opportunities-and-pledges
+      summary: Add evidence to a recorded commitment, moving it up a level (verbal, then informal written, then formal agreement) and keeping the earlier evidence as history.
+      parameters:
+        - $ref: "#/components/parameters/IdPath"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AddCommitmentEvidenceBody"
+      responses:
+        "200":
+          description: Recorded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OpportunityCommitmentResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: No commitment is recorded, the record is archived or closed, or the evidence is weaker than what is already on file.
   /opportunities-and-pledges/{id}/finalize-pledge:
     post:
       operationId: finalizePledge
@@ -16449,6 +16482,8 @@ components:
         fiscal year. All money values are decimal strings (PostgreSQL numeric) to
         preserve precision — format with `formatCurrency` on the client.
       properties:
+        committedByEvidenceLevel:
+          $ref: "#/components/schemas/CommittedByEvidenceLevel"
         openPipelineAsk:
           {
             type: string,
@@ -16502,6 +16537,15 @@ components:
         fiscalYear: { $ref: "#/components/schemas/DashboardFiscalYear" }
         revenue: { $ref: "#/components/schemas/FiscalYearCategoryMetrics" }
         loanCapital: { $ref: "#/components/schemas/FiscalYearCategoryMetrics" }
+    CommittedByEvidenceLevel:
+      type: object
+      required: [verbal, informalWritten, formalAgreement, notRecorded]
+      description: The committed (unpaid pledge) amount split by the strength of the evidence behind each commitment. Adds up to committed.
+      properties:
+        verbal: { type: string }
+        informalWritten: { type: string }
+        formalAgreement: { type: string }
+        notRecorded: { type: string }
     DashboardWorklists:
       type: object
       description: |
@@ -16512,7 +16556,10 @@ components:
         gifts list endpoints for the canonical per-worklist definitions.
       required:
         [
-          verbalNoLetter,
+          noFormalAgreement,
+          commitmentVerbal,
+          commitmentInformalWritten,
+          commitmentFormalAgreement,
           committedUnpaid,
           partiallyPaid,
           overdueFixedClose,
@@ -16520,8 +16567,12 @@ components:
           giftsMissingAllocations,
         ]
       properties:
-        # opportunities?worklist=verbal_no_letter
-        verbalNoLetter: { type: integer }
+        # opportunities?worklist=no_formal_agreement
+        noFormalAgreement: { type: integer }
+        # opportunities?worklist=commitment_<level>
+        commitmentVerbal: { type: integer }
+        commitmentInformalWritten: { type: integer }
+        commitmentFormalAgreement: { type: integer }
         # pledges?worklist=committed_unpaid
         committedUnpaid: { type: integer }
         # pledges?worklist=partially_paid
@@ -18420,7 +18471,52 @@ components:
         - gift
         - written_pledge
         - verbal_pledge
-      description: The positive outcome the donor verbally confirmed; not itself an actual pledge or gift.
+      description: "How the committed money will come, not how strong the evidence is (see CommitmentEvidenceLevel): gift (one payment, arriving with the yes), written_pledge (a pledge expected to get a signed agreement, required before finalizing), verbal_pledge (a pledge that will be finalized without a signed agreement). Not itself an actual pledge or gift."
+    CommitmentEvidenceLevel:
+      type: string
+      enum:
+        - verbal
+        - informal_written
+        - formal_agreement
+      description: "How strong the evidence of the donor's yes is, separate from the commitment path: verbal (said out loud; date and who heard it), informal_written (an email or message; a link to it), formal_agreement (a signed agreement or grant letter)."
+    CommitmentEvidence:
+      type: object
+      required: [id, level, evidenceDate, createdAt]
+      properties:
+        id: { type: string }
+        level: { $ref: "#/components/schemas/CommitmentEvidenceLevel" }
+        evidenceDate: { type: string, format: date }
+        heardByUserId: { type: string, nullable: true }
+        heardByName: { type: string, nullable: true }
+        evidenceUrl: { type: string, nullable: true }
+        evidenceFilename: { type: string, nullable: true }
+        note: { type: string, nullable: true }
+        recordedByUserId: { type: string, nullable: true }
+        createdAt: { type: string, format: date-time }
+    RecordVerbalCommitmentEvidence:
+      type: object
+      description: "The evidence for the yes being recorded. Omitted, it is verbal and heard by the person recording it. Use add-commitment-evidence later to move up a level."
+      required: [level]
+      properties:
+        level:
+          type: string
+          enum: [verbal, informal_written]
+        heardByUserId: { type: string, description: "Verbal: the CRM user who heard the yes (defaults to the person recording it)." }
+        heardByName: { type: string, maxLength: 200, description: "Verbal: who heard it, when not a CRM user." }
+        evidenceUrl: { type: string, maxLength: 2000, description: "Informal written: link to the email or message." }
+        evidenceFilename: { type: string, maxLength: 300 }
+        note: { type: string, maxLength: 2000 }
+    AddCommitmentEvidenceBody:
+      type: object
+      required: [level, evidenceDate]
+      properties:
+        level: { $ref: "#/components/schemas/CommitmentEvidenceLevel" }
+        evidenceDate: { type: string, format: date }
+        heardByUserId: { type: string, description: "Verbal: the CRM user who heard the yes (defaults to the person recording it)." }
+        heardByName: { type: string, maxLength: 200, description: "Verbal: who heard it, when not a CRM user." }
+        evidenceUrl: { type: string, maxLength: 2000, description: "Informal written: link to the email or message. Formal agreement: link to the signed agreement or grant letter (becomes the grant letter)." }
+        evidenceFilename: { type: string, maxLength: 300, description: "Display name for the link. Required for a formal agreement." }
+        note: { type: string, maxLength: 2000 }
     OpportunityOutcomeType:
       type: string
       enum:
@@ -18446,6 +18542,8 @@ components:
           type: string
           format: date
           nullable: true
+        evidence:
+          $ref: "#/components/schemas/RecordVerbalCommitmentEvidence"
     FinalizePledgeBody:
       type: object
       required:
@@ -18550,6 +18648,10 @@ components:
         verbalCommitmentAt:
           type: string
           format: date
+          nullable: true
+        commitmentEvidenceLevel:
+          allOf:
+            - $ref: "#/components/schemas/CommitmentEvidenceLevel"
           nullable: true
         pledgeCommittedAt:
           type: string
@@ -18752,6 +18854,12 @@ components:
           format: date
           nullable: true
           readOnly: true
+        commitmentEvidenceLevel:
+          allOf:
+            - $ref: "#/components/schemas/CommitmentEvidenceLevel"
+          nullable: true
+          readOnly: true
+          description: "Strongest evidence behind the recorded commitment, derived: formal_agreement when a grant letter is on file, else the strongest commitment evidence recorded, else verbal. Null when no commitment is recorded."
         pledgeCommittedAt:
           type: string
           format: date
@@ -18856,6 +18964,12 @@ components:
               {
                 type: array,
                 items: { $ref: "#/components/schemas/PledgeAllocation" },
+              }
+            commitmentEvidence:
+              {
+                type: array,
+                items: { $ref: "#/components/schemas/CommitmentEvidence" },
+                description: "Every piece of evidence recorded for the commitment, oldest first (archived rows left out).",
               }
             expectedPayments:
               {

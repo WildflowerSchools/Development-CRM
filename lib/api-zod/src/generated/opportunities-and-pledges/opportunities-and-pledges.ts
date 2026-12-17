@@ -41,7 +41,7 @@ export const ListOpportunitiesAndPledgesQueryParams = zod.object({
   "stage": zod.array(zod.coerce.string()).optional(),
   "pledgeView": zod.enum(['pledges', 'opportunities']).optional().describe('Convenience filter encoding the page split:\n  pledges       — writtenPledge=true (the sticky commitment outcome).\n                  Drives the /pledges page; historical pledges stay\n                  after they\'re fully paid.\n  opportunities — the complement (rest of the rows). Drives the\n                  /opportunities page.\nOmit to include all rows.\n'),
   "writtenPledge": zod.coerce.boolean().optional().describe('Filter strictly on the written_pledge column.'),
-  "worklist": zod.enum(['verbal_no_letter', 'committed_unpaid', 'partially_paid', 'overdue_fixed_close']).optional().describe('Donor-lifecycle worklist preset ("what hasn\'t been done yet"). Each\nvalue applies a composite server-side filter on top of any other\nfilters (status, owner, entity scope, etc.) and is the canonical,\ndrift-proof definition shared with the dashboard worklist counts:\n  verbal_no_letter — stage=verbal_confirmation, written_pledge=false,\n                     grant_letter_url IS NULL, status=open. A verbal\n                     yes with no recorded written commitment yet.\n                     Rows are ordered stalest-first (least recently\n                     updated) so the oldest sit at the top.\n  committed_unpaid — status=pledge with $0 received. A written pledge\n                     nothing has been paid against yet.\n  partially_paid   — status=pledge with >$0 received (a pledge fully\n                     paid flips to cash_in, so status=pledge + paid>0\n                     means paid < awarded). No expected-payment-date\n  overdue_fixed_close — open opportunities whose fixed projected close\n                        date is more than one year in the past. Rolling\n                        months-out estimates are excluded.\n                     field exists, so rows are ordered by projected\n                     close date (oldest first) as a best-effort\n                     "overdue" proxy.\n'),
+  "worklist": zod.enum(['no_formal_agreement', 'commitment_verbal', 'commitment_informal_written', 'commitment_formal_agreement', 'committed_unpaid', 'partially_paid', 'overdue_fixed_close']).optional().describe('Donor-lifecycle worklist preset ("what hasn\'t been done yet"). Each\nvalue applies a composite server-side filter on top of any other\nfilters (status, owner, entity scope, etc.) and is the canonical,\ndrift-proof definition shared with the dashboard worklist counts:\n  no_formal_agreement — a recorded commitment (open or pledge)\n                     whose strongest evidence is verbal or an\n                     informal written yes: no signed agreement or\n                     grant letter on file yet. Rows are ordered\n                     stalest-first (least recently updated).\n  commitment_verbal, commitment_informal_written,\n  commitment_formal_agreement — commitments at that evidence level\n                     (any status except lost and dormant).\n  committed_unpaid — status=pledge with $0 received. A written pledge\n                     nothing has been paid against yet.\n  partially_paid   — status=pledge with >$0 received (a pledge fully\n                     paid flips to cash_in, so status=pledge + paid>0\n                     means paid < awarded). No expected-payment-date\n  overdue_fixed_close — open opportunities whose fixed projected close\n                        date is more than one year in the past. Rolling\n                        months-out estimates are excluded.\n                     field exists, so rows are ordered by projected\n                     close date (oldest first) as a best-effort\n                     "overdue" proxy.\n'),
   "type": zod.array(zod.coerce.string()).optional(),
   "organizationId": zod.coerce.string().optional(),
   "householdId": zod.coerce.string().optional(),
@@ -104,8 +104,9 @@ export const ListOpportunitiesAndPledgesResponse = zod.object({
   "usageNotes": zod.string().nullish(),
   "reportingRequired": zod.boolean().nullable().describe('CRM-native statement that this opportunity or award requires one or more donor reports. Null means the historical record has not been reviewed and blocks linked gifts from accounting export. When true, a reporting-deadline task is also required.'),
   "copperPledgeId": zod.string().nullish(),
-  "commitmentPath": zod.union([zod.enum(['gift', 'written_pledge', 'verbal_pledge']).describe('The positive outcome the donor verbally confirmed; not itself an actual pledge or gift.'),zod.null()]).optional().describe('The positive outcome the donor verbally confirmed; not itself an actual pledge or gift.'),
+  "commitmentPath": zod.union([zod.enum(['gift', 'written_pledge', 'verbal_pledge']).describe('How the committed money will come, not how strong the evidence is (see CommitmentEvidenceLevel): gift (one payment, arriving with the yes), written_pledge (a pledge expected to get a signed agreement, required before finalizing), verbal_pledge (a pledge that will be finalized without a signed agreement). Not itself an actual pledge or gift.'),zod.null()]).optional().describe('The positive outcome the donor verbally confirmed; not itself an actual pledge or gift.'),
   "verbalCommitmentAt": zod.iso.date().nullish(),
+  "commitmentEvidenceLevel": zod.union([zod.enum(['verbal', 'informal_written', 'formal_agreement']).describe('How strong the evidence of the donor\'s yes is, separate from the commitment path: verbal (said out loud; date and who heard it), informal_written (an email or message; a link to it), formal_agreement (a signed agreement or grant letter).'),zod.null()]).optional().describe('Strongest evidence behind the recorded commitment, derived: formal_agreement when a grant letter is on file, else the strongest commitment evidence recorded, else verbal. Null when no commitment is recorded.'),
   "pledgeCommittedAt": zod.iso.date().nullish().describe('Authoritative date this opportunity became a real pledge. Null for verbally confirmed gifts awaiting money.'),
   "outcomeType": zod.union([zod.enum(['gift', 'pledge']).describe('Actual positive outcome, derived from pledge finalization or received money.'),zod.null()]).optional().describe('Actual positive outcome, derived from pledge finalization or received money.'),
   "writtenPledge": zod.boolean().describe('Compatibility mirror of pledgeCommittedAt != null; never write directly.'),
@@ -159,7 +160,7 @@ export const CreateOpportunityOrPledgeBody = zod.object({
   "actualCompletionDate": zod.iso.date().optional(),
   "winProbability": zod.string().optional(),
   "stage": zod.enum(['cold_lead', 'warm_lead', 'in_conversation', 'convince', 'conditional_commitment', 'probable_renewal', 'verbal_confirmation', 'written_commitment', 'cash_in', 'complete']).optional().describe('Cultivation funnel position, separate from commitment and actual outcome.\nActive stages end at verbal_confirmation. Pledge finalization and payment\ndo not overwrite the recorded stage. conditional_commitment,\nwritten_commitment, cash_in, and complete remain only for historical API\ncompatibility and are normalized to verbal_confirmation by migration 0224.\n'),
-  "commitmentPath": zod.enum(['gift', 'written_pledge', 'verbal_pledge']).optional().describe('The positive outcome the donor verbally confirmed; not itself an actual pledge or gift.'),
+  "commitmentPath": zod.enum(['gift', 'written_pledge', 'verbal_pledge']).optional().describe('How the committed money will come, not how strong the evidence is (see CommitmentEvidenceLevel): gift (one payment, arriving with the yes), written_pledge (a pledge expected to get a signed agreement, required before finalizing), verbal_pledge (a pledge that will be finalized without a signed agreement). Not itself an actual pledge or gift.'),
   "verbalCommitmentAt": zod.iso.date().optional(),
   "lossReason": zod.string().optional(),
   "applicationDeadline": zod.iso.date().optional(),
@@ -219,8 +220,9 @@ export const CreateOpportunityOrPledgeResponse = zod.object({
   "usageNotes": zod.string().nullish(),
   "reportingRequired": zod.boolean().nullable().describe('CRM-native statement that this opportunity or award requires one or more donor reports. Null means the historical record has not been reviewed and blocks linked gifts from accounting export. When true, a reporting-deadline task is also required.'),
   "copperPledgeId": zod.string().nullish(),
-  "commitmentPath": zod.union([zod.enum(['gift', 'written_pledge', 'verbal_pledge']).describe('The positive outcome the donor verbally confirmed; not itself an actual pledge or gift.'),zod.null()]).optional().describe('The positive outcome the donor verbally confirmed; not itself an actual pledge or gift.'),
+  "commitmentPath": zod.union([zod.enum(['gift', 'written_pledge', 'verbal_pledge']).describe('How the committed money will come, not how strong the evidence is (see CommitmentEvidenceLevel): gift (one payment, arriving with the yes), written_pledge (a pledge expected to get a signed agreement, required before finalizing), verbal_pledge (a pledge that will be finalized without a signed agreement). Not itself an actual pledge or gift.'),zod.null()]).optional().describe('The positive outcome the donor verbally confirmed; not itself an actual pledge or gift.'),
   "verbalCommitmentAt": zod.iso.date().nullish(),
+  "commitmentEvidenceLevel": zod.union([zod.enum(['verbal', 'informal_written', 'formal_agreement']).describe('How strong the evidence of the donor\'s yes is, separate from the commitment path: verbal (said out loud; date and who heard it), informal_written (an email or message; a link to it), formal_agreement (a signed agreement or grant letter).'),zod.null()]).optional().describe('Strongest evidence behind the recorded commitment, derived: formal_agreement when a grant letter is on file, else the strongest commitment evidence recorded, else verbal. Null when no commitment is recorded.'),
   "pledgeCommittedAt": zod.iso.date().nullish().describe('Authoritative date this opportunity became a real pledge. Null for verbally confirmed gifts awaiting money.'),
   "outcomeType": zod.union([zod.enum(['gift', 'pledge']).describe('Actual positive outcome, derived from pledge finalization or received money.'),zod.null()]).optional().describe('Actual positive outcome, derived from pledge finalization or received money.'),
   "writtenPledge": zod.boolean().describe('Compatibility mirror of pledgeCommittedAt != null; never write directly.'),
@@ -293,8 +295,9 @@ export const GetOpportunityOrPledgeResponse = zod.object({
   "usageNotes": zod.string().nullish(),
   "reportingRequired": zod.boolean().nullable().describe('CRM-native statement that this opportunity or award requires one or more donor reports. Null means the historical record has not been reviewed and blocks linked gifts from accounting export. When true, a reporting-deadline task is also required.'),
   "copperPledgeId": zod.string().nullish(),
-  "commitmentPath": zod.union([zod.enum(['gift', 'written_pledge', 'verbal_pledge']).describe('The positive outcome the donor verbally confirmed; not itself an actual pledge or gift.'),zod.null()]).optional().describe('The positive outcome the donor verbally confirmed; not itself an actual pledge or gift.'),
+  "commitmentPath": zod.union([zod.enum(['gift', 'written_pledge', 'verbal_pledge']).describe('How the committed money will come, not how strong the evidence is (see CommitmentEvidenceLevel): gift (one payment, arriving with the yes), written_pledge (a pledge expected to get a signed agreement, required before finalizing), verbal_pledge (a pledge that will be finalized without a signed agreement). Not itself an actual pledge or gift.'),zod.null()]).optional().describe('The positive outcome the donor verbally confirmed; not itself an actual pledge or gift.'),
   "verbalCommitmentAt": zod.iso.date().nullish(),
+  "commitmentEvidenceLevel": zod.union([zod.enum(['verbal', 'informal_written', 'formal_agreement']).describe('How strong the evidence of the donor\'s yes is, separate from the commitment path: verbal (said out loud; date and who heard it), informal_written (an email or message; a link to it), formal_agreement (a signed agreement or grant letter).'),zod.null()]).optional().describe('Strongest evidence behind the recorded commitment, derived: formal_agreement when a grant letter is on file, else the strongest commitment evidence recorded, else verbal. Null when no commitment is recorded.'),
   "pledgeCommittedAt": zod.iso.date().nullish().describe('Authoritative date this opportunity became a real pledge. Null for verbally confirmed gifts awaiting money.'),
   "outcomeType": zod.union([zod.enum(['gift', 'pledge']).describe('Actual positive outcome, derived from pledge finalization or received money.'),zod.null()]).optional().describe('Actual positive outcome, derived from pledge finalization or received money.'),
   "writtenPledge": zod.boolean().describe('Compatibility mirror of pledgeCommittedAt != null; never write directly.'),
@@ -349,6 +352,18 @@ export const GetOpportunityOrPledgeResponse = zod.object({
   "createdAt": zod.iso.datetime({"offset":true}),
   "updatedAt": zod.iso.datetime({"offset":true})
 })).optional(),
+  "commitmentEvidence": zod.array(zod.object({
+  "id": zod.string(),
+  "level": zod.enum(['verbal', 'informal_written', 'formal_agreement']).describe('How strong the evidence of the donor\'s yes is, separate from the commitment path: verbal (said out loud; date and who heard it), informal_written (an email or message; a link to it), formal_agreement (a signed agreement or grant letter).'),
+  "evidenceDate": zod.iso.date(),
+  "heardByUserId": zod.string().nullish(),
+  "heardByName": zod.string().nullish(),
+  "evidenceUrl": zod.string().nullish(),
+  "evidenceFilename": zod.string().nullish(),
+  "note": zod.string().nullish(),
+  "recordedByUserId": zod.string().nullish(),
+  "createdAt": zod.iso.datetime({"offset":true})
+})).optional().describe('Every piece of evidence recorded for the commitment, oldest first (archived rows left out).'),
   "expectedPayments": zod.array(zod.object({
   "id": zod.string(),
   "pledgeOrOpportunityId": zod.string(),
@@ -545,8 +560,9 @@ export const UpdateOpportunityOrPledgeResponse = zod.object({
   "usageNotes": zod.string().nullish(),
   "reportingRequired": zod.boolean().nullable().describe('CRM-native statement that this opportunity or award requires one or more donor reports. Null means the historical record has not been reviewed and blocks linked gifts from accounting export. When true, a reporting-deadline task is also required.'),
   "copperPledgeId": zod.string().nullish(),
-  "commitmentPath": zod.union([zod.enum(['gift', 'written_pledge', 'verbal_pledge']).describe('The positive outcome the donor verbally confirmed; not itself an actual pledge or gift.'),zod.null()]).optional().describe('The positive outcome the donor verbally confirmed; not itself an actual pledge or gift.'),
+  "commitmentPath": zod.union([zod.enum(['gift', 'written_pledge', 'verbal_pledge']).describe('How the committed money will come, not how strong the evidence is (see CommitmentEvidenceLevel): gift (one payment, arriving with the yes), written_pledge (a pledge expected to get a signed agreement, required before finalizing), verbal_pledge (a pledge that will be finalized without a signed agreement). Not itself an actual pledge or gift.'),zod.null()]).optional().describe('The positive outcome the donor verbally confirmed; not itself an actual pledge or gift.'),
   "verbalCommitmentAt": zod.iso.date().nullish(),
+  "commitmentEvidenceLevel": zod.union([zod.enum(['verbal', 'informal_written', 'formal_agreement']).describe('How strong the evidence of the donor\'s yes is, separate from the commitment path: verbal (said out loud; date and who heard it), informal_written (an email or message; a link to it), formal_agreement (a signed agreement or grant letter).'),zod.null()]).optional().describe('Strongest evidence behind the recorded commitment, derived: formal_agreement when a grant letter is on file, else the strongest commitment evidence recorded, else verbal. Null when no commitment is recorded.'),
   "pledgeCommittedAt": zod.iso.date().nullish().describe('Authoritative date this opportunity became a real pledge. Null for verbally confirmed gifts awaiting money.'),
   "outcomeType": zod.union([zod.enum(['gift', 'pledge']).describe('Actual positive outcome, derived from pledge finalization or received money.'),zod.null()]).optional().describe('Actual positive outcome, derived from pledge finalization or received money.'),
   "writtenPledge": zod.boolean().describe('Compatibility mirror of pledgeCommittedAt != null; never write directly.'),
@@ -629,8 +645,9 @@ export const ReduceOpportunityPlanProportionallyResponse = zod.object({
   "usageNotes": zod.string().nullish(),
   "reportingRequired": zod.boolean().nullable().describe('CRM-native statement that this opportunity or award requires one or more donor reports. Null means the historical record has not been reviewed and blocks linked gifts from accounting export. When true, a reporting-deadline task is also required.'),
   "copperPledgeId": zod.string().nullish(),
-  "commitmentPath": zod.union([zod.enum(['gift', 'written_pledge', 'verbal_pledge']).describe('The positive outcome the donor verbally confirmed; not itself an actual pledge or gift.'),zod.null()]).optional().describe('The positive outcome the donor verbally confirmed; not itself an actual pledge or gift.'),
+  "commitmentPath": zod.union([zod.enum(['gift', 'written_pledge', 'verbal_pledge']).describe('How the committed money will come, not how strong the evidence is (see CommitmentEvidenceLevel): gift (one payment, arriving with the yes), written_pledge (a pledge expected to get a signed agreement, required before finalizing), verbal_pledge (a pledge that will be finalized without a signed agreement). Not itself an actual pledge or gift.'),zod.null()]).optional().describe('The positive outcome the donor verbally confirmed; not itself an actual pledge or gift.'),
   "verbalCommitmentAt": zod.iso.date().nullish(),
+  "commitmentEvidenceLevel": zod.union([zod.enum(['verbal', 'informal_written', 'formal_agreement']).describe('How strong the evidence of the donor\'s yes is, separate from the commitment path: verbal (said out loud; date and who heard it), informal_written (an email or message; a link to it), formal_agreement (a signed agreement or grant letter).'),zod.null()]).optional().describe('Strongest evidence behind the recorded commitment, derived: formal_agreement when a grant letter is on file, else the strongest commitment evidence recorded, else verbal. Null when no commitment is recorded.'),
   "pledgeCommittedAt": zod.iso.date().nullish().describe('Authoritative date this opportunity became a real pledge. Null for verbally confirmed gifts awaiting money.'),
   "outcomeType": zod.union([zod.enum(['gift', 'pledge']).describe('Actual positive outcome, derived from pledge finalization or received money.'),zod.null()]).optional().describe('Actual positive outcome, derived from pledge finalization or received money.'),
   "writtenPledge": zod.boolean().describe('Compatibility mirror of pledgeCommittedAt != null; never write directly.'),
@@ -735,8 +752,9 @@ export const RevertPledgeToVerbalGiftResponse = zod.object({
   "usageNotes": zod.string().nullish(),
   "reportingRequired": zod.boolean().nullable().describe('CRM-native statement that this opportunity or award requires one or more donor reports. Null means the historical record has not been reviewed and blocks linked gifts from accounting export. When true, a reporting-deadline task is also required.'),
   "copperPledgeId": zod.string().nullish(),
-  "commitmentPath": zod.union([zod.enum(['gift', 'written_pledge', 'verbal_pledge']).describe('The positive outcome the donor verbally confirmed; not itself an actual pledge or gift.'),zod.null()]).optional().describe('The positive outcome the donor verbally confirmed; not itself an actual pledge or gift.'),
+  "commitmentPath": zod.union([zod.enum(['gift', 'written_pledge', 'verbal_pledge']).describe('How the committed money will come, not how strong the evidence is (see CommitmentEvidenceLevel): gift (one payment, arriving with the yes), written_pledge (a pledge expected to get a signed agreement, required before finalizing), verbal_pledge (a pledge that will be finalized without a signed agreement). Not itself an actual pledge or gift.'),zod.null()]).optional().describe('The positive outcome the donor verbally confirmed; not itself an actual pledge or gift.'),
   "verbalCommitmentAt": zod.iso.date().nullish(),
+  "commitmentEvidenceLevel": zod.union([zod.enum(['verbal', 'informal_written', 'formal_agreement']).describe('How strong the evidence of the donor\'s yes is, separate from the commitment path: verbal (said out loud; date and who heard it), informal_written (an email or message; a link to it), formal_agreement (a signed agreement or grant letter).'),zod.null()]).optional().describe('Strongest evidence behind the recorded commitment, derived: formal_agreement when a grant letter is on file, else the strongest commitment evidence recorded, else verbal. Null when no commitment is recorded.'),
   "pledgeCommittedAt": zod.iso.date().nullish().describe('Authoritative date this opportunity became a real pledge. Null for verbally confirmed gifts awaiting money.'),
   "outcomeType": zod.union([zod.enum(['gift', 'pledge']).describe('Actual positive outcome, derived from pledge finalization or received money.'),zod.null()]).optional().describe('Actual positive outcome, derived from pledge finalization or received money.'),
   "writtenPledge": zod.boolean().describe('Compatibility mirror of pledgeCommittedAt != null; never write directly.'),
@@ -818,8 +836,9 @@ export const RevertPledgeToOpportunityResponse = zod.object({
   "usageNotes": zod.string().nullish(),
   "reportingRequired": zod.boolean().nullable().describe('CRM-native statement that this opportunity or award requires one or more donor reports. Null means the historical record has not been reviewed and blocks linked gifts from accounting export. When true, a reporting-deadline task is also required.'),
   "copperPledgeId": zod.string().nullish(),
-  "commitmentPath": zod.union([zod.enum(['gift', 'written_pledge', 'verbal_pledge']).describe('The positive outcome the donor verbally confirmed; not itself an actual pledge or gift.'),zod.null()]).optional().describe('The positive outcome the donor verbally confirmed; not itself an actual pledge or gift.'),
+  "commitmentPath": zod.union([zod.enum(['gift', 'written_pledge', 'verbal_pledge']).describe('How the committed money will come, not how strong the evidence is (see CommitmentEvidenceLevel): gift (one payment, arriving with the yes), written_pledge (a pledge expected to get a signed agreement, required before finalizing), verbal_pledge (a pledge that will be finalized without a signed agreement). Not itself an actual pledge or gift.'),zod.null()]).optional().describe('The positive outcome the donor verbally confirmed; not itself an actual pledge or gift.'),
   "verbalCommitmentAt": zod.iso.date().nullish(),
+  "commitmentEvidenceLevel": zod.union([zod.enum(['verbal', 'informal_written', 'formal_agreement']).describe('How strong the evidence of the donor\'s yes is, separate from the commitment path: verbal (said out loud; date and who heard it), informal_written (an email or message; a link to it), formal_agreement (a signed agreement or grant letter).'),zod.null()]).optional().describe('Strongest evidence behind the recorded commitment, derived: formal_agreement when a grant letter is on file, else the strongest commitment evidence recorded, else verbal. Null when no commitment is recorded.'),
   "pledgeCommittedAt": zod.iso.date().nullish().describe('Authoritative date this opportunity became a real pledge. Null for verbally confirmed gifts awaiting money.'),
   "outcomeType": zod.union([zod.enum(['gift', 'pledge']).describe('Actual positive outcome, derived from pledge finalization or received money.'),zod.null()]).optional().describe('Actual positive outcome, derived from pledge finalization or received money.'),
   "writtenPledge": zod.boolean().describe('Compatibility mirror of pledgeCommittedAt != null; never write directly.'),
@@ -993,8 +1012,9 @@ export const ArchiveOpportunityOrPledgeResponse = zod.object({
   "usageNotes": zod.string().nullish(),
   "reportingRequired": zod.boolean().nullable().describe('CRM-native statement that this opportunity or award requires one or more donor reports. Null means the historical record has not been reviewed and blocks linked gifts from accounting export. When true, a reporting-deadline task is also required.'),
   "copperPledgeId": zod.string().nullish(),
-  "commitmentPath": zod.union([zod.enum(['gift', 'written_pledge', 'verbal_pledge']).describe('The positive outcome the donor verbally confirmed; not itself an actual pledge or gift.'),zod.null()]).optional().describe('The positive outcome the donor verbally confirmed; not itself an actual pledge or gift.'),
+  "commitmentPath": zod.union([zod.enum(['gift', 'written_pledge', 'verbal_pledge']).describe('How the committed money will come, not how strong the evidence is (see CommitmentEvidenceLevel): gift (one payment, arriving with the yes), written_pledge (a pledge expected to get a signed agreement, required before finalizing), verbal_pledge (a pledge that will be finalized without a signed agreement). Not itself an actual pledge or gift.'),zod.null()]).optional().describe('The positive outcome the donor verbally confirmed; not itself an actual pledge or gift.'),
   "verbalCommitmentAt": zod.iso.date().nullish(),
+  "commitmentEvidenceLevel": zod.union([zod.enum(['verbal', 'informal_written', 'formal_agreement']).describe('How strong the evidence of the donor\'s yes is, separate from the commitment path: verbal (said out loud; date and who heard it), informal_written (an email or message; a link to it), formal_agreement (a signed agreement or grant letter).'),zod.null()]).optional().describe('Strongest evidence behind the recorded commitment, derived: formal_agreement when a grant letter is on file, else the strongest commitment evidence recorded, else verbal. Null when no commitment is recorded.'),
   "pledgeCommittedAt": zod.iso.date().nullish().describe('Authoritative date this opportunity became a real pledge. Null for verbally confirmed gifts awaiting money.'),
   "outcomeType": zod.union([zod.enum(['gift', 'pledge']).describe('Actual positive outcome, derived from pledge finalization or received money.'),zod.null()]).optional().describe('Actual positive outcome, derived from pledge finalization or received money.'),
   "writtenPledge": zod.boolean().describe('Compatibility mirror of pledgeCommittedAt != null; never write directly.'),
@@ -1067,8 +1087,9 @@ export const UnarchiveOpportunityOrPledgeResponse = zod.object({
   "usageNotes": zod.string().nullish(),
   "reportingRequired": zod.boolean().nullable().describe('CRM-native statement that this opportunity or award requires one or more donor reports. Null means the historical record has not been reviewed and blocks linked gifts from accounting export. When true, a reporting-deadline task is also required.'),
   "copperPledgeId": zod.string().nullish(),
-  "commitmentPath": zod.union([zod.enum(['gift', 'written_pledge', 'verbal_pledge']).describe('The positive outcome the donor verbally confirmed; not itself an actual pledge or gift.'),zod.null()]).optional().describe('The positive outcome the donor verbally confirmed; not itself an actual pledge or gift.'),
+  "commitmentPath": zod.union([zod.enum(['gift', 'written_pledge', 'verbal_pledge']).describe('How the committed money will come, not how strong the evidence is (see CommitmentEvidenceLevel): gift (one payment, arriving with the yes), written_pledge (a pledge expected to get a signed agreement, required before finalizing), verbal_pledge (a pledge that will be finalized without a signed agreement). Not itself an actual pledge or gift.'),zod.null()]).optional().describe('The positive outcome the donor verbally confirmed; not itself an actual pledge or gift.'),
   "verbalCommitmentAt": zod.iso.date().nullish(),
+  "commitmentEvidenceLevel": zod.union([zod.enum(['verbal', 'informal_written', 'formal_agreement']).describe('How strong the evidence of the donor\'s yes is, separate from the commitment path: verbal (said out loud; date and who heard it), informal_written (an email or message; a link to it), formal_agreement (a signed agreement or grant letter).'),zod.null()]).optional().describe('Strongest evidence behind the recorded commitment, derived: formal_agreement when a grant letter is on file, else the strongest commitment evidence recorded, else verbal. Null when no commitment is recorded.'),
   "pledgeCommittedAt": zod.iso.date().nullish().describe('Authoritative date this opportunity became a real pledge. Null for verbally confirmed gifts awaiting money.'),
   "outcomeType": zod.union([zod.enum(['gift', 'pledge']).describe('Actual positive outcome, derived from pledge finalization or received money.'),zod.null()]).optional().describe('Actual positive outcome, derived from pledge finalization or received money.'),
   "writtenPledge": zod.boolean().describe('Compatibility mirror of pledgeCommittedAt != null; never write directly.'),
@@ -1177,8 +1198,9 @@ export const WriteOffPledgeResponse = zod.object({
   "usageNotes": zod.string().nullish(),
   "reportingRequired": zod.boolean().nullable().describe('CRM-native statement that this opportunity or award requires one or more donor reports. Null means the historical record has not been reviewed and blocks linked gifts from accounting export. When true, a reporting-deadline task is also required.'),
   "copperPledgeId": zod.string().nullish(),
-  "commitmentPath": zod.union([zod.enum(['gift', 'written_pledge', 'verbal_pledge']).describe('The positive outcome the donor verbally confirmed; not itself an actual pledge or gift.'),zod.null()]).optional().describe('The positive outcome the donor verbally confirmed; not itself an actual pledge or gift.'),
+  "commitmentPath": zod.union([zod.enum(['gift', 'written_pledge', 'verbal_pledge']).describe('How the committed money will come, not how strong the evidence is (see CommitmentEvidenceLevel): gift (one payment, arriving with the yes), written_pledge (a pledge expected to get a signed agreement, required before finalizing), verbal_pledge (a pledge that will be finalized without a signed agreement). Not itself an actual pledge or gift.'),zod.null()]).optional().describe('The positive outcome the donor verbally confirmed; not itself an actual pledge or gift.'),
   "verbalCommitmentAt": zod.iso.date().nullish(),
+  "commitmentEvidenceLevel": zod.union([zod.enum(['verbal', 'informal_written', 'formal_agreement']).describe('How strong the evidence of the donor\'s yes is, separate from the commitment path: verbal (said out loud; date and who heard it), informal_written (an email or message; a link to it), formal_agreement (a signed agreement or grant letter).'),zod.null()]).optional().describe('Strongest evidence behind the recorded commitment, derived: formal_agreement when a grant letter is on file, else the strongest commitment evidence recorded, else verbal. Null when no commitment is recorded.'),
   "pledgeCommittedAt": zod.iso.date().nullish().describe('Authoritative date this opportunity became a real pledge. Null for verbally confirmed gifts awaiting money.'),
   "outcomeType": zod.union([zod.enum(['gift', 'pledge']).describe('Actual positive outcome, derived from pledge finalization or received money.'),zod.null()]).optional().describe('Actual positive outcome, derived from pledge finalization or received money.'),
   "writtenPledge": zod.boolean().describe('Compatibility mirror of pledgeCommittedAt != null; never write directly.'),
@@ -1272,8 +1294,9 @@ export const CloseAwardResponse = zod.object({
   "usageNotes": zod.string().nullish(),
   "reportingRequired": zod.boolean().nullable().describe('CRM-native statement that this opportunity or award requires one or more donor reports. Null means the historical record has not been reviewed and blocks linked gifts from accounting export. When true, a reporting-deadline task is also required.'),
   "copperPledgeId": zod.string().nullish(),
-  "commitmentPath": zod.union([zod.enum(['gift', 'written_pledge', 'verbal_pledge']).describe('The positive outcome the donor verbally confirmed; not itself an actual pledge or gift.'),zod.null()]).optional().describe('The positive outcome the donor verbally confirmed; not itself an actual pledge or gift.'),
+  "commitmentPath": zod.union([zod.enum(['gift', 'written_pledge', 'verbal_pledge']).describe('How the committed money will come, not how strong the evidence is (see CommitmentEvidenceLevel): gift (one payment, arriving with the yes), written_pledge (a pledge expected to get a signed agreement, required before finalizing), verbal_pledge (a pledge that will be finalized without a signed agreement). Not itself an actual pledge or gift.'),zod.null()]).optional().describe('The positive outcome the donor verbally confirmed; not itself an actual pledge or gift.'),
   "verbalCommitmentAt": zod.iso.date().nullish(),
+  "commitmentEvidenceLevel": zod.union([zod.enum(['verbal', 'informal_written', 'formal_agreement']).describe('How strong the evidence of the donor\'s yes is, separate from the commitment path: verbal (said out loud; date and who heard it), informal_written (an email or message; a link to it), formal_agreement (a signed agreement or grant letter).'),zod.null()]).optional().describe('Strongest evidence behind the recorded commitment, derived: formal_agreement when a grant letter is on file, else the strongest commitment evidence recorded, else verbal. Null when no commitment is recorded.'),
   "pledgeCommittedAt": zod.iso.date().nullish().describe('Authoritative date this opportunity became a real pledge. Null for verbally confirmed gifts awaiting money.'),
   "outcomeType": zod.union([zod.enum(['gift', 'pledge']).describe('Actual positive outcome, derived from pledge finalization or received money.'),zod.null()]).optional().describe('Actual positive outcome, derived from pledge finalization or received money.'),
   "writtenPledge": zod.boolean().describe('Compatibility mirror of pledgeCommittedAt != null; never write directly.'),
@@ -1352,8 +1375,9 @@ export const ReopenAwardResponse = zod.object({
   "usageNotes": zod.string().nullish(),
   "reportingRequired": zod.boolean().nullable().describe('CRM-native statement that this opportunity or award requires one or more donor reports. Null means the historical record has not been reviewed and blocks linked gifts from accounting export. When true, a reporting-deadline task is also required.'),
   "copperPledgeId": zod.string().nullish(),
-  "commitmentPath": zod.union([zod.enum(['gift', 'written_pledge', 'verbal_pledge']).describe('The positive outcome the donor verbally confirmed; not itself an actual pledge or gift.'),zod.null()]).optional().describe('The positive outcome the donor verbally confirmed; not itself an actual pledge or gift.'),
+  "commitmentPath": zod.union([zod.enum(['gift', 'written_pledge', 'verbal_pledge']).describe('How the committed money will come, not how strong the evidence is (see CommitmentEvidenceLevel): gift (one payment, arriving with the yes), written_pledge (a pledge expected to get a signed agreement, required before finalizing), verbal_pledge (a pledge that will be finalized without a signed agreement). Not itself an actual pledge or gift.'),zod.null()]).optional().describe('The positive outcome the donor verbally confirmed; not itself an actual pledge or gift.'),
   "verbalCommitmentAt": zod.iso.date().nullish(),
+  "commitmentEvidenceLevel": zod.union([zod.enum(['verbal', 'informal_written', 'formal_agreement']).describe('How strong the evidence of the donor\'s yes is, separate from the commitment path: verbal (said out loud; date and who heard it), informal_written (an email or message; a link to it), formal_agreement (a signed agreement or grant letter).'),zod.null()]).optional().describe('Strongest evidence behind the recorded commitment, derived: formal_agreement when a grant letter is on file, else the strongest commitment evidence recorded, else verbal. Null when no commitment is recorded.'),
   "pledgeCommittedAt": zod.iso.date().nullish().describe('Authoritative date this opportunity became a real pledge. Null for verbally confirmed gifts awaiting money.'),
   "outcomeType": zod.union([zod.enum(['gift', 'pledge']).describe('Actual positive outcome, derived from pledge finalization or received money.'),zod.null()]).optional().describe('Actual positive outcome, derived from pledge finalization or received money.'),
   "writtenPledge": zod.boolean().describe('Compatibility mirror of pledgeCommittedAt != null; never write directly.'),
@@ -1504,19 +1528,77 @@ export const RecordVerbalCommitmentParams = zod.object({
 })
 
 export const recordVerbalCommitmentBodyConfirmedAmountRegExp = new RegExp('^[0-9]+(\\.[0-9]{1,2})?$');
+export const recordVerbalCommitmentBodyEvidenceHeardByNameMax = 200;
+
+export const recordVerbalCommitmentBodyEvidenceEvidenceUrlMax = 2000;
+
+export const recordVerbalCommitmentBodyEvidenceEvidenceFilenameMax = 300;
+
+export const recordVerbalCommitmentBodyEvidenceNoteMax = 2000;
+
 
 
 export const RecordVerbalCommitmentBody = zod.object({
-  "commitmentPath": zod.enum(['gift', 'written_pledge', 'verbal_pledge']).describe('The positive outcome the donor verbally confirmed; not itself an actual pledge or gift.'),
+  "commitmentPath": zod.enum(['gift', 'written_pledge', 'verbal_pledge']).describe('How the committed money will come, not how strong the evidence is (see CommitmentEvidenceLevel): gift (one payment, arriving with the yes), written_pledge (a pledge expected to get a signed agreement, required before finalizing), verbal_pledge (a pledge that will be finalized without a signed agreement). Not itself an actual pledge or gift.'),
   "verbalCommitmentAt": zod.iso.date(),
   "confirmedAmount": zod.string().regex(recordVerbalCommitmentBodyConfirmedAmountRegExp),
-  "expectedDate": zod.iso.date().nullish()
+  "expectedDate": zod.iso.date().nullish(),
+  "evidence": zod.object({
+  "level": zod.enum(['verbal', 'informal_written']),
+  "heardByUserId": zod.string().optional().describe('Verbal: the CRM user who heard the yes (defaults to the person recording it).'),
+  "heardByName": zod.string().max(recordVerbalCommitmentBodyEvidenceHeardByNameMax).optional().describe('Verbal: who heard it, when not a CRM user.'),
+  "evidenceUrl": zod.string().max(recordVerbalCommitmentBodyEvidenceEvidenceUrlMax).optional().describe('Informal written: link to the email or message.'),
+  "evidenceFilename": zod.string().max(recordVerbalCommitmentBodyEvidenceEvidenceFilenameMax).optional(),
+  "note": zod.string().max(recordVerbalCommitmentBodyEvidenceNoteMax).optional()
+}).optional().describe('The evidence for the yes being recorded. Omitted, it is verbal and heard by the person recording it. Use add-commitment-evidence later to move up a level.')
 })
 
 export const RecordVerbalCommitmentResponse = zod.object({
   "id": zod.string(),
-  "commitmentPath": zod.union([zod.enum(['gift', 'written_pledge', 'verbal_pledge']).describe('The positive outcome the donor verbally confirmed; not itself an actual pledge or gift.'),zod.null()]).optional(),
+  "commitmentPath": zod.union([zod.enum(['gift', 'written_pledge', 'verbal_pledge']).describe('How the committed money will come, not how strong the evidence is (see CommitmentEvidenceLevel): gift (one payment, arriving with the yes), written_pledge (a pledge expected to get a signed agreement, required before finalizing), verbal_pledge (a pledge that will be finalized without a signed agreement). Not itself an actual pledge or gift.'),zod.null()]).optional(),
   "verbalCommitmentAt": zod.iso.date().nullish(),
+  "commitmentEvidenceLevel": zod.union([zod.enum(['verbal', 'informal_written', 'formal_agreement']).describe('How strong the evidence of the donor\'s yes is, separate from the commitment path: verbal (said out loud; date and who heard it), informal_written (an email or message; a link to it), formal_agreement (a signed agreement or grant letter).'),zod.null()]).optional(),
+  "pledgeCommittedAt": zod.iso.date().nullish(),
+  "outcomeType": zod.union([zod.enum(['gift', 'pledge']).describe('Actual positive outcome, derived from pledge finalization or received money.'),zod.null()]).optional(),
+  "status": zod.union([zod.enum(['open', 'pledge', 'cash_in', 'dormant', 'lost']).describe('Read-only lifecycle status derived from lossType, pledgeCommittedAt,\nlinked money, awarded amount, and the disbursement model:\n  lossType set                         → dormant or lost\n  finalized pledge, not fully collected → pledge\n  fully collected pledge               → cash_in\n  direct gift fully received            → cash_in\n  otherwise                             → open\nA pledge exists only when pledgeCommittedAt is populated. The deprecated\nwrittenPledge field is a read-only compatibility mirror.\n'),zod.null()]).optional(),
+  "stage": zod.union([zod.enum(['cold_lead', 'warm_lead', 'in_conversation', 'convince', 'conditional_commitment', 'probable_renewal', 'verbal_confirmation', 'written_commitment', 'cash_in', 'complete']).describe('Cultivation funnel position, separate from commitment and actual outcome.\nActive stages end at verbal_confirmation. Pledge finalization and payment\ndo not overwrite the recorded stage. conditional_commitment,\nwritten_commitment, cash_in, and complete remain only for historical API\ncompatibility and are normalized to verbal_confirmation by migration 0224.\n'),zod.null()]).optional(),
+  "awardedAmount": zod.string().nullish(),
+  "paidAmount": zod.string(),
+  "promptForReportingDeadlines": zod.boolean().nullish()
+})
+
+/**
+ * @summary Add evidence to a recorded commitment, moving it up a level (verbal, then informal written, then formal agreement) and keeping the earlier evidence as history.
+ */
+export const AddCommitmentEvidenceParams = zod.object({
+  "id": zod.coerce.string()
+})
+
+export const addCommitmentEvidenceBodyHeardByNameMax = 200;
+
+export const addCommitmentEvidenceBodyEvidenceUrlMax = 2000;
+
+export const addCommitmentEvidenceBodyEvidenceFilenameMax = 300;
+
+export const addCommitmentEvidenceBodyNoteMax = 2000;
+
+
+
+export const AddCommitmentEvidenceBody = zod.object({
+  "level": zod.enum(['verbal', 'informal_written', 'formal_agreement']).describe('How strong the evidence of the donor\'s yes is, separate from the commitment path: verbal (said out loud; date and who heard it), informal_written (an email or message; a link to it), formal_agreement (a signed agreement or grant letter).'),
+  "evidenceDate": zod.iso.date(),
+  "heardByUserId": zod.string().optional().describe('Verbal: the CRM user who heard the yes (defaults to the person recording it).'),
+  "heardByName": zod.string().max(addCommitmentEvidenceBodyHeardByNameMax).optional().describe('Verbal: who heard it, when not a CRM user.'),
+  "evidenceUrl": zod.string().max(addCommitmentEvidenceBodyEvidenceUrlMax).optional().describe('Informal written: link to the email or message. Formal agreement: link to the signed agreement or grant letter (becomes the grant letter).'),
+  "evidenceFilename": zod.string().max(addCommitmentEvidenceBodyEvidenceFilenameMax).optional().describe('Display name for the link. Required for a formal agreement.'),
+  "note": zod.string().max(addCommitmentEvidenceBodyNoteMax).optional()
+})
+
+export const AddCommitmentEvidenceResponse = zod.object({
+  "id": zod.string(),
+  "commitmentPath": zod.union([zod.enum(['gift', 'written_pledge', 'verbal_pledge']).describe('How the committed money will come, not how strong the evidence is (see CommitmentEvidenceLevel): gift (one payment, arriving with the yes), written_pledge (a pledge expected to get a signed agreement, required before finalizing), verbal_pledge (a pledge that will be finalized without a signed agreement). Not itself an actual pledge or gift.'),zod.null()]).optional(),
+  "verbalCommitmentAt": zod.iso.date().nullish(),
+  "commitmentEvidenceLevel": zod.union([zod.enum(['verbal', 'informal_written', 'formal_agreement']).describe('How strong the evidence of the donor\'s yes is, separate from the commitment path: verbal (said out loud; date and who heard it), informal_written (an email or message; a link to it), formal_agreement (a signed agreement or grant letter).'),zod.null()]).optional(),
   "pledgeCommittedAt": zod.iso.date().nullish(),
   "outcomeType": zod.union([zod.enum(['gift', 'pledge']).describe('Actual positive outcome, derived from pledge finalization or received money.'),zod.null()]).optional(),
   "status": zod.union([zod.enum(['open', 'pledge', 'cash_in', 'dormant', 'lost']).describe('Read-only lifecycle status derived from lossType, pledgeCommittedAt,\nlinked money, awarded amount, and the disbursement model:\n  lossType set                         → dormant or lost\n  finalized pledge, not fully collected → pledge\n  fully collected pledge               → cash_in\n  direct gift fully received            → cash_in\n  otherwise                             → open\nA pledge exists only when pledgeCommittedAt is populated. The deprecated\nwrittenPledge field is a read-only compatibility mirror.\n'),zod.null()]).optional(),
@@ -1539,8 +1621,9 @@ export const FinalizePledgeBody = zod.object({
 
 export const FinalizePledgeResponse = zod.object({
   "id": zod.string(),
-  "commitmentPath": zod.union([zod.enum(['gift', 'written_pledge', 'verbal_pledge']).describe('The positive outcome the donor verbally confirmed; not itself an actual pledge or gift.'),zod.null()]).optional(),
+  "commitmentPath": zod.union([zod.enum(['gift', 'written_pledge', 'verbal_pledge']).describe('How the committed money will come, not how strong the evidence is (see CommitmentEvidenceLevel): gift (one payment, arriving with the yes), written_pledge (a pledge expected to get a signed agreement, required before finalizing), verbal_pledge (a pledge that will be finalized without a signed agreement). Not itself an actual pledge or gift.'),zod.null()]).optional(),
   "verbalCommitmentAt": zod.iso.date().nullish(),
+  "commitmentEvidenceLevel": zod.union([zod.enum(['verbal', 'informal_written', 'formal_agreement']).describe('How strong the evidence of the donor\'s yes is, separate from the commitment path: verbal (said out loud; date and who heard it), informal_written (an email or message; a link to it), formal_agreement (a signed agreement or grant letter).'),zod.null()]).optional(),
   "pledgeCommittedAt": zod.iso.date().nullish(),
   "outcomeType": zod.union([zod.enum(['gift', 'pledge']).describe('Actual positive outcome, derived from pledge finalization or received money.'),zod.null()]).optional(),
   "status": zod.union([zod.enum(['open', 'pledge', 'cash_in', 'dormant', 'lost']).describe('Read-only lifecycle status derived from lossType, pledgeCommittedAt,\nlinked money, awarded amount, and the disbursement model:\n  lossType set                         → dormant or lost\n  finalized pledge, not fully collected → pledge\n  fully collected pledge               → cash_in\n  direct gift fully received            → cash_in\n  otherwise                             → open\nA pledge exists only when pledgeCommittedAt is populated. The deprecated\nwrittenPledge field is a read-only compatibility mirror.\n'),zod.null()]).optional(),
@@ -1618,8 +1701,9 @@ export const RecordSignedPledgeBody = zod.object({
 
 export const RecordSignedPledgeResponse = zod.object({
   "id": zod.string(),
-  "commitmentPath": zod.union([zod.enum(['gift', 'written_pledge', 'verbal_pledge']).describe('The positive outcome the donor verbally confirmed; not itself an actual pledge or gift.'),zod.null()]).optional(),
+  "commitmentPath": zod.union([zod.enum(['gift', 'written_pledge', 'verbal_pledge']).describe('How the committed money will come, not how strong the evidence is (see CommitmentEvidenceLevel): gift (one payment, arriving with the yes), written_pledge (a pledge expected to get a signed agreement, required before finalizing), verbal_pledge (a pledge that will be finalized without a signed agreement). Not itself an actual pledge or gift.'),zod.null()]).optional(),
   "verbalCommitmentAt": zod.iso.date().nullish(),
+  "commitmentEvidenceLevel": zod.union([zod.enum(['verbal', 'informal_written', 'formal_agreement']).describe('How strong the evidence of the donor\'s yes is, separate from the commitment path: verbal (said out loud; date and who heard it), informal_written (an email or message; a link to it), formal_agreement (a signed agreement or grant letter).'),zod.null()]).optional(),
   "pledgeCommittedAt": zod.iso.date().nullish(),
   "outcomeType": zod.union([zod.enum(['gift', 'pledge']).describe('Actual positive outcome, derived from pledge finalization or received money.'),zod.null()]).optional(),
   "status": zod.union([zod.enum(['open', 'pledge', 'cash_in', 'dormant', 'lost']).describe('Read-only lifecycle status derived from lossType, pledgeCommittedAt,\nlinked money, awarded amount, and the disbursement model:\n  lossType set                         → dormant or lost\n  finalized pledge, not fully collected → pledge\n  fully collected pledge               → cash_in\n  direct gift fully received            → cash_in\n  otherwise                             → open\nA pledge exists only when pledgeCommittedAt is populated. The deprecated\nwrittenPledge field is a read-only compatibility mirror.\n'),zod.null()]).optional(),

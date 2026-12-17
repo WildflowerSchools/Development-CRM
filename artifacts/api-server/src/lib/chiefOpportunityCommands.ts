@@ -9,6 +9,7 @@ import {
   UpdatePledgeAllocationBody,
   ReplacePledgeAllocationsBody,
   RecordVerbalCommitmentBody,
+  AddCommitmentEvidenceBody,
   FinalizePledgeBody,
   validateOppInvariants,
   validateOppProjectedCloseTiming,
@@ -18,6 +19,7 @@ import {
   updateOpportunityCommand,
 } from "../routes/opportunitiesAndPledges";
 import {
+  addCommitmentEvidenceCommand,
   finalizePledgeCommand,
   recordVerbalCommitmentCommand,
 } from "../routes/opportunityCommitments";
@@ -70,6 +72,7 @@ export const opportunitySchemas = {
   create_opportunity: z.object({ fields: createOpportunityFields }).strict(),
   update_opportunity: z.object({ id, fields: updateOpportunityFields }).strict(),
   record_verbal_commitment: z.object({ id, fields: RecordVerbalCommitmentBody.strict() }).strict(),
+  add_commitment_evidence: z.object({ id, fields: AddCommitmentEvidenceBody.strict() }).strict(),
   finalize_pledge: z.object({ id, fields: FinalizePledgeBody.strict() }).strict(),
   create_pledge_expected_payment: z.object({ fields: CreatePledgeExpectedPaymentBody.strict() }).strict(),
   update_pledge_expected_payment: z.object({ id, fields: UpdatePledgeExpectedPaymentBody.strict() }).strict(),
@@ -83,6 +86,7 @@ export const opportunityCommands = {
   create_opportunity: { command: createOpportunityCommand, entityType: "opportunity", collection: "opportunities-and-pledges", page: "opportunities" },
   update_opportunity: { command: updateOpportunityCommand, entityType: "opportunity", collection: "opportunities-and-pledges", page: "opportunities" },
   record_verbal_commitment: { command: recordVerbalCommitmentCommand, entityType: "opportunity", collection: "opportunities-and-pledges", page: "opportunities" },
+  add_commitment_evidence: { command: addCommitmentEvidenceCommand, entityType: "opportunity", collection: "opportunities-and-pledges", page: "opportunities" },
   finalize_pledge: { command: finalizePledgeCommand, entityType: "pledge", collection: "opportunities-and-pledges", page: "pledges" },
   create_pledge_expected_payment: { command: createPledgeExpectedPaymentCommand, entityType: "pledge_expected_payment", collection: "pledge-expected-payments", page: "pledges" },
   update_pledge_expected_payment: { command: updatePledgeExpectedPaymentCommand, entityType: "pledge_expected_payment", collection: "pledge-expected-payments", page: "pledges" },

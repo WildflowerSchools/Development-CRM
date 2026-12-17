@@ -7,6 +7,7 @@ import {
   paymentUnits,
   pledgeAllocations,
   pledgeExpectedPayments,
+  commitmentEvidence,
   stripeStagedCharges,
 } from "@workspace/db/schema";
 import {
@@ -605,6 +606,18 @@ router.post(
         .delete(pledgeExpectedPayments)
         .where(eq(pledgeExpectedPayments.pledgeOrOpportunityId, id));
       await resetAllocationStatuses(tx, id);
+      // The commitment was recorded by mistake, so its evidence no longer
+      // backs a yes. Archive it (kept for history) so a later commitment
+      // starts from its own evidence.
+      await tx
+        .update(commitmentEvidence)
+        .set({ archivedAt: new Date() })
+        .where(
+          and(
+            eq(commitmentEvidence.opportunityId, id),
+            isNull(commitmentEvidence.archivedAt),
+          ),
+        );
       await tx
         .update(opportunitiesAndPledges)
         .set({

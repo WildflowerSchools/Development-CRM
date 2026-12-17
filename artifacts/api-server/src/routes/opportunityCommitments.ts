@@ -4,13 +4,16 @@ import {
   opportunitiesAndPledges,
   pledgeAllocations,
   pledgeExpectedPayments,
+  commitmentEvidence,
+  users,
 } from "@workspace/db/schema";
 import {
+  AddCommitmentEvidenceBody,
   RecordVerbalCommitmentBody,
   FinalizePledgeBody,
   RecordSignedPledgeBody,
 } from "@workspace/api-zod";
-import { eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { requireAuth } from "../middlewares/requireAuth";
 import {
   asyncHandler,
@@ -19,9 +22,15 @@ import {
   paramId,
   parseOrBadRequest,
 } from "../lib/helpers";
-import { auditUpdate } from "../lib/audit";
+import { auditCreate, auditUpdate } from "../lib/audit";
 import { ActivityMutationError } from "../lib/activityMutations";
-import { applyDerivedOppFields, isConditionalPledge } from "../lib/pledgeStage";
+import {
+  applyDerivedOppFields,
+  evidenceLevelRank,
+  isConditionalPledge,
+  type CommitmentEvidenceLevel,
+} from "../lib/pledgeStage";
+import { getAppUser } from "../lib/appRequest";
 import {
   resolvePledgeFreeze,
   respondFrozen,
@@ -60,6 +69,7 @@ function lifecycleResult(row: typeof opportunitiesAndPledges.$inferSelect) {
     id: row.id,
     commitmentPath: row.commitmentPath,
     verbalCommitmentAt: row.verbalCommitmentAt,
+    commitmentEvidenceLevel: row.commitmentEvidenceLevel ?? null,
     pledgeCommittedAt: row.pledgeCommittedAt,
     outcomeType:
       row.pledgeCommittedAt != null
@@ -312,6 +322,88 @@ async function finalizePledgeInTransaction(
   return { ok: true };
 }
 
+
+type EvidenceInput = {
+  level: CommitmentEvidenceLevel;
+  evidenceDate: string;
+  heardByUserId?: string | null;
+  heardByName?: string | null;
+  evidenceUrl?: string | null;
+  evidenceFilename?: string | null;
+  note?: string | null;
+};
+
+const LEVEL_LABEL: Record<CommitmentEvidenceLevel, string> = {
+  verbal: "verbal",
+  informal_written: "informal written",
+  formal_agreement: "formal agreement",
+};
+
+function trimmed(value: string | null | undefined): string | null {
+  const t = value?.trim();
+  return t ? t : null;
+}
+
+/**
+ * Checks one piece of commitment evidence and returns the row to insert.
+ * Verbal needs who heard it (defaults to the person recording it); informal
+ * written needs a link to the email or message; a formal agreement needs a
+ * link and a display name, like the grant letter it becomes.
+ */
+async function buildEvidenceRow(
+  exec: Pick<typeof db, "select">,
+  opportunityId: string,
+  input: EvidenceInput,
+  actorId: string | null,
+): Promise<{ row: typeof commitmentEvidence.$inferInsert } | { error: FinalizationError }> {
+  const heardByName = trimmed(input.heardByName);
+  let heardByUserId = trimmed(input.heardByUserId);
+  const evidenceUrl = trimmed(input.evidenceUrl);
+  const evidenceFilename = trimmed(input.evidenceFilename);
+  if (input.level === "verbal") {
+    if (!heardByUserId && !heardByName) heardByUserId = actorId;
+    if (!heardByUserId && !heardByName) {
+      return { error: { error: "heard_by_required", message: "Say who heard the verbal yes." } };
+    }
+  } else if (!evidenceUrl) {
+    return {
+      error: {
+        error: "evidence_link_required",
+        message: input.level === "formal_agreement"
+          ? "A formal agreement needs a link to the signed agreement or grant letter."
+          : "An informal written yes needs a link to the email or message.",
+      },
+    };
+  }
+  if (input.level === "formal_agreement" && !evidenceFilename) {
+    return { error: { error: "evidence_filename_required", message: "Give the signed agreement a display name." } };
+  }
+  if (evidenceUrl && !/^https?:\/\//i.test(evidenceUrl)) {
+    return { error: { error: "evidence_link_invalid", message: "The evidence link must start with http:// or https://." } };
+  }
+  if (heardByUserId) {
+    const [user] = await exec.select({ id: users.id, archivedAt: users.archivedAt })
+      .from(users).where(eq(users.id, heardByUserId)).limit(1);
+    if (!user || user.archivedAt) {
+      return { error: { error: "heard_by_user_not_found", message: "Who heard it must be an active CRM user (or give a name instead)." } };
+    }
+  }
+  return {
+    row: {
+      id: newId(),
+      opportunityId,
+      level: input.level,
+      evidenceDate: input.evidenceDate,
+      heardByUserId: input.level === "verbal" ? heardByUserId : null,
+      heardByName: input.level === "verbal" ? heardByName : null,
+      evidenceUrl: input.level === "verbal" ? null : evidenceUrl,
+      evidenceFilename: input.level === "verbal" ? null : evidenceFilename,
+      note: trimmed(input.note),
+      recordedByUserId: actorId,
+    },
+  };
+}
+
 export const recordVerbalCommitmentCommand: ChiefCommand = async (req, res, origin) => {
     const body = parseOrBadRequest(RecordVerbalCommitmentBody, req.body, res);
     if (!body) return;
@@ -365,8 +457,28 @@ export const recordVerbalCommitmentCommand: ChiefCommand = async (req, res, orig
       respondFrozen(res, freeze);
       return;
     }
+    const evidence = await buildEvidenceRow(
+      db,
+      id,
+      {
+        level: body.evidence?.level ?? "verbal",
+        evidenceDate: body.verbalCommitmentAt,
+        heardByUserId: body.evidence?.heardByUserId,
+        heardByName: body.evidence?.heardByName,
+        evidenceUrl: body.evidence?.evidenceUrl,
+        evidenceFilename: body.evidence?.evidenceFilename,
+        note: body.evidence?.note,
+      },
+      getAppUser(req)?.id ?? null,
+    );
+    if ("error" in evidence) {
+      res.status(400).json(evidence.error);
+      return;
+    }
 
-    const [updated] = await db
+    const [updated] = await db.transaction(async (tx) => {
+      await tx.insert(commitmentEvidence).values(evidence.row);
+      return tx
       .update(opportunitiesAndPledges)
       .set({
         commitmentPath: body.commitmentPath,
@@ -382,6 +494,7 @@ export const recordVerbalCommitmentCommand: ChiefCommand = async (req, res, orig
       })
       .where(eq(opportunitiesAndPledges.id, id))
       .returning();
+    });
 
     await applyDerivedOppFields(id);
     const [after] = await db
@@ -401,11 +514,15 @@ export const recordVerbalCommitmentCommand: ChiefCommand = async (req, res, orig
         "awardedAmount",
         "projectedCloseDate",
         "stage",
+        "commitmentEvidenceLevel",
       ],
-      `Recorded ${body.commitmentPath.replaceAll("_", " ")} verbal commitment`,
-      origin === "chief-of-staff"
-        ? { source: "chief-of-staff", tool: "record_verbal_commitment" }
-        : null,
+      `Recorded ${body.commitmentPath.replaceAll("_", " ")} commitment (${LEVEL_LABEL[evidence.row.level as CommitmentEvidenceLevel]} evidence)`,
+      {
+        ...(origin === "chief-of-staff"
+          ? { source: "chief-of-staff", tool: "record_verbal_commitment" }
+          : {}),
+        commitmentEvidenceId: evidence.row.id,
+      },
     );
     res.json(lifecycleResult(after ?? updated!));
 };
@@ -413,6 +530,116 @@ export const recordVerbalCommitmentCommand: ChiefCommand = async (req, res, orig
 router.post(
   "/opportunities-and-pledges/:id/record-verbal-commitment",
   asyncHandler((req, res) => recordVerbalCommitmentCommand(req, res, "ui")),
+);
+
+export const addCommitmentEvidenceCommand: ChiefCommand = async (req, res, origin) => {
+    const body = parseOrBadRequest(AddCommitmentEvidenceBody, req.body, res);
+    if (!body) return;
+    const id = paramId(req);
+    let before: typeof opportunitiesAndPledges.$inferSelect | undefined;
+    let failure: { status: 400 | 409; error: FinalizationError } | undefined;
+    let inserted: typeof commitmentEvidence.$inferInsert | undefined;
+
+    await db.transaction(async (tx) => {
+      before = await tx
+        .select()
+        .from(opportunitiesAndPledges)
+        .where(eq(opportunitiesAndPledges.id, id))
+        .for("update")
+        .then((rows) => rows[0]);
+      if (!before) return;
+      if (before.archivedAt) {
+        failure = { status: 409, error: { error: "opportunity_archived", message: "Restore this opportunity before adding commitment evidence." } };
+        return;
+      }
+      if (before.lossType) {
+        failure = { status: 409, error: { error: "opportunity_closed", message: "Reopen this opportunity before adding commitment evidence." } };
+        return;
+      }
+      if (!before.commitmentPath && !before.pledgeCommittedAt && !before.writtenPledge) {
+        failure = { status: 409, error: { error: "commitment_required", message: "Record the commitment first (record_verbal_commitment or a signed pledge); evidence is added to a recorded yes." } };
+        return;
+      }
+      const current = before.commitmentEvidenceLevel ?? null;
+      if (evidenceLevelRank(body.level) < evidenceLevelRank(current)) {
+        failure = {
+          status: 409,
+          error: {
+            error: "evidence_weaker_than_current",
+            message: `This commitment already has ${LEVEL_LABEL[current as CommitmentEvidenceLevel]} evidence; a commitment only moves up a level.`,
+            details: { currentLevel: current },
+          },
+        };
+        return;
+      }
+      const built = await buildEvidenceRow(tx, id, body, getAppUser(req)?.id ?? null);
+      if ("error" in built) {
+        failure = { status: 400, error: built.error };
+        return;
+      }
+      inserted = built.row;
+      await tx.insert(commitmentEvidence).values(built.row);
+      if (body.level === "formal_agreement") {
+        // The signed agreement is the grant letter: the existing rules
+        // (a written pledge needs one before finalizing) keep working.
+        await tx
+          .update(opportunitiesAndPledges)
+          .set({
+            grantLetterUrl: built.row.evidenceUrl,
+            grantLetterFilename: built.row.evidenceFilename,
+            grantLetterUploadedAt: new Date().toISOString(),
+            updatedAt: new Date(),
+          })
+          .where(eq(opportunitiesAndPledges.id, id));
+      }
+    });
+
+    if (!before) return notFound(res, "opportunity");
+    if (failure) {
+      res.status(failure.status).json(failure.error);
+      return;
+    }
+    await applyDerivedOppFields(id);
+    const [after] = await db
+      .select()
+      .from(opportunitiesAndPledges)
+      .where(eq(opportunitiesAndPledges.id, id))
+      .limit(1);
+    if (!after) return notFound(res, "opportunity");
+    await auditUpdate(
+      req,
+      "opportunity",
+      id,
+      before as Record<string, unknown>,
+      after as Record<string, unknown>,
+      ["commitmentEvidenceLevel", "grantLetterUrl", "grantLetterFilename"],
+      `Added ${LEVEL_LABEL[body.level]} commitment evidence`,
+      {
+        ...(origin === "chief-of-staff"
+          ? { source: "chief-of-staff", tool: "add_commitment_evidence" }
+          : {}),
+        commitmentEvidenceId: inserted?.id,
+      },
+    );
+    await auditCreate(
+      req,
+      "commitment_evidence",
+      inserted!.id!,
+      `Added ${LEVEL_LABEL[body.level]} commitment evidence`,
+      {
+        opportunityId: id,
+        level: body.level,
+        ...(origin === "chief-of-staff"
+          ? { source: "chief-of-staff", tool: "add_commitment_evidence" }
+          : {}),
+      },
+    );
+    res.json(lifecycleResult(after));
+};
+
+router.post(
+  "/opportunities-and-pledges/:id/commitment-evidence",
+  asyncHandler((req, res) => addCommitmentEvidenceCommand(req, res, "ui")),
 );
 
 export const finalizePledgeCommand: ChiefCommand = async (req, res, origin) => {
@@ -611,6 +838,21 @@ router.post(
           });
         }
 
+        const formal = await buildEvidenceRow(
+          tx,
+          id,
+          {
+            level: "formal_agreement",
+            evidenceDate: body.pledgeCommittedAt,
+            evidenceUrl: body.grantLetterUrl,
+            evidenceFilename: body.grantLetterFilename,
+          },
+          getAppUser(req)?.id ?? null,
+        );
+        if ("error" in formal) {
+          throw new SignedPledgeAbort({ error: formal.error, status: 400 });
+        }
+        await tx.insert(commitmentEvidence).values(formal.row);
         await tx
           .update(opportunitiesAndPledges)
           .set({

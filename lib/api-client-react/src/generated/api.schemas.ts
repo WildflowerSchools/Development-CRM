@@ -2484,11 +2484,22 @@ export interface DashboardFiscalYear {
 }
 
 /**
+ * The committed (unpaid pledge) amount split by the strength of the evidence behind each commitment. Adds up to committed.
+ */
+export interface CommittedByEvidenceLevel {
+  verbal: string;
+  informalWritten: string;
+  formalAgreement: string;
+  notRecorded: string;
+}
+
+/**
  * Fundraising metrics for one category (revenue OR loan_capital) within a
  * fiscal year. All money values are decimal strings (PostgreSQL numeric) to
  * preserve precision — format with `formatCurrency` on the client.
  */
 export interface FiscalYearCategoryMetrics {
+  committedByEvidenceLevel?: CommittedByEvidenceLevel;
   /** SUM(pledge_allocations.sub_amount) for status='open', NON-write-off opps (of this category) with grant_year = this FY. */
   openPipelineAsk: string;
   /** SUM(pledge_allocations.sub_amount × parent.win_probability) for status='open', NON-write-off, unarchived opps (of this category) with grant_year = this FY. */
@@ -2532,7 +2543,10 @@ export interface FiscalYearMetrics {
  * gifts list endpoints for the canonical per-worklist definitions.
  */
 export interface DashboardWorklists {
-  verbalNoLetter: number;
+  noFormalAgreement: number;
+  commitmentVerbal: number;
+  commitmentInformalWritten: number;
+  commitmentFormalAgreement: number;
   committedUnpaid: number;
   partiallyPaid: number;
   overdueFixedClose: number;
@@ -4003,7 +4017,7 @@ export interface UpdateAddressBody {
 }
 
 /**
- * The positive outcome the donor verbally confirmed; not itself an actual pledge or gift.
+ * How the committed money will come, not how strong the evidence is (see CommitmentEvidenceLevel): gift (one payment, arriving with the yes), written_pledge (a pledge expected to get a signed agreement, required before finalizing), verbal_pledge (a pledge that will be finalized without a signed agreement). Not itself an actual pledge or gift.
  */
 export type OpportunityCommitmentPath = typeof OpportunityCommitmentPath[keyof typeof OpportunityCommitmentPath];
 
@@ -4013,6 +4027,92 @@ export const OpportunityCommitmentPath = {
   written_pledge: 'written_pledge',
   verbal_pledge: 'verbal_pledge',
 } as const;
+
+/**
+ * How strong the evidence of the donor's yes is, separate from the commitment path: verbal (said out loud; date and who heard it), informal_written (an email or message; a link to it), formal_agreement (a signed agreement or grant letter).
+ */
+export type CommitmentEvidenceLevel = typeof CommitmentEvidenceLevel[keyof typeof CommitmentEvidenceLevel];
+
+
+export const CommitmentEvidenceLevel = {
+  verbal: 'verbal',
+  informal_written: 'informal_written',
+  formal_agreement: 'formal_agreement',
+} as const;
+
+export interface CommitmentEvidence {
+  id: string;
+  level: CommitmentEvidenceLevel;
+  evidenceDate: string;
+  /** @nullable */
+  heardByUserId?: string | null;
+  /** @nullable */
+  heardByName?: string | null;
+  /** @nullable */
+  evidenceUrl?: string | null;
+  /** @nullable */
+  evidenceFilename?: string | null;
+  /** @nullable */
+  note?: string | null;
+  /** @nullable */
+  recordedByUserId?: string | null;
+  createdAt: string;
+}
+
+export type RecordVerbalCommitmentEvidenceLevel = typeof RecordVerbalCommitmentEvidenceLevel[keyof typeof RecordVerbalCommitmentEvidenceLevel];
+
+
+export const RecordVerbalCommitmentEvidenceLevel = {
+  verbal: 'verbal',
+  informal_written: 'informal_written',
+} as const;
+
+/**
+ * The evidence for the yes being recorded. Omitted, it is verbal and heard by the person recording it. Use add-commitment-evidence later to move up a level.
+ */
+export interface RecordVerbalCommitmentEvidence {
+  level: RecordVerbalCommitmentEvidenceLevel;
+  /** Verbal: the CRM user who heard the yes (defaults to the person recording it). */
+  heardByUserId?: string;
+  /**
+     * Verbal: who heard it, when not a CRM user.
+     * @maxLength 200
+     */
+  heardByName?: string;
+  /**
+     * Informal written: link to the email or message.
+     * @maxLength 2000
+     */
+  evidenceUrl?: string;
+  /** @maxLength 300 */
+  evidenceFilename?: string;
+  /** @maxLength 2000 */
+  note?: string;
+}
+
+export interface AddCommitmentEvidenceBody {
+  level: CommitmentEvidenceLevel;
+  evidenceDate: string;
+  /** Verbal: the CRM user who heard the yes (defaults to the person recording it). */
+  heardByUserId?: string;
+  /**
+     * Verbal: who heard it, when not a CRM user.
+     * @maxLength 200
+     */
+  heardByName?: string;
+  /**
+     * Informal written: link to the email or message. Formal agreement: link to the signed agreement or grant letter (becomes the grant letter).
+     * @maxLength 2000
+     */
+  evidenceUrl?: string;
+  /**
+     * Display name for the link. Required for a formal agreement.
+     * @maxLength 300
+     */
+  evidenceFilename?: string;
+  /** @maxLength 2000 */
+  note?: string;
+}
 
 /**
  * Actual positive outcome, derived from pledge finalization or received money.
@@ -4032,6 +4132,7 @@ export interface RecordVerbalCommitmentBody {
   confirmedAmount: string;
   /** @nullable */
   expectedDate?: string | null;
+  evidence?: RecordVerbalCommitmentEvidence;
 }
 
 export interface FinalizePledgeBody {
@@ -4146,6 +4247,7 @@ export interface OpportunityCommitmentResult {
   commitmentPath?: OpportunityCommitmentPath | null;
   /** @nullable */
   verbalCommitmentAt?: string | null;
+  commitmentEvidenceLevel?: CommitmentEvidenceLevel | null;
   /** @nullable */
   pledgeCommittedAt?: string | null;
   outcomeType?: OpportunityOutcomeType | null;
@@ -4260,6 +4362,8 @@ export interface OpportunityOrPledge {
   readonly commitmentPath?: OpportunityCommitmentPath | null;
   /** @nullable */
   readonly verbalCommitmentAt?: string | null;
+  /** Strongest evidence behind the recorded commitment, derived: formal_agreement when a grant letter is on file, else the strongest commitment evidence recorded, else verbal. Null when no commitment is recorded. */
+  readonly commitmentEvidenceLevel?: CommitmentEvidenceLevel | null;
   /**
      * Authoritative date this opportunity became a real pledge. Null for verbally confirmed gifts awaiting money.
      * @nullable
@@ -4687,6 +4791,8 @@ export interface PledgeAuditCloseResolution {
 
 export type OpportunityOrPledgeDetail = OpportunityOrPledge & ({
   allocations?: PledgeAllocation[];
+  /** Every piece of evidence recorded for the commitment, oldest first (archived rows left out). */
+  commitmentEvidence?: CommitmentEvidence[];
   /** The pledge's installment schedule (fixed-commitment cash plan), sorted by expectedDate ascending. Normally empty for cost-reimbursement pledges. */
   expectedPayments?: PledgeExpectedPayment[];
   /**
@@ -16453,11 +16559,14 @@ export type ListOpportunitiesAndPledgesParams = {
    * value applies a composite server-side filter on top of any other
    * filters (status, owner, entity scope, etc.) and is the canonical,
    * drift-proof definition shared with the dashboard worklist counts:
-   *   verbal_no_letter — stage=verbal_confirmation, written_pledge=false,
-   *                      grant_letter_url IS NULL, status=open. A verbal
-   *                      yes with no recorded written commitment yet.
-   *                      Rows are ordered stalest-first (least recently
-   *                      updated) so the oldest sit at the top.
+   *   no_formal_agreement — a recorded commitment (open or pledge)
+   *                      whose strongest evidence is verbal or an
+   *                      informal written yes: no signed agreement or
+   *                      grant letter on file yet. Rows are ordered
+   *                      stalest-first (least recently updated).
+   *   commitment_verbal, commitment_informal_written,
+   *   commitment_formal_agreement — commitments at that evidence level
+   *                      (any status except lost and dormant).
    *   committed_unpaid — status=pledge with $0 received. A written pledge
    *                      nothing has been paid against yet.
    *   partially_paid   — status=pledge with >$0 received (a pledge fully
@@ -16587,7 +16696,10 @@ export type ListOpportunitiesAndPledgesWorklist = typeof ListOpportunitiesAndPle
 
 
 export const ListOpportunitiesAndPledgesWorklist = {
-  verbal_no_letter: 'verbal_no_letter',
+  no_formal_agreement: 'no_formal_agreement',
+  commitment_verbal: 'commitment_verbal',
+  commitment_informal_written: 'commitment_informal_written',
+  commitment_formal_agreement: 'commitment_formal_agreement',
   committed_unpaid: 'committed_unpaid',
   partially_paid: 'partially_paid',
   overdue_fixed_close: 'overdue_fixed_close',
