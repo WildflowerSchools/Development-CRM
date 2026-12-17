@@ -2917,6 +2917,18 @@ export const FiscalYearReportBucket = {
 } as const;
 
 /**
+ * How strong the evidence of the donor's yes is, separate from the commitment path: verbal (said out loud; date and who heard it), informal_written (an email or message; a link to it), formal_agreement (a signed agreement or grant letter).
+ */
+export type CommitmentEvidenceLevel = typeof CommitmentEvidenceLevel[keyof typeof CommitmentEvidenceLevel];
+
+
+export const CommitmentEvidenceLevel = {
+  verbal: 'verbal',
+  informal_written: 'informal_written',
+  formal_agreement: 'formal_agreement',
+} as const;
+
+/**
  * One record contributing to a fiscal year + track's progress-to-goal
  * calculation, denormalized with its donor (Donor-XOR: exactly one of
  * organization / household / individual) and a link target (giftId for
@@ -2968,6 +2980,8 @@ export interface FiscalYearReportRow {
      * @nullable
      */
   winProbability?: string | null;
+  /** committed rows: how strong the evidence behind the commitment is (null when not recorded); null for received and open rows. */
+  commitmentEvidenceLevel?: CommitmentEvidenceLevel | null;
   /** @nullable */
   projectedCloseDate?: string | null;
   /**
@@ -4026,18 +4040,6 @@ export const OpportunityCommitmentPath = {
   gift: 'gift',
   written_pledge: 'written_pledge',
   verbal_pledge: 'verbal_pledge',
-} as const;
-
-/**
- * How strong the evidence of the donor's yes is, separate from the commitment path: verbal (said out loud; date and who heard it), informal_written (an email or message; a link to it), formal_agreement (a signed agreement or grant letter).
- */
-export type CommitmentEvidenceLevel = typeof CommitmentEvidenceLevel[keyof typeof CommitmentEvidenceLevel];
-
-
-export const CommitmentEvidenceLevel = {
-  verbal: 'verbal',
-  informal_written: 'informal_written',
-  formal_agreement: 'formal_agreement',
 } as const;
 
 export interface CommitmentEvidence {

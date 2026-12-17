@@ -429,6 +429,7 @@ export const GetFiscalYearReportResponse = zod.object({
   "opportunityName": zod.string().nullish(),
   "opportunityStage": zod.string().nullish(),
   "winProbability": zod.string().nullish().describe('Parent opp\'s win_probability (0–1, numeric string).'),
+  "commitmentEvidenceLevel": zod.union([zod.enum(['verbal', 'informal_written', 'formal_agreement']).describe('How strong the evidence of the donor\'s yes is, separate from the commitment path: verbal (said out loud; date and who heard it), informal_written (an email or message; a link to it), formal_agreement (a signed agreement or grant letter).'),zod.null()]).optional().describe('committed rows: how strong the evidence behind the commitment is (null when not recorded); null for received and open rows.'),
   "projectedCloseDate": zod.iso.date().nullish(),
   "projectedCloseMonthsOut": zod.int().nullish().describe('Rolling months-from-now timing for open or committed opportunity rows; null for a specific date.'),
   "pledgedAmount": zod.string().nullish().describe('committed: total pledged to this FY before payments (numeric string).'),

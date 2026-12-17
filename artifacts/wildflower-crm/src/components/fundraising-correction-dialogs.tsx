@@ -220,7 +220,7 @@ export function RevertPledgeToVerbalGiftDialog({
     >
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Revert to verbal gift commitment?</DialogTitle>
+          <DialogTitle>Revert to a one-payment commitment?</DialogTitle>
           <DialogDescription>
             Use when the donor verbally committed to make one stand-alone gift,
             but no payment has arrived and this was incorrectly finalized as a

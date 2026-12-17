@@ -35,6 +35,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { DonorCell } from "@/components/donor-cell";
+import { EVIDENCE_LEVEL_LABEL, EVIDENCE_LEVELS } from "@/lib/commitment-evidence";
 import { useEntityFilter } from "@/lib/entity-filter-context";
 
 const CATEGORY_LABELS: Record<FundraisingCategory, string> = {
@@ -616,6 +617,10 @@ function CommittedTable({
             ).toLowerCase(),
           opportunity: (r) =>
             (r.opportunityName ?? r.opportunityId ?? "").toLowerCase(),
+          evidence: (r) =>
+            r.commitmentEvidenceLevel
+              ? EVIDENCE_LEVELS.indexOf(r.commitmentEvidenceLevel)
+              : null,
           pledged: (r) =>
             r.pledgedAmount != null ? Number(r.pledgedAmount) : null,
           paid: (r) => (r.paidAmount != null ? Number(r.paidAmount) : null),
@@ -633,7 +638,7 @@ function CommittedTable({
     <div className="space-y-2" data-testid="report-bucket-committed">
       <BucketHeading
         title="Unpaid pledges"
-        subtitle="Face value and probability-weighted remainder of written pledges (pledged − paid this FY)."
+        subtitle="Face value and probability-weighted remainder of commitments not yet fully paid (committed − paid this FY), with the evidence behind each."
       />
       <div className="rounded-md border bg-card overflow-x-auto">
         <Table>
@@ -644,6 +649,9 @@ function CommittedTable({
               </SortableTH>
               <SortableTH colKey="opportunity" {...ts}>
                 Opportunity
+              </SortableTH>
+              <SortableTH colKey="evidence" {...ts}>
+                Evidence
               </SortableTH>
               <SortableTH colKey="pledged" align="right" {...ts}>
                 Pledged
@@ -664,11 +672,11 @@ function CommittedTable({
           </TableHeader>
           <TableBody>
             {isLoading ? (
-              <SkeletonRows cols={7} />
+              <SkeletonRows cols={8} />
             ) : sortedRows.length === 0 ? (
               <TableRow>
                 <TableCell
-                  colSpan={7}
+                  colSpan={8}
                   className="text-center h-24 text-muted-foreground"
                 >
                   No committed pledges in this fiscal year + track.
@@ -700,6 +708,14 @@ function CommittedTable({
                         {r.opportunityName ?? r.opportunityId}
                       </Link>
                     </TableCell>
+                    <TableCell
+                      className="text-muted-foreground"
+                      data-testid={`evidence-${r.rowId}`}
+                    >
+                      {r.commitmentEvidenceLevel
+                        ? EVIDENCE_LEVEL_LABEL[r.commitmentEvidenceLevel]
+                        : "Not recorded"}
+                    </TableCell>
                     <TableCell className="text-right tabular-nums text-muted-foreground">
                       {fmt(r.pledgedAmount)}
                     </TableCell>
@@ -718,7 +734,7 @@ function CommittedTable({
                   </TableRow>
                 ))}
                 <TableRow className="bg-muted/30 font-medium">
-                  <TableCell colSpan={5}>Total unpaid pledges</TableCell>
+                  <TableCell colSpan={6}>Total unpaid pledges</TableCell>
                   <TableCell
                     className="text-right tabular-nums"
                     data-testid="row-committed-total"
@@ -737,6 +753,41 @@ function CommittedTable({
           </TableBody>
         </Table>
       </div>
+      {!isLoading && sortedRows.length > 0 ? (
+        <EvidenceLevelSummary rows={rows} />
+      ) : null}
+    </div>
+  );
+}
+
+/** Unpaid pledges split by the strength of the evidence behind them. */
+function EvidenceLevelSummary({ rows }: { rows: FiscalYearReportRow[] }) {
+  const cents = new Map<string, number>();
+  for (const r of rows) {
+    const key = r.commitmentEvidenceLevel ?? "not_recorded";
+    cents.set(key, (cents.get(key) ?? 0) + Math.round(Number(r.amount ?? 0) * 100));
+  }
+  const parts = [
+    ...EVIDENCE_LEVELS.slice().reverse().map((level) => ({
+      key: level,
+      label: EVIDENCE_LEVEL_LABEL[level],
+    })),
+    { key: "not_recorded", label: "Not recorded" },
+  ];
+  return (
+    <div
+      className="flex flex-wrap gap-x-6 gap-y-1 text-xs text-muted-foreground"
+      data-testid="fy-committed-by-evidence"
+    >
+      <span>Unpaid pledges by evidence:</span>
+      {parts.map((p) => (
+        <span key={p.key}>
+          {p.label}{" "}
+          <span className="font-medium text-foreground tabular-nums">
+            {fmt(((cents.get(p.key) ?? 0) / 100).toFixed(2))}
+          </span>
+        </span>
+      ))}
     </div>
   );
 }

@@ -19,7 +19,7 @@ vi.mock("@/components/grant-letter-upload", () => ({
         })
       }
     >
-      Upload signed pledge
+      Upload signed agreement
     </button>
   ),
 }));
