@@ -18,6 +18,11 @@ import { callChiefDataConversion, chiefDataConversionSchemas, type ChiefDataConv
 import { callChiefLookup, chiefLookupSchemas, type ChiefLookupName } from "../lib/chiefLookupReads";
 import { callChiefAction, chiefActionSchemas, type ChiefActionName } from "../lib/chiefAppActions";
 import { callChiefReconciliation, chiefReconciliationSchemas, type ChiefReconciliationName } from "../lib/chiefReconciliationTools";
+import {
+  clerkProxyActive,
+  fetchProxiedAuthorizationServerMetadata,
+  proxiedProtectedResourceMetadata,
+} from "../lib/crmMcpOAuthMetadata";
 
 export const CHIEF_MCP_PATH = "/integrations/chief-of-staff/mcp";
 export const CRM_MCP_PATH = "/integrations/crm/mcp";
@@ -278,12 +283,41 @@ router.all(CHIEF_MCP_PATH, (req, res) => {
   res.json({ jsonrpc: "2.0", id, error: { code: -32001, message: PERSONAL_SIGN_IN_REQUIRED } });
 });
 export const chiefOfStaffMcpMetadataRouter: IRouter = Router();
+const metadataHeaders = (res: Parameters<RequestHandler>[1]) => {
+  res.setHeader("Access-Control-Allow-Origin", "*");
+  res.setHeader("Access-Control-Allow-Methods", "GET, OPTIONS");
+  res.setHeader("Cache-Control", "public, max-age=300");
+};
+// With Clerk behind this app's /api/__clerk proxy (production), the Clerk
+// Frontend API host has no DNS record, so this app names itself as the
+// authorization server and serves Clerk's metadata moved onto the proxy.
 chiefOfStaffMcpMetadataRouter.all(CRM_MCP_METADATA_PATH, (req, res, next) => {
   if (!oauthConfigured()) return oauthUnavailable(req, res, next);
+  if (clerkProxyActive()) {
+    metadataHeaders(res);
+    if (req.method === "OPTIONS") { res.status(204).end(); return; }
+    res.json(proxiedProtectedResourceMetadata(process.env.MCP_RESOURCE_URL!.trim()));
+    return;
+  }
   return protectedResourceMetadataHandler({ resourceUrl: process.env.MCP_RESOURCE_URL!.trim() })(req, res);
 });
-chiefOfStaffMcpMetadataRouter.all(CRM_MCP_AUTHORIZATION_METADATA_PATH, (req, res, next) => {
+chiefOfStaffMcpMetadataRouter.all(CRM_MCP_AUTHORIZATION_METADATA_PATH, async (req, res, next) => {
   if (!oauthConfigured()) return oauthUnavailable(req, res, next);
+  if (clerkProxyActive()) {
+    metadataHeaders(res);
+    if (req.method === "OPTIONS") { res.status(204).end(); return; }
+    try {
+      res.json(await fetchProxiedAuthorizationServerMetadata({
+        resourceUrl: process.env.MCP_RESOURCE_URL!.trim(),
+        publishableKey: process.env.CLERK_PUBLISHABLE_KEY!.trim(),
+        secretKey: process.env.CLERK_SECRET_KEY!.trim(),
+      }));
+    } catch {
+      res.setHeader("Cache-Control", "no-store");
+      res.status(502).json({ error: "server_error" });
+    }
+    return;
+  }
   return authorizationServerMetadataHandler()(req, res);
 });
 export default router;
