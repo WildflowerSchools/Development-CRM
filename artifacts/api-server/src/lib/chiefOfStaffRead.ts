@@ -6,10 +6,9 @@ import { personLastContactedExpr } from "./contactLastContact";
 import { calendarEventVisibleToCaller } from "./calendarEventSelect";
 import { identityVisibleSql } from "./identityVisibility";
 import { effectiveProjectedCloseDateSql } from "./effectiveProjectedCloseDate";
-import { CHIEF_EMAIL, type ChiefArgs, type ChiefToolName } from "./chiefOfStaffSchemas";
+import { type ChiefArgs, type ChiefToolName } from "./chiefOfStaffSchemas";
 import { readChiefTrips } from "./chiefOfStaffTrips";
 
-export { CHIEF_EMAIL } from "./chiefOfStaffSchemas";
 export type ChiefViewer = {
   id: string;
   email: string;
@@ -20,21 +19,6 @@ export type ChiefViewer = {
 };
 type Row = Record<string, unknown>;
 type Reader = (query: SQL) => Promise<Row[]>;
-let viewerPromise: Promise<ChiefViewer> | undefined;
-
-export async function resolveViewer(): Promise<ChiefViewer> {
-  viewerPromise ??= db.execute(sql`
-    SELECT id, email, role::text, display_name AS "displayName", first_name AS "firstName", last_name AS "lastName" FROM users
-    WHERE lower(email) = ${CHIEF_EMAIL} AND archived_at IS NULL
-      AND role::text IN ('admin','team_member')
-    LIMIT 2
-  `).then((result) => {
-    if (result.rows.length !== 1) throw new Error("Chief-of-staff team user unavailable");
-    return result.rows[0] as ChiefViewer;
-  });
-  return viewerPromise;
-}
-
 // Hidden identities are omitted, including their emails, not merely renamed.
 export function identityVisible(alias: string, viewer: ChiefViewer): SQL {
   if (!["p", "o"].includes(alias)) throw new Error("Invalid identity alias");
@@ -263,9 +247,8 @@ async function conferences(read: Reader,v: ChiefViewer,a: Extract<ChiefArgs,{upc
 export async function readChiefOfStaffTool(
   name: ChiefToolName,
   rawArgs: ChiefArgs,
-  principal?: ChiefViewer,
+  viewer: ChiefViewer,
 ): Promise<ReturnType<typeof pageRows>> {
-  const viewer = principal ?? await resolveViewer();
   const contextArgs = rawArgs as {
     personId?: string; organizationId?: string; email?: string; name?: string;
   };

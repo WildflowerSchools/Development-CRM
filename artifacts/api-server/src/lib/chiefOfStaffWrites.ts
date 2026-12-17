@@ -25,7 +25,7 @@ import {
 } from "@workspace/db/schema";
 import { and, eq, gt } from "drizzle-orm";
 import { setAppUser } from "./appRequest";
-import { resolveViewer, type ChiefViewer } from "./chiefOfStaffRead";
+import { type ChiefViewer } from "./chiefOfStaffRead";
 import { inputSchema } from "./chiefOfStaffSchemas";
 import { createMeetingNoteCommand, updateMeetingNoteCommand } from "../routes/meetingNotes";
 import { invokeChiefCommand } from "./chiefCommand";
@@ -204,13 +204,12 @@ export const CHIEF_WRITE_TOOLS = Object.entries(chiefWriteSchemas).map(([name, s
   annotations: { readOnlyHint: false, destructiveHint: name.startsWith("archive_") || name === "remove_household_member", idempotentHint: false, openWorldHint: false },
 }));
 
-export async function writeChiefOfStaffTool(name: ChiefWriteName, raw: unknown, principal?: ChiefViewer) {
+export async function writeChiefOfStaffTool(name: ChiefWriteName, raw: unknown, viewer: ChiefViewer) {
   const rawObject = z.object({ requestId: connectorRequestId.optional() }).passthrough().parse(raw);
   const { requestId, ...rawWithoutRequestId } = rawObject;
   const parsed = chiefWriteSchemas[name].parse(rawWithoutRequestId);
   // Reject destructive shapes before even resolving the principal.
   if("fields" in parsed) guardConnectorEdit(parsed.fields);
-  const viewer = principal ?? await resolveViewer();
   const req = {} as Request;
   setAppUser(req, viewer as Parameters<typeof setAppUser>[1]);
   // Refresh role/privacy before pre-validation too; individual commands check

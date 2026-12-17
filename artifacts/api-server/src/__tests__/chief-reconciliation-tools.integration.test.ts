@@ -130,8 +130,7 @@ describe.skipIf(!HAS_DB)("reconciliation connector tools", () => {
     expect(forOwner.donor_name).toBe(`${RUN} Secret Donor`);
   });
 
-  it("refuses to run without per-person sign-in", async () => {
-    await expect(call("reconciliation_status", {}, undefined)).rejects.toThrow(/per-person/);
+  it("runs as the signed-in team member (there is no shared sign-in)", async () => {
     const status = await call("reconciliation_status", { from: "2098-05-01", to: "2098-05-31" }, TEAM) as { totalGroups: number };
     expect(status.totalGroups).toBeGreaterThan(0);
   });

@@ -10,8 +10,8 @@ import { chiefActionToolsForRole } from "./chiefAppActions";
 /**
  * Per-person connector tools by role. Reconciliation tools are listed for
  * every connector role (admin, team member, finance); QuickBooks-side writes
- * keep the finance rule inside the command. The legacy shared-token endpoint
- * never lists them.
+ * keep the finance rule inside the command. Every tool runs as the signed-in
+ * CRM user; there is no shared or service sign-in.
  */
 export function chiefToolsForRole(role: ChiefMcpRole) {
   const actions = chiefActionToolsForRole(role);

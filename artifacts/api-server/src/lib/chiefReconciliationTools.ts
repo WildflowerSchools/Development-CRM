@@ -159,9 +159,7 @@ function requestFor(principal: ChiefViewer) {
   return req;
 }
 
-export async function callChiefReconciliation(name: ChiefReconciliationName, raw: unknown, principal?: ChiefViewer) {
-  // Reconciliation is only offered with per-person sign-in, never as the shared token.
-  if (!principal) throw new ActivityMutationError(403, "Reconciliation tools need per-person CRM sign-in.");
+export async function callChiefReconciliation(name: ChiefReconciliationName, raw: unknown, principal: ChiefViewer) {
   const viewer = { id: principal.id, role: principal.role };
   const requireActive = (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => requireActiveChiefMcpPrincipal(tx, principal.id);
 

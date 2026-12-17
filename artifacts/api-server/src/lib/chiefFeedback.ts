@@ -4,7 +4,7 @@ import { desc, eq, inArray, sql } from "drizzle-orm";
 import { appFeedback, db, users } from "@workspace/db";
 import { ActivityMutationError, requireMutationActor } from "./activityMutations";
 import { setAppUser } from "./appRequest";
-import { resolveViewer, type ChiefViewer } from "./chiefOfStaffRead";
+import { type ChiefViewer } from "./chiefOfStaffRead";
 import { inputSchema } from "./chiefOfStaffSchemas";
 import { assertFeedbackAdmin, FeedbackStatus, FeedbackUpdateFields, saveFeedback } from "./feedbackMutations";
 
@@ -36,9 +36,9 @@ export const CHIEF_FEEDBACK_TOOLS = Object.entries(chiefFeedbackSchemas).map(([n
   annotations: { readOnlyHint: name !== "update_feedback", destructiveHint: false, idempotentHint: false, openWorldHint: false },
 }));
 
-async function feedbackRequest(principal?: ChiefViewer) {
+function feedbackRequest(principal: ChiefViewer) {
   const req = {} as Request;
-  setAppUser(req, (principal ?? await resolveViewer()) as Parameters<typeof setAppUser>[1]);
+  setAppUser(req, principal as Parameters<typeof setAppUser>[1]);
   return req;
 }
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -46,16 +46,6 @@ async function authorize(tx: Tx, req: Request) {
   // Revalidate cached identity against current active role on every list/read/write.
   await requireMutationActor(tx, req, "chief-of-staff");
   assertFeedbackAdmin(req);
-}
-export async function canUseChiefFeedback(principal?: ChiefViewer) {
-  try {
-    const req = await feedbackRequest(principal);
-    await db.transaction(tx => authorize(tx, req), { accessMode: "read only" });
-    return true;
-  } catch {
-    // Missing/disabled/non-admin identity or unavailable DB: never advertise feedback.
-    return false;
-  }
 }
 
 // Explicit projection: never return storage URLs, screenshot errors or fingerprint.
@@ -88,8 +78,8 @@ export function feedbackPageContext(value: unknown): unknown {
   ).map(([key, child]) => [key, feedbackPageContext(child)]));
 }
 
-export async function callChiefFeedback(name: ChiefFeedbackName, raw: unknown, principal?: ChiefViewer) {
-  const req = await feedbackRequest(principal);
+export async function callChiefFeedback(name: ChiefFeedbackName, raw: unknown, principal: ChiefViewer) {
+  const req = feedbackRequest(principal);
   if (name === "update_feedback") {
     const { id, fields } = chiefFeedbackSchemas.update_feedback.parse(raw);
     // Review notes may be cleared just as in the admin screen; original report is never writable.
