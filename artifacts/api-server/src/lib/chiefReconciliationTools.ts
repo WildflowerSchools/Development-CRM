@@ -92,11 +92,11 @@ const descriptions: Record<ChiefReconciliationName, string> = {
   get_reconciliation_gift:
     "One gift with its allocations, payment units (Stripe charge, QuickBooks record, Donorbox donation links) and its reconciliation group.",
   propose_reconciliation_fixes:
-    "Preview a list of fixes without writing anything: create_group, add_member (moveFromCurrentGroup to move a record), remove_member, merge_groups, add_adjustment (processor_fee, portal_fee, not_fundraising_portion, other; manual needs a note), archive_adjustment, set_not_fundraising, set_group_note, resolve_review, create_qbo_todo. Returns before/after status for every affected group, warnings, and a fingerprint for apply. Use new:<ref> to refer to a group created earlier in the same list. Investigate with search_reconciliation_matches first.",
+    "Preview a list of fixes without writing anything: create_group, add_member (moveFromCurrentGroup to move a record), remove_member, merge_groups, add_adjustment (processor_fee, portal_fee, not_fundraising_portion, other; manual needs a note), archive_adjustment, set_not_fundraising, set_group_note, resolve_review, create_qbo_todo, and create_gift. create_gift makes a CRM gift for money already in the group (a bank deposit or Stripe payout/charge): it needs exactly one donor, the amount, and allocations that add up to it, or an opportunityId/expectedPaymentId whose pledge allocations it copies; an open opportunity also needs opportunityTransition (gift or pledge). It is refused with no money record in the group or when gifts less fees would exceed the money. Nothing ever creates bank, QuickBooks, Stripe or Donorbox records. Returns before/after status for every affected group, warnings, and a fingerprint for apply. Use new:<ref> to refer to a group created earlier in the same list. Investigate with search_reconciliation_matches first.",
   apply_reconciliation_fixes:
     "Apply exactly the actions you previewed, with the preview's fingerprint, in one transaction. Refuses if anything changed since the preview. Changes stay inside the CRM; when a fix implies QuickBooks should change, add a create_qbo_todo for Finance. Returns a changeSetId for undo. Never writes to QuickBooks itself.",
   undo_reconciliation_fixes:
-    "Reverse an applied change set by changeSetId, if nothing in it was changed again since.",
+    "Reverse an applied change set by changeSetId, if nothing in it was changed again since. Gifts it created are archived and any opportunity it moved is restored.",
   list_qbo_todos:
     "QuickBooks to-do items for Finance: what to enter or correct in QuickBooks, with the group's current status. Open items by default.",
   close_qbo_todo:

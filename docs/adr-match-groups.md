@@ -82,3 +82,29 @@ the new read authority.
 5. Retire old workbench reads and old tables only after verified production
    parity. No old table is removed or altered in this step.
 
+
+## Gift creation in a match group (Dec 17, 2026)
+
+The connector's fix list includes `create_gift`, so money with no gift can be
+resolved without the workbench. It goes through the same preview, fingerprint,
+apply and undo as every other fix.
+
+- The group must already hold money: a bank transaction, Stripe payout or
+  Stripe charge member. QuickBooks records and gifts are not money. A Donorbox
+  donation reaches a group through its Stripe charge or the bank credit.
+- Exactly one donor, a positive amount, and allocations that add up to it; or
+  an `opportunityId` / `expectedPaymentId` whose pledge allocations are copied
+  with the existing remaining-plan rule (`copyPledgeAllocationsToGift`). The
+  donor must be the opportunity's donor. An open opportunity needs the explicit
+  `opportunityTransition` (one-time gift, or pledge with a first payment); the
+  shared `applyOpportunityPaymentTransition` applies it under lock.
+- Refused when gifts less fees would exceed the group's money (bank credit,
+  else payouts, else charges net of fees and refunds), or the date is in an
+  audit-closed fiscal year.
+- An expected payment is validated to belong to the pledge and recorded in the
+  audit metadata; there is no gift→expected-payment column.
+- Undo archives the gift and restores the opportunity's lifecycle fields when
+  nothing changed them since; the pledge is re-derived after commit.
+- No tool or fix creates or edits bank, QuickBooks, Stripe or Donorbox records.
+- The new gift has no legacy payment-unit tie, so the legacy gift QB-tie signal
+  reads it as `missing` until Step 4 moves reports to the group derivation.
