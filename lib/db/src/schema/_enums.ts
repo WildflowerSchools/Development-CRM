@@ -603,12 +603,15 @@ export const qboTodoItemKindEnum = pgEnum("qbo_todo_item_kind", [
 
 export const reconciliationGroupAdjustmentKindEnum = pgEnum(
   "reconciliation_group_adjustment_kind",
-  ["processor_fee", "portal_fee", "not_fundraising_portion", "other"],
+  // Order matches production: 0300 appended not_fundraising_portion with
+  // ALTER TYPE ... ADD VALUE. A different order makes a publish rebuild the type.
+  ["processor_fee", "portal_fee", "other", "not_fundraising_portion"],
 );
 
 export const reconciliationGroupAdjustmentSourceEnum = pgEnum(
   "reconciliation_group_adjustment_source",
-  ["benevity_report", "daf_statement", "donor_record", "conversion", "manual"],
+  // Order matches production: 0300 appended conversion (see above).
+  ["benevity_report", "daf_statement", "donor_record", "manual", "conversion"],
 );
 
 // ---- Schools enums (mirrored from Airtable "Schools" base) ----
