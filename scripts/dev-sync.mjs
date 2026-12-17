@@ -11,8 +11,12 @@
 // touches the API or lib/, this stops the running API process and the dev command's
 // restart loop rebuilds and starts it again.
 //
-// Hand-applied SQL files in lib/db/migrations (backfills, data fixes) are NOT run here:
-// they stay manual, as before.
+// SQL files in lib/db/migrations are NOT run here: schema files apply when the API
+// starts, and data conversions are run from the admin Data conversions screen.
+//
+// drizzle-kit push is not all-or-nothing and exits 0 even when a statement fails, so
+// the push counts as failed unless its output shows success (scripts/dev-sync-push.mjs).
+// A failed push is reported as an error and tried again on every pass.
 //
 // It does nothing when the workspace is on another branch (someone is trying a branch
 // on the dev server), when a merge or rebase is already in progress, inside a deployment,
@@ -25,6 +29,7 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync, writeFileSync, unlinkSync } from 'node:fs';
 import path from 'node:path';
+import { pushSucceeded } from './dev-sync-push.mjs';
 
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const dir = path.join(root, '.dev-sync');
@@ -45,7 +50,12 @@ function run(cmd, timeout = 600_000) {
   // stdin closed: a command that wants to ask a question fails instead of hanging
   const r = spawnSync(cmd[0], cmd.slice(1), { cwd: root, encoding: 'utf8', env: process.env, stdio: ['ignore', 'pipe', 'pipe'], timeout });
   const out = scrub(`${r.stdout || ''}${r.stderr || ''}${r.error ? ` ${r.error.message}` : ''}`.trim());
-  return { ok: r.status === 0, out: out.split('\n').slice(-15).join('\n') };
+  return { ok: r.status === 0, out: out.split('\n').slice(-15).join('\n'), full: out };
+}
+// drizzle-kit push can fail with exit code 0, so check what it printed too
+function migrateDb() {
+  const m = run(migrate, 180_000);
+  return { ok: pushSucceeded(m.ok, m.full), out: m.out };
 }
 // keep any credentials in a remote address out of the status file and the console
 function scrub(text) {
@@ -83,7 +93,7 @@ function syncOnce() {
   if (behind === 0) {
     // Up to date. Still apply migrations once per HEAD (e.g. after someone pulled by hand).
     if (prev?.migratedHead === head()) return writeStatus({ ...prev, result: 'up to date', detail: '', origin_main: remote, head: head() });
-    const m = run(migrate, 180_000);
+    const m = migrateDb();
     return writeStatus({ result: m.ok ? 'up to date' : 'error', detail: m.ok ? '' : 'db push failed', migrate: m.out, migratedHead: m.ok ? head() : prev?.migratedHead, origin_main: remote, head: head() });
   }
   const before = git(['rev-parse', 'HEAD']);
@@ -98,7 +108,7 @@ function syncOnce() {
     install = run([...pnpm, 'install', '--frozen-lockfile']);
     if (!install.ok) return writeStatus({ result: 'error', detail: 'pnpm install failed after merge', install: install.out, installFailed: true, origin_main: remote, head: head() });
   }
-  const m = run(migrate, 180_000);
+  const m = migrateDb();
   const apiRestarted = changed.some((f) => f.startsWith('artifacts/api-server/') || f.startsWith('lib/') || f === 'pnpm-lock.yaml') ? restartApi() : 0;
   writeStatus({
     result: m.ok ? 'synced' : 'error',
