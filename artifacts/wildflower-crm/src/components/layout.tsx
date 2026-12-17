@@ -194,11 +194,11 @@ const navItems: NavEntry[] = [
     description: "Prepare the team agenda and review meeting decisions.",
   },
   {
-    href: "/reconciliation/deposits",
+    href: "/reconciliation",
     label: "Reconciliation",
     icon: Scale,
     description:
-      "Start here when money arrives. Identify and match each payment.",
+      "Status of bank, QuickBooks and gift matching, and Finance's QuickBooks to-dos.",
   },
   {
     href: "/gifts",
