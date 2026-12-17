@@ -239,6 +239,32 @@ export default function Dashboard() {
             value={cm.openPipelineWeighted}
           />
         </div>
+        {cm.committedByEvidenceLevel ? (
+          <div
+            className="grid grid-cols-2 gap-x-4 gap-y-1 border-t pt-2 text-xs md:grid-cols-5"
+            data-testid="committed-by-evidence-level"
+          >
+            <div className="col-span-2 text-muted-foreground md:col-span-1">
+              Unpaid pledges by evidence
+            </div>
+            <MetricLine
+              label="Formal agreement"
+              value={cm.committedByEvidenceLevel.formalAgreement}
+            />
+            <MetricLine
+              label="Informal written"
+              value={cm.committedByEvidenceLevel.informalWritten}
+            />
+            <MetricLine
+              label="Verbal only"
+              value={cm.committedByEvidenceLevel.verbal}
+            />
+            <MetricLine
+              label="Not recorded"
+              value={cm.committedByEvidenceLevel.notRecorded}
+            />
+          </div>
+        ) : null}
       </div>
     );
   };
@@ -465,10 +491,28 @@ const WORKLIST_ITEMS: ReadonlyArray<{
   href: string;
 }> = [
   {
-    key: "verbalNoLetter",
-    label: "Verbal yes, no letter",
-    desc: "Verbal commitments with no written grant letter recorded yet.",
-    href: "/opportunities?worklist=verbal_no_letter",
+    key: "noFormalAgreement",
+    label: "No formal agreement yet",
+    desc: "Commitments backed only by a verbal or email yes: no signed agreement or grant letter yet.",
+    href: "/opportunities?worklist=no_formal_agreement",
+  },
+  {
+    key: "commitmentVerbal",
+    label: "Verbal commitments",
+    desc: "Commitments whose strongest evidence is a spoken yes.",
+    href: "/opportunities?worklist=commitment_verbal",
+  },
+  {
+    key: "commitmentInformalWritten",
+    label: "Informal written commitments",
+    desc: "Commitments backed by an email or message.",
+    href: "/opportunities?worklist=commitment_informal_written",
+  },
+  {
+    key: "commitmentFormalAgreement",
+    label: "Formal agreements",
+    desc: "Commitments with a signed agreement or grant letter.",
+    href: "/opportunities?worklist=commitment_formal_agreement",
   },
   {
     key: "committedUnpaid",

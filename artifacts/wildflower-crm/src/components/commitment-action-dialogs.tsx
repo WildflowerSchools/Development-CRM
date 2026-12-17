@@ -3,8 +3,11 @@ import { useQueryClient } from "@tanstack/react-query";
 import {
   getGetOpportunityOrPledgeQueryKey,
   getListOpportunitiesAndPledgesQueryKey,
+  useAddCommitmentEvidence,
   useFinalizePledge,
+  useListUsers,
   useRecordVerbalCommitment,
+  type CommitmentEvidenceLevel,
   type OpportunityCommitmentPath,
   type OpportunityOrPledgeDetail,
 } from "@workspace/api-client-react";
@@ -19,7 +22,173 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
+import { userDisplayName, hasUsableIdentity } from "@/components/user-picker";
+import {
+  EVIDENCE_LEVELS,
+  EVIDENCE_LEVEL_HELP,
+  EVIDENCE_LEVEL_LABEL,
+  evidenceLevelRank,
+} from "@/lib/commitment-evidence";
+
+const SELECT_CLASS =
+  "flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm";
+
+type EvidenceDraft = {
+  level: CommitmentEvidenceLevel;
+  heardByUserId: string;
+  heardByName: string;
+  evidenceUrl: string;
+  evidenceFilename: string;
+  note: string;
+};
+
+const EMPTY_EVIDENCE: EvidenceDraft = {
+  level: "verbal",
+  heardByUserId: "",
+  heardByName: "",
+  evidenceUrl: "",
+  evidenceFilename: "",
+  note: "",
+};
+
+function evidenceReady(draft: EvidenceDraft): boolean {
+  if (draft.level === "verbal") {
+    // Blank means the person recording it heard it.
+    return draft.heardByUserId !== "__other__" || !!draft.heardByName.trim();
+  }
+  if (!/^https?:\/\//i.test(draft.evidenceUrl.trim())) return false;
+  return draft.level !== "formal_agreement" || !!draft.evidenceFilename.trim();
+}
+
+function evidencePayload(draft: EvidenceDraft) {
+  const clean = (v: string) => (v.trim() ? v.trim() : undefined);
+  return draft.level === "verbal"
+    ? {
+        heardByUserId:
+          draft.heardByUserId === "__other__" ? undefined : clean(draft.heardByUserId),
+        heardByName:
+          draft.heardByUserId === "__other__" ? clean(draft.heardByName) : undefined,
+        note: clean(draft.note),
+      }
+    : {
+        evidenceUrl: clean(draft.evidenceUrl),
+        evidenceFilename: clean(draft.evidenceFilename),
+        note: clean(draft.note),
+      };
+}
+
+/** Level choice plus the fields each level needs. */
+function EvidenceFields({
+  draft,
+  onChange,
+  levels,
+  idBase,
+}: {
+  draft: EvidenceDraft;
+  onChange: (next: EvidenceDraft) => void;
+  levels: CommitmentEvidenceLevel[];
+  idBase: string;
+}) {
+  const { data: users } = useListUsers();
+  const activeUsers = (users ?? []).filter(
+    (u) => !u.archivedAt && hasUsableIdentity(u),
+  );
+  return (
+    <div className="space-y-3 rounded-md border p-3">
+      <div className="space-y-1.5">
+        <Label htmlFor={`${idBase}-level`}>How did they say yes?</Label>
+        <select
+          id={`${idBase}-level`}
+          className={SELECT_CLASS}
+          value={draft.level}
+          onChange={(e) =>
+            onChange({ ...draft, level: e.target.value as CommitmentEvidenceLevel })
+          }
+          data-testid={`${idBase}-level`}
+        >
+          {levels.map((level) => (
+            <option key={level} value={level}>
+              {EVIDENCE_LEVEL_LABEL[level]}
+            </option>
+          ))}
+        </select>
+        <p className="text-xs text-muted-foreground">
+          {EVIDENCE_LEVEL_HELP[draft.level]}
+        </p>
+      </div>
+      {draft.level === "verbal" ? (
+        <div className="grid grid-cols-2 gap-3">
+          <div className="space-y-1.5">
+            <Label htmlFor={`${idBase}-heard-by`}>Who heard it</Label>
+            <select
+              id={`${idBase}-heard-by`}
+              className={SELECT_CLASS}
+              value={draft.heardByUserId}
+              onChange={(e) => onChange({ ...draft, heardByUserId: e.target.value })}
+              data-testid={`${idBase}-heard-by`}
+            >
+              <option value="">Me</option>
+              {activeUsers.map((u) => (
+                <option key={u.id} value={u.id}>
+                  {userDisplayName(u)}
+                </option>
+              ))}
+              <option value="__other__">Someone else (type a name)</option>
+            </select>
+          </div>
+          {draft.heardByUserId === "__other__" ? (
+            <div className="space-y-1.5">
+              <Label htmlFor={`${idBase}-heard-by-name`}>Name</Label>
+              <Input
+                id={`${idBase}-heard-by-name`}
+                value={draft.heardByName}
+                onChange={(e) => onChange({ ...draft, heardByName: e.target.value })}
+              />
+            </div>
+          ) : null}
+        </div>
+      ) : (
+        <div className="grid grid-cols-2 gap-3">
+          <div className="space-y-1.5">
+            <Label htmlFor={`${idBase}-url`}>
+              {draft.level === "formal_agreement"
+                ? "Link to the signed agreement"
+                : "Link to the email or message"}
+            </Label>
+            <Input
+              id={`${idBase}-url`}
+              placeholder="https://"
+              value={draft.evidenceUrl}
+              onChange={(e) => onChange({ ...draft, evidenceUrl: e.target.value })}
+              data-testid={`${idBase}-url`}
+            />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor={`${idBase}-filename`}>
+              Display name{draft.level === "formal_agreement" ? "" : " (optional)"}
+            </Label>
+            <Input
+              id={`${idBase}-filename`}
+              value={draft.evidenceFilename}
+              onChange={(e) => onChange({ ...draft, evidenceFilename: e.target.value })}
+            />
+          </div>
+        </div>
+      )}
+      <div className="space-y-1.5">
+        <Label htmlFor={`${idBase}-note`}>Note (optional)</Label>
+        <Textarea
+          id={`${idBase}-note`}
+          rows={2}
+          value={draft.note}
+          onChange={(e) => onChange({ ...draft, note: e.target.value })}
+        />
+      </div>
+    </div>
+  );
+}
 
 const PATH_TITLE: Record<OpportunityCommitmentPath, string> = {
   gift: "Record verbal commitment to make a gift",
@@ -66,9 +235,11 @@ export function VerbalCommitmentDialog({
   const [commitmentDate, setCommitmentDate] = useState("");
   const [confirmedAmount, setConfirmedAmount] = useState("");
   const [expectedDate, setExpectedDate] = useState("");
+  const [evidence, setEvidence] = useState<EvidenceDraft>(EMPTY_EVIDENCE);
 
   useEffect(() => {
     if (!open) return;
+    setEvidence(EMPTY_EVIDENCE);
     setCommitmentDate(
       opp.verbalCommitmentAt ?? new Date().toISOString().slice(0, 10),
     );
@@ -105,7 +276,10 @@ export function VerbalCommitmentDialog({
   });
 
   const canSubmit =
-    !!commitmentDate && Number(confirmedAmount) > 0 && !record.isPending;
+    !!commitmentDate &&
+    Number(confirmedAmount) > 0 &&
+    evidenceReady(evidence) &&
+    !record.isPending;
 
   return (
     <Dialog
@@ -162,6 +336,12 @@ export function VerbalCommitmentDialog({
               data-testid={`input-commitment-expected-${path}`}
             />
           </div>
+          <EvidenceFields
+            draft={evidence}
+            onChange={setEvidence}
+            levels={["verbal", "informal_written"]}
+            idBase={`commitment-evidence-${path}`}
+          />
         </div>
         <DialogFooter>
           <Button
@@ -181,6 +361,10 @@ export function VerbalCommitmentDialog({
                   verbalCommitmentAt: commitmentDate,
                   confirmedAmount,
                   expectedDate: expectedDate || null,
+                  evidence: {
+                    level: evidence.level as "verbal" | "informal_written",
+                    ...evidencePayload(evidence),
+                  },
                 },
               })
             }
@@ -284,6 +468,112 @@ export function FinalizePledgeDialog({
             data-testid="button-finalize-pledge"
           >
             {finalize.isPending ? "Checking…" : "Finalize pledge"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+export function AddCommitmentEvidenceDialog({
+  opp,
+  open,
+  onOpenChange,
+}: {
+  opp: OpportunityOrPledgeDetail;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
+  const queryClient = useQueryClient();
+  const { toast } = useToast();
+  const allowed = EVIDENCE_LEVELS.filter(
+    (level) => evidenceLevelRank(level) >= evidenceLevelRank(opp.commitmentEvidenceLevel ?? null),
+  );
+  const [evidenceDate, setEvidenceDate] = useState("");
+  const [evidence, setEvidence] = useState<EvidenceDraft>(EMPTY_EVIDENCE);
+
+  useEffect(() => {
+    if (!open) return;
+    setEvidenceDate(new Date().toISOString().slice(0, 10));
+    const next = allowed.find((l) => evidenceLevelRank(l) > evidenceLevelRank(opp.commitmentEvidenceLevel ?? null)) ?? allowed[allowed.length - 1] ?? "formal_agreement";
+    setEvidence({ ...EMPTY_EVIDENCE, level: next });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, opp.commitmentEvidenceLevel]);
+
+  const add = useAddCommitmentEvidence({
+    mutation: {
+      onSuccess: async () => {
+        await refreshOpportunity(queryClient, opp.id);
+        onOpenChange(false);
+        toast({ title: "Commitment evidence added" });
+      },
+      onError: (error: unknown) =>
+        toast({
+          title: "Could not add evidence",
+          description:
+            error instanceof Error ? error.message : "Something went wrong.",
+          variant: "destructive",
+        }),
+    },
+  });
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!add.isPending) onOpenChange(next);
+      }}
+    >
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Add commitment evidence</DialogTitle>
+          <DialogDescription>
+            A commitment can move up a level (verbal, then an email, then a
+            signed agreement). Earlier evidence stays in the history. A signed
+            agreement also becomes the grant letter.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="space-y-4">
+          <div className="space-y-1.5">
+            <Label htmlFor="evidence-date">Date of this evidence</Label>
+            <Input
+              id="evidence-date"
+              type="date"
+              value={evidenceDate}
+              onChange={(e) => setEvidenceDate(e.target.value)}
+              data-testid="input-evidence-date"
+            />
+          </div>
+          <EvidenceFields
+            draft={evidence}
+            onChange={setEvidence}
+            levels={allowed}
+            idBase="add-evidence"
+          />
+        </div>
+        <DialogFooter>
+          <Button
+            variant="outline"
+            onClick={() => onOpenChange(false)}
+            disabled={add.isPending}
+          >
+            Cancel
+          </Button>
+          <Button
+            disabled={!evidenceDate || !evidenceReady(evidence) || add.isPending}
+            onClick={() =>
+              add.mutate({
+                id: opp.id,
+                data: {
+                  level: evidence.level,
+                  evidenceDate,
+                  ...evidencePayload(evidence),
+                },
+              })
+            }
+            data-testid="button-save-evidence"
+          >
+            {add.isPending ? "Saving…" : "Add evidence"}
           </Button>
         </DialogFooter>
       </DialogContent>

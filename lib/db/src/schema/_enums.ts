@@ -214,6 +214,17 @@ export const opportunityCommitmentPathEnum = pgEnum(
   ["gift", "written_pledge", "verbal_pledge"],
 );
 
+// How strong the evidence of a donor's yes is, separate from how the money
+// will come (commitment_path). Ordered weakest to strongest, so max() over
+// evidence rows is the commitment's current level:
+// - verbal: said out loud; recorded with the date and who heard it.
+// - informal_written: an email or message; recorded with a link to it.
+// - formal_agreement: a signed agreement or grant letter (grant_letter_url).
+export const commitmentEvidenceLevelEnum = pgEnum(
+  "commitment_evidence_level",
+  ["verbal", "informal_written", "formal_agreement"],
+);
+
 // Pure cultivation funnel. Stage is now SEPARATE from outcome: it tracks how
 // far the conversation has progressed, and reads `complete` (terminal) once the
 // opp is WON (written pledge or paid) — auto-driven server-side, never for

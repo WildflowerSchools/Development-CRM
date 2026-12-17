@@ -69,7 +69,7 @@ describe("chief-of-staff authentication and MCP surface",()=>{
       "create_conference","update_conference","create_conference_type","update_conference_type",
       "create_email","update_email","create_phone_number","update_phone_number","create_address","update_address",
        "create_opportunity","update_opportunity",
-       "record_verbal_commitment","finalize_pledge",
+       "record_verbal_commitment","add_commitment_evidence","finalize_pledge",
       "create_pledge_expected_payment","update_pledge_expected_payment","replace_pledge_expected_payments",
       "create_pledge_allocation","update_pledge_allocation","replace_pledge_allocations",
       "create_note","update_note","archive_note",

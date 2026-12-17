@@ -159,15 +159,58 @@ function currencyScale(value: string | null): string | null {
 const pledgeAllocCountsTowardGoal = sql`(${pledgeAllocations.reimbursementType} IS DISTINCT FROM 'direct' AND NOT (${opportunitiesAndPledges.disbursementModel} = 'cost_reimbursement' AND ${pledgeAllocations.reimbursementType} IS NULL))`;
 const giftAllocCountsTowardGoal = sql`${giftAllocations.reimbursementType} IS DISTINCT FROM 'direct'`;
 
+type EvidenceLevelTotals = {
+  verbal: string;
+  informalWritten: string;
+  formalAgreement: string;
+  notRecorded: string;
+};
+
+/**
+ * Splits the committed (unpaid pledge) rows by the strength of the evidence
+ * behind each commitment. Uses the same rows as `committed`, so the four
+ * buckets add up to it.
+ */
+async function committedByEvidenceLevel(
+  rows: ReadonlyArray<{ opportunityId: string | null; amount: string; category: string }>,
+): Promise<Record<"revenue" | "loan_capital", EvidenceLevelTotals>> {
+  const ids = [...new Set(rows.flatMap((r) => (r.opportunityId ? [r.opportunityId] : [])))];
+  const levels = new Map<string, string | null>();
+  if (ids.length) {
+    const found = await db
+      .select({ id: opportunitiesAndPledges.id, level: opportunitiesAndPledges.commitmentEvidenceLevel })
+      .from(opportunitiesAndPledges)
+      .where(inArray(opportunitiesAndPledges.id, ids));
+    for (const row of found) levels.set(row.id, row.level);
+  }
+  const cents = { revenue: [0, 0, 0, 0], loan_capital: [0, 0, 0, 0] } as Record<string, number[]>;
+  for (const row of rows) {
+    const bucket = cents[row.category];
+    if (!bucket) continue;
+    const level = row.opportunityId ? levels.get(row.opportunityId) ?? null : null;
+    const index = level === "verbal" ? 0 : level === "informal_written" ? 1 : level === "formal_agreement" ? 2 : 3;
+    bucket[index]! += Math.round(Number(row.amount) * 100);
+  }
+  const toTotals = (c: number[]): EvidenceLevelTotals => ({
+    verbal: (c[0]! / 100).toFixed(2),
+    informalWritten: (c[1]! / 100).toFixed(2),
+    formalAgreement: (c[2]! / 100).toFixed(2),
+    notRecorded: (c[3]! / 100).toFixed(2),
+  });
+  return { revenue: toTotals(cents.revenue!), loan_capital: toTotals(cents.loan_capital!) };
+}
+
 async function fyMetricsFor(fy: FyDescriptor, entityIds?: string[]) {
   const shared = await getGoalForecast({
     fiscalYearId: fy.id,
     entityIds: entityIds ?? [],
   });
   const sharedMetric = shared.metrics;
+  const byLevel = await committedByEvidenceLevel(shared.committedRows);
   return {
     fiscalYear: fy,
     revenue: {
+      committedByEvidenceLevel: byLevel.revenue,
       openPipelineAsk: sharedMetric.revenue.openAsk,
       openPipelineWeighted: sharedMetric.revenue.openWeighted,
       committed: sharedMetric.revenue.committed,
@@ -178,6 +221,7 @@ async function fyMetricsFor(fy: FyDescriptor, entityIds?: string[]) {
       goal: sharedMetric.revenue.goal,
     },
     loanCapital: {
+      committedByEvidenceLevel: byLevel.loan_capital,
       openPipelineAsk: sharedMetric.loan_capital.openAsk,
       openPipelineWeighted: sharedMetric.loan_capital.openWeighted,
       committed: sharedMetric.loan_capital.committed,
@@ -225,7 +269,10 @@ router.get(
       [{ value: giftsCt }],
       // Donor-lifecycle worklist counts — entity-scoped, archived excluded.
       // Predicates are shared verbatim with the filtered-list worklists.
-      [{ value: verbalNoLetterCt }],
+      [{ value: noFormalAgreementCt }],
+      [{ value: commitmentVerbalCt }],
+      [{ value: commitmentInformalWrittenCt }],
+      [{ value: commitmentFormalAgreementCt }],
       [{ value: committedUnpaidCt }],
       [{ value: partiallyPaidCt }],
       [{ value: overdueFixedCloseCt }],
@@ -258,7 +305,19 @@ router.get(
       db
         .select({ value: count() })
         .from(opportunitiesAndPledges)
-        .where(oppWorklistCountWhere("verbal_no_letter", entityIds)),
+        .where(oppWorklistCountWhere("no_formal_agreement", entityIds)),
+      db
+        .select({ value: count() })
+        .from(opportunitiesAndPledges)
+        .where(oppWorklistCountWhere("commitment_verbal", entityIds)),
+      db
+        .select({ value: count() })
+        .from(opportunitiesAndPledges)
+        .where(oppWorklistCountWhere("commitment_informal_written", entityIds)),
+      db
+        .select({ value: count() })
+        .from(opportunitiesAndPledges)
+        .where(oppWorklistCountWhere("commitment_formal_agreement", entityIds)),
       db
         .select({ value: count() })
         .from(opportunitiesAndPledges)
@@ -298,7 +357,10 @@ router.get(
         gifts: Number(giftsCt),
       },
       worklists: {
-        verbalNoLetter: Number(verbalNoLetterCt),
+        noFormalAgreement: Number(noFormalAgreementCt),
+        commitmentVerbal: Number(commitmentVerbalCt),
+        commitmentInformalWritten: Number(commitmentInformalWrittenCt),
+        commitmentFormalAgreement: Number(commitmentFormalAgreementCt),
         committedUnpaid: Number(committedUnpaidCt),
         partiallyPaid: Number(partiallyPaidCt),
         overdueFixedClose: Number(overdueFixedCloseCt),

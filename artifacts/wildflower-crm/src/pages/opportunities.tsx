@@ -34,6 +34,7 @@ import { SavedViewsBar } from "@/components/saved-views-bar";
 import { ColumnsMenu } from "@/components/columns-menu";
 import { FiltersMenu } from "@/components/filters-menu";
 import { resolveColumns, type ColumnDef, type ColumnsState } from "@/lib/columns";
+import { EVIDENCE_LEVEL_LABEL } from "@/lib/commitment-evidence";
 import { resolveFilters, type FilterDef, type FiltersState } from "@/lib/filters";
 import { PresenceFilter, type PresenceValue } from "@/components/presence-filter";
 import type { SortState } from "@/lib/table-helpers";
@@ -128,7 +129,10 @@ const PAGE_SIZE = 50;
 
 // Human labels for the donor-lifecycle worklist banner.
 const OPP_WORKLIST_LABELS: Record<ListOpportunitiesAndPledgesWorklist, string> = {
-  verbal_no_letter: "Verbal yes, no letter",
+  no_formal_agreement: "No formal agreement yet",
+  commitment_verbal: "Verbal commitments",
+  commitment_informal_written: "Informal written commitments",
+  commitment_formal_agreement: "Formal agreements",
   committed_unpaid: "Committed but unpaid",
   partially_paid: "Partially paid pledges",
   overdue_fixed_close: "Overdue fixed close",
@@ -209,6 +213,19 @@ function buildColumns(ctx: ColCtx): ColumnDef<OpportunityOrPledge>[] {
         o.status ? (
           <Badge variant={o.status === "cash_in" || o.status === "pledge" ? "default" : "outline"}>
             {opportunityStatusLabel(o.status)}
+          </Badge>
+        ) : (
+          "—"
+        ),
+    },
+    {
+      key: "commitmentEvidence",
+      label: "Evidence",
+      sortable: false,
+      cell: (o) =>
+        o.commitmentEvidenceLevel ? (
+          <Badge variant={o.commitmentEvidenceLevel === "formal_agreement" ? "default" : "outline"}>
+            {EVIDENCE_LEVEL_LABEL[o.commitmentEvidenceLevel]}
           </Badge>
         ) : (
           "—"

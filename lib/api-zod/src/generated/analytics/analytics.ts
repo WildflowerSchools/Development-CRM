@@ -26,7 +26,10 @@ export const GetDashboardSummaryResponse = zod.object({
   "gifts": zod.int()
 }),
   "worklists": zod.object({
-  "verbalNoLetter": zod.int(),
+  "noFormalAgreement": zod.int(),
+  "commitmentVerbal": zod.int(),
+  "commitmentInformalWritten": zod.int(),
+  "commitmentFormalAgreement": zod.int(),
   "committedUnpaid": zod.int(),
   "partiallyPaid": zod.int(),
   "overdueFixedClose": zod.int(),
@@ -47,6 +50,12 @@ export const GetDashboardSummaryResponse = zod.object({
   "endDate": zod.iso.date()
 }),
   "revenue": zod.object({
+  "committedByEvidenceLevel": zod.object({
+  "verbal": zod.string(),
+  "informalWritten": zod.string(),
+  "formalAgreement": zod.string(),
+  "notRecorded": zod.string()
+}).optional().describe('The committed (unpaid pledge) amount split by the strength of the evidence behind each commitment. Adds up to committed.'),
   "openPipelineAsk": zod.string().describe('SUM(pledge_allocations.sub_amount) for status=\'open\', NON-write-off opps (of this category) with grant_year = this FY.'),
   "openPipelineWeighted": zod.string().describe('SUM(pledge_allocations.sub_amount × parent.win_probability) for status=\'open\', NON-write-off, unarchived opps (of this category) with grant_year = this FY.'),
   "committed": zod.string().describe('Per-pledge UNPAID remainder (at face value) for status=\'pledge\', NON-write-off, unarchived opps (of this category) with grant_year = this FY. Disjoint from openPipelineWeighted (status=\'open\' only).'),
@@ -57,6 +66,12 @@ export const GetDashboardSummaryResponse = zod.object({
   "goal": zod.string().nullable().describe('Fundraising goal for the FY+category; null if not set.')
 }).describe('Fundraising metrics for one category (revenue OR loan_capital) within a\nfiscal year. All money values are decimal strings (PostgreSQL numeric) to\npreserve precision — format with `formatCurrency` on the client.\n'),
   "loanCapital": zod.object({
+  "committedByEvidenceLevel": zod.object({
+  "verbal": zod.string(),
+  "informalWritten": zod.string(),
+  "formalAgreement": zod.string(),
+  "notRecorded": zod.string()
+}).optional().describe('The committed (unpaid pledge) amount split by the strength of the evidence behind each commitment. Adds up to committed.'),
   "openPipelineAsk": zod.string().describe('SUM(pledge_allocations.sub_amount) for status=\'open\', NON-write-off opps (of this category) with grant_year = this FY.'),
   "openPipelineWeighted": zod.string().describe('SUM(pledge_allocations.sub_amount × parent.win_probability) for status=\'open\', NON-write-off, unarchived opps (of this category) with grant_year = this FY.'),
   "committed": zod.string().describe('Per-pledge UNPAID remainder (at face value) for status=\'pledge\', NON-write-off, unarchived opps (of this category) with grant_year = this FY. Disjoint from openPipelineWeighted (status=\'open\' only).'),

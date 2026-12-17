@@ -3,8 +3,40 @@ import {
   opportunitiesAndPledges,
   giftsAndPayments,
   pledgeAllocations,
+  commitmentEvidence,
 } from "@workspace/db/schema";
 import { and, eq, isNull, sql } from "drizzle-orm";
+
+// ── Commitment evidence level ────────────────────────────────────────────────
+export const COMMITMENT_EVIDENCE_LEVELS = [
+  "verbal",
+  "informal_written",
+  "formal_agreement",
+] as const;
+export type CommitmentEvidenceLevel = (typeof COMMITMENT_EVIDENCE_LEVELS)[number];
+
+export function evidenceLevelRank(level: string | null | undefined): number {
+  return level ? COMMITMENT_EVIDENCE_LEVELS.indexOf(level as CommitmentEvidenceLevel) : -1;
+}
+
+/**
+ * How strong the evidence behind a recorded commitment is. Separate from the
+ * commitment path (gift or pledge): a grant letter / signed agreement on file
+ * is a formal agreement; otherwise the strongest active evidence row; a
+ * commitment recorded before evidence levels existed reads as verbal. No
+ * recorded commitment means no level.
+ */
+export function deriveCommitmentEvidenceLevel(input: {
+  hasCommitment: boolean;
+  grantLetterUrl: string | null | undefined;
+  evidenceLevels: ReadonlyArray<string | null | undefined>;
+}): CommitmentEvidenceLevel | null {
+  if (!input.hasCommitment) return null;
+  if (input.grantLetterUrl) return "formal_agreement";
+  let best = 0;
+  for (const level of input.evidenceLevels) best = Math.max(best, evidenceLevelRank(level));
+  return COMMITMENT_EVIDENCE_LEVELS[best]!;
+}
 
 // ── Cultivation funnel ───────────────────────────────────────────────────────
 // Stage is a pure funnel — it tracks how far the conversation has progressed,
@@ -330,6 +362,24 @@ export async function applyDerivedOppFields(
     actualCompletionDate,
   } = derived;
 
+  const evidenceRows = await db
+    .select({ level: commitmentEvidence.level })
+    .from(commitmentEvidence)
+    .where(
+      and(
+        eq(commitmentEvidence.opportunityId, id),
+        isNull(commitmentEvidence.archivedAt),
+      ),
+    );
+  const commitmentEvidenceLevel = deriveCommitmentEvidenceLevel({
+    hasCommitment:
+      commitmentPath != null || pledgeCommittedAt != null || writtenPledge,
+    grantLetterUrl: row.grantLetterUrl,
+    evidenceLevels: evidenceRows.map((r) => r.level),
+  });
+  const evidenceLevelChanged =
+    commitmentEvidenceLevel !== (row.commitmentEvidenceLevel ?? null);
+
   const statusOrStageChanged = status !== row.status || stage !== row.stage;
   const lifecycleChanged =
     commitmentPath !== row.commitmentPath ||
@@ -359,7 +409,8 @@ export async function applyDerivedOppFields(
     lifecycleChanged ||
     writtenPledge !== row.writtenPledge ||
     paidChanged ||
-    winProbabilityChanged
+    winProbabilityChanged ||
+    evidenceLevelChanged
   ) {
     // A status/stage change re-canonicalises win_probability to the default,
     // intentionally overwriting any prior user override (same rule as the
@@ -387,6 +438,7 @@ export async function applyDerivedOppFields(
             ? null
             : String(actualCompletionDate).slice(0, 10),
         writtenPledge,
+        commitmentEvidenceLevel,
         stage: stage as typeof row.stage,
         winProbability,
         paid,

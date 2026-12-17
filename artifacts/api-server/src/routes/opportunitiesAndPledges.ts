@@ -18,6 +18,7 @@ import {
   opportunitiesAndPledges,
   pledgeAllocations,
   pledgeExpectedPayments,
+  commitmentEvidence,
   giftsAndPayments,
   giftAllocations,
   organizations,
@@ -648,12 +649,12 @@ async function buildOppListWhere(
   if (archivedFilter) filters.push(archivedFilter);
   const where = filters.length ? and(...filters) : undefined;
   // Default order is newest projected-close first. Two worklists override it:
-  // verbal_no_letter surfaces the stalest (least-recently-updated) first, and
+  // no_formal_agreement surfaces the stalest (least-recently-updated) first, and
   // partially_paid orders by the earliest scheduled installment
   // (pledge_expected_payments) as the "most overdue" proxy, falling back to
   // oldest projected close for pledges with no installment schedule.
   const worklistOrder =
-    q.worklist === "verbal_no_letter"
+    q.worklist === "no_formal_agreement"
       ? [asc(opportunitiesAndPledges.updatedAt)]
       : q.worklist === "partially_paid"
         ? [
@@ -859,6 +860,7 @@ router.get(
       resolvedByWriteOffPledgeId,
       flaggedForResearch,
       expectedPayments,
+      evidenceRows,
     ] = await Promise.all([
       db
         .select()
@@ -897,6 +899,17 @@ router.get(
         .from(pledgeExpectedPayments)
         .where(eq(pledgeExpectedPayments.pledgeOrOpportunityId, id))
         .orderBy(asc(pledgeExpectedPayments.expectedDate)),
+      // Commitment evidence history, oldest first (archived rows left out).
+      db
+        .select()
+        .from(commitmentEvidence)
+        .where(
+          and(
+            eq(commitmentEvidence.opportunityId, id),
+            isNull(commitmentEvidence.archivedAt),
+          ),
+        )
+        .orderBy(asc(commitmentEvidence.createdAt)),
     ]);
     const auditClose = {
       frozen: pledgeFreeze.frozen,
@@ -989,6 +1002,7 @@ router.get(
       payments: payments.map((payment) => maskDonorDisplayFields(payment, viewer)),
       auditClose,
       flaggedForResearch,
+      commitmentEvidence: evidenceRows.map(({ archivedAt: _archived, opportunityId: _opp, ...rest }) => rest),
       expectedPayments,
       nextExpectedPaymentDate,
       conditionalRollup: conditionalRollup.conditional,

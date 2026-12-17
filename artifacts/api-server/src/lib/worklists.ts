@@ -25,7 +25,10 @@ import { stagedStatusWhere, chargeStatusWhere } from "./derivedStatus";
 // ───────────────────────────────────────────────────────────────────────────
 
 export const OPP_WORKLISTS = [
-  "verbal_no_letter",
+  "no_formal_agreement",
+  "commitment_verbal",
+  "commitment_informal_written",
+  "commitment_formal_agreement",
   "committed_unpaid",
   "partially_paid",
   "overdue_fixed_close",
@@ -45,13 +48,25 @@ const oppPaidSum = sql`(SELECT COALESCE(SUM(gp.amount), 0) FROM gifts_and_paymen
  */
 export function oppWorklistConds(worklist: OppWorklist): SQL[] {
   switch (worklist) {
-    case "verbal_no_letter":
-      // A verbal yes with no recorded written commitment yet.
+    case "no_formal_agreement":
+      // A recorded commitment, still open or an unpaid/partly paid pledge,
+      // backed only by a verbal or informal written yes: no signed agreement
+      // or grant letter on file yet.
       return [
-        eq(opportunitiesAndPledges.stage, "verbal_confirmation"),
-        eq(opportunitiesAndPledges.writtenPledge, false),
-        isNull(opportunitiesAndPledges.grantLetterUrl),
-        eq(opportunitiesAndPledges.status, "open"),
+        inArray(opportunitiesAndPledges.commitmentEvidenceLevel, ["verbal", "informal_written"]),
+        inArray(opportunitiesAndPledges.status, ["open", "pledge"]),
+      ];
+    case "commitment_verbal":
+    case "commitment_informal_written":
+    case "commitment_formal_agreement":
+      // Every live commitment at that evidence level (paid ones included:
+      // the evidence still matters for the audit). Lost and dormant left out.
+      return [
+        eq(
+          opportunitiesAndPledges.commitmentEvidenceLevel,
+          worklist.slice("commitment_".length) as "verbal" | "informal_written" | "formal_agreement",
+        ),
+        sql`${opportunitiesAndPledges.status} NOT IN ('lost', 'dormant')`,
       ];
     case "committed_unpaid":
       // A written pledge nothing has been paid against yet.

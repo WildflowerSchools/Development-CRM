@@ -20,6 +20,7 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
+  AddCommitmentEvidenceBody,
   BadRequestResponse,
   BulkArchiveBody,
   BulkUpdateOpportunitiesBody,
@@ -1652,6 +1653,78 @@ export const useRecordVerbalCommitment = <TError = ErrorType<BadRequestResponse 
         TContext
       > => {
       return useMutation(getRecordVerbalCommitmentMutationOptions(options));
+    }
+    export const getAddCommitmentEvidenceUrl = (id: string,) => {
+
+
+
+
+  return `/api/opportunities-and-pledges/${id}/commitment-evidence`
+}
+
+/**
+ * @summary Add evidence to a recorded commitment, moving it up a level (verbal, then informal written, then formal agreement) and keeping the earlier evidence as history.
+ */
+export const addCommitmentEvidence = async (id: string,
+    addCommitmentEvidenceBody: AddCommitmentEvidenceBody, options?: Parameters<typeof customFetch>[1]): Promise<OpportunityCommitmentResult> => {
+
+  return customFetch<OpportunityCommitmentResult>(getAddCommitmentEvidenceUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(addCommitmentEvidenceBody)
+  }
+);}
+
+
+
+
+
+export const getAddCommitmentEvidenceMutationKey = () => ['addCommitmentEvidence'] as const;
+
+export const getAddCommitmentEvidenceMutationOptions = <TError = ErrorType<BadRequestResponse | NotFoundResponse | void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof addCommitmentEvidence>>, TError,AddCommitmentEvidenceMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof addCommitmentEvidence>>, TError,AddCommitmentEvidenceMutationVariables, TContext> => {
+
+const mutationKey = getAddCommitmentEvidenceMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof addCommitmentEvidence>>, AddCommitmentEvidenceMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  addCommitmentEvidence(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type AddCommitmentEvidenceMutationResult = NonNullable<Awaited<ReturnType<typeof addCommitmentEvidence>>>
+    export type AddCommitmentEvidenceMutationBody = BodyType<AddCommitmentEvidenceBody>
+    export type AddCommitmentEvidenceMutationError = ErrorType<BadRequestResponse | NotFoundResponse | void>
+    export type AddCommitmentEvidenceMutationVariables = {id: string;data: BodyType<AddCommitmentEvidenceBody>}
+
+    /** @summary Add evidence to a recorded commitment, moving it up a level (verbal, then informal written, then formal agreement) and keeping the earlier evidence as history. */
+export const useAddCommitmentEvidence = <TError = ErrorType<BadRequestResponse | NotFoundResponse | void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof addCommitmentEvidence>>, TError,AddCommitmentEvidenceMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof addCommitmentEvidence>>,
+        TError,
+        AddCommitmentEvidenceMutationVariables,
+        TContext
+      > => {
+      return useMutation(getAddCommitmentEvidenceMutationOptions(options));
     }
     export const getFinalizePledgeUrl = (id: string,) => {
 

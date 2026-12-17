@@ -53,7 +53,7 @@ export const chiefLookupSchemas = {
     status: z.array(z.enum(["open", "pledge", "cash_in", "dormant", "lost"])).max(5).optional(),
     stage: z.array(z.enum(opportunityStageEnum.enumValues)).max(10).optional(),
     view: z.enum(["opportunities", "pledges"]).optional(),
-    worklist: z.enum(["verbal_no_letter", "committed_unpaid", "partially_paid", "overdue_fixed_close"]).optional(),
+    worklist: z.enum(["no_formal_agreement", "commitment_verbal", "commitment_informal_written", "commitment_formal_agreement", "committed_unpaid", "partially_paid", "overdue_fixed_close"]).optional(),
     organizationId: id.optional(),
     householdId: id.optional(),
     individualGiverPersonId: id.optional(),
@@ -89,7 +89,7 @@ export type ChiefLookupName = keyof typeof chiefLookupSchemas;
 const DESCRIPTIONS: Record<ChiefLookupName, string> = {
   search_records: "Find people, organizations, households and opportunities by name (typos tolerated), or by email address or website domain. Anonymous names are masked. Search before creating anything.",
   get_opportunity: "One opportunity or pledge: stage, status, amounts, dates, owner, donor, allocations, expected payments, payments received, recent tasks and notes.",
-  list_opportunities: "Opportunities and pledges, the same list as the Opportunities and Pledges pages. owner defaults to the signed-in user; use \"anyone\" for the whole team.",
+  list_opportunities: "Opportunities and pledges, the same list as the Opportunities and Pledges pages. owner defaults to the signed-in user; use \"anyone\" for the whole team. Each row carries commitmentEvidenceLevel. worklist no_formal_agreement lists commitments backed only by a verbal or informal written yes; commitment_verbal, commitment_informal_written and commitment_formal_agreement list commitments at that level.",
   list_expected_payments: "Expected pledge payments on open pledges, by date. Without from, overdue ones are included; to defaults to 30 days from today.",
   list_action_items: "Tasks for any owner or the whole team (open and waiting by default), with due-date and linked-record filters.",
   list_team_members: "Active CRM users with id, name, email and role, for choosing owners.",
