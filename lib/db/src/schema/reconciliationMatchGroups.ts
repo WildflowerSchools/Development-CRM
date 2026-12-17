@@ -1,12 +1,14 @@
 import { sql } from "drizzle-orm";
 import {
   check,
+  foreignKey,
   index,
   jsonb,
   numeric,
   pgTable,
   text,
   timestamp,
+  unique,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
 import {
@@ -166,9 +168,7 @@ export const reconciliationGroupConversionReviews = pgTable(
   "reconciliation_group_conversion_reviews",
   {
     id: text("id").primaryKey(),
-    groupId: text("group_id")
-      .notNull()
-      .references(() => reconciliationGroups.id, { onDelete: "restrict" }),
+    groupId: text("group_id").notNull(),
     kind: text("kind").notNull(),
     details: jsonb("details").notNull().default({}),
     createdAt: timestamp("created_at", { withTimezone: true })
@@ -176,16 +176,28 @@ export const reconciliationGroupConversionReviews = pgTable(
       .defaultNow(),
     // A person's decision closes the review; the row is kept for history.
     resolvedAt: timestamp("resolved_at", { withTimezone: true }),
-    resolvedByUserId: text("resolved_by_user_id").references(() => users.id, {
-      onDelete: "set null",
-    }),
+    resolvedByUserId: text("resolved_by_user_id"),
     resolutionNote: text("resolution_note"),
   },
+  // Names match what Postgres gave these constraints when 0301 and 0305
+  // created the table in production (a UNIQUE constraint, not a unique index,
+  // and default *_fkey names). Drizzle's own names would make a publish drop
+  // and recreate them.
   (t) => [
-    uniqueIndex("reconciliation_group_conversion_reviews_group_kind_uq").on(
+    unique("reconciliation_group_conversion_reviews_group_kind_uq").on(
       t.groupId,
       t.kind,
     ),
+    foreignKey({
+      name: "reconciliation_group_conversion_reviews_group_id_fkey",
+      columns: [t.groupId],
+      foreignColumns: [reconciliationGroups.id],
+    }).onDelete("restrict"),
+    foreignKey({
+      name: "reconciliation_group_conversion_review_resolved_by_user_id_fkey",
+      columns: [t.resolvedByUserId],
+      foreignColumns: [users.id],
+    }).onDelete("set null"),
     index("reconciliation_group_conversion_reviews_group_idx").on(t.groupId),
   ],
 );
