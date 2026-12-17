@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { ClerkProvider, SignIn, SignUp, Show, useClerk } from '@clerk/react';
+import { ClerkProvider, OAuthConsent, RedirectToSignIn, SignIn, SignUp, Show, useClerk } from '@clerk/react';
 import { Switch, Route, useLocation, Router as WouterRouter, Redirect } from 'wouter';
 import { queryClient } from "./lib/queryClient";
 import { QueryClientProvider, useQueryClient } from "@tanstack/react-query";
@@ -116,6 +116,24 @@ function SignInPage() {
   );
 }
 
+// Clerk sends people here to approve an OAuth client such as Claude's CRM
+// connector. The component reads client_id, scope and redirect_uri from the
+// URL; signed-out visitors sign in first and come back to this same URL.
+function OAuthConsentPage() {
+  return (
+    <div className="wf-watercolor-bg relative flex min-h-[100dvh] items-center justify-center px-4">
+      <div className="z-10 w-full max-w-md">
+        <Show when="signed-in">
+          <OAuthConsent />
+        </Show>
+        <Show when="signed-out">
+          <RedirectToSignIn />
+        </Show>
+      </div>
+    </div>
+  );
+}
+
 function SignUpPage() {
   return (
     <div className="wf-watercolor-bg relative flex min-h-[100dvh] items-center justify-center px-4">
@@ -205,6 +223,7 @@ function ClerkProviderWithRoutes() {
           <Route path="/" component={HomeRedirect} />
           <Route path="/sign-in/*?" component={SignInPage} />
           <Route path="/sign-up/*?" component={SignUpPage} />
+          <Route path="/oauth-consent" component={OAuthConsentPage} />
           
           <Route path="/dashboard"><ProtectedRoute component={Dashboard} /></Route>
           <Route path="/feed"><ProtectedRoute component={ActivityFeed} /></Route>
