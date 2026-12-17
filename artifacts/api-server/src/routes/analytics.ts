@@ -621,6 +621,23 @@ router.get(
           }
         : row,
     );
+    // Committed rows carry the evidence level behind each commitment, so the
+    // report can show how strong the evidence is for each unpaid commitment.
+    const committedIds = [...new Set(sharedRows.flatMap((row) =>
+      row.bucket === "committed" && row.opportunityId ? [row.opportunityId] : []))];
+    const levelById = new Map<string, string | null>();
+    if (committedIds.length) {
+      const found = await db
+        .select({ id: opportunitiesAndPledges.id, level: opportunitiesAndPledges.commitmentEvidenceLevel })
+        .from(opportunitiesAndPledges)
+        .where(inArray(opportunitiesAndPledges.id, committedIds));
+      for (const row of found) levelById.set(row.id, row.level);
+    }
+    const rowsWithLevels = sharedRows.map((row) => ({
+      ...row,
+      commitmentEvidenceLevel:
+        row.bucket === "committed" && row.opportunityId ? levelById.get(row.opportunityId) ?? null : null,
+    }));
     return res.json({
       fiscalYear,
       category,
@@ -634,7 +651,7 @@ router.get(
         goal: sharedMetric.goal,
         goalGap: sharedMetric.goalGap,
       },
-      rows: sharedRows,
+      rows: rowsWithLevels,
     });
 
     // Track filter, one per source table. Revenue = "anything not loan" using

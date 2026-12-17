@@ -17132,6 +17132,10 @@ components:
             nullable: true,
             description: "Parent opp's win_probability (0–1, numeric string).",
           }
+        commitmentEvidenceLevel:
+          allOf: [{ $ref: "#/components/schemas/CommitmentEvidenceLevel" }]
+          nullable: true
+          description: "committed rows: how strong the evidence behind the commitment is (null when not recorded); null for received and open rows."
         projectedCloseDate: { type: string, format: date, nullable: true }
         projectedCloseMonthsOut:
           type: integer

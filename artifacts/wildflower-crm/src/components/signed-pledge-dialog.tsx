@@ -302,9 +302,9 @@ export function SignedPledgeDialog({
     <Dialog open={open} onOpenChange={(n) => !submitting && onOpenChange(n)}>
       <DialogContent className="sm:max-w-3xl max-h-[90dvh] overflow-y-auto" data-testid="dialog-signed-pledge">
         <DialogHeader>
-          <DialogTitle className="font-serif text-xl">Record signed pledge</DialogTitle>
+          <DialogTitle className="font-serif text-xl">Record signed agreement</DialogTitle>
           <DialogDescription>
-            Attach the signed pledge document, then confirm the amount, allocations, and expected payments.
+            Attach the signed agreement (grant letter), then confirm the amount, allocations, and expected payments.
             {fixed ? " Fixed commitments need a full payment schedule." : " Cost-reimbursement pledges may leave the schedule empty."}
           </DialogDescription>
         </DialogHeader>
@@ -312,7 +312,7 @@ export function SignedPledgeDialog({
         <div className="grid gap-5 md:grid-cols-[1fr_13rem]">
           <div className="space-y-5 min-w-0">
             <section className="space-y-1.5">
-              <Label>Signed pledge document</Label>
+              <Label>Signed agreement (grant letter)</Label>
               <FileUploadField
                 url={doc?.url ?? null}
                 filename={doc?.filename ?? null}
@@ -322,7 +322,7 @@ export function SignedPledgeDialog({
                 }}
                 onCleared={() => setDoc(null)}
                 disabled={submitting}
-                uploadLabel="Upload signed pledge"
+                uploadLabel="Upload signed agreement"
                 toastTitle="Pledge document uploaded"
                 testIdBase="signed-pledge-doc"
               />
@@ -630,7 +630,7 @@ export function SignedPledgeDialog({
             Cancel
           </Button>
           <Button disabled={!ready || submitting} onClick={submit} data-testid="button-submit-signed-pledge">
-            {submitting ? "Saving…" : "Record signed pledge"}
+            {submitting ? "Saving…" : "Record signed agreement"}
           </Button>
         </DialogFooter>
       </DialogContent>

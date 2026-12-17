@@ -43,13 +43,13 @@ describe("fundraising terminology", () => {
 
   it("retains lifecycle wording and technical keys", () => {
     expect(source("pages/opportunity-detail.tsx")).toContain(
-      "Edit verbal or email commitment to make a formal written pledge…",
+      "Edit commitment: pledge, signed agreement expected…",
     );
     expect(source("pages/opportunity-detail.tsx")).toContain(
-      "Record a verbal or email commitment to make a formal written pledge…",
+      "Record a commitment: pledge, signed agreement expected…",
     );
     expect(source("pages/opportunity-detail.tsx")).toContain(
-      "Edit verbal gift commitment…",
+      "Edit commitment: one payment…",
     );
     expect(source("pages/moves.tsx")).toContain('colKey="openAsks"');
     expect(source("pages/fiscal-year-detail.tsx")).toContain('"open-asks":');

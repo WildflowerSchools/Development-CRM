@@ -317,7 +317,7 @@ function OppView({ opp }: { opp: OpportunityOrPledgeDetail }) {
           const message = err instanceof Error ? err.message : String(err);
           setSignedPledgeError(message);
           toast({
-            title: "Could not record signed pledge",
+            title: "Could not record signed agreement",
             description: message,
             variant: "destructive",
           });
@@ -730,15 +730,15 @@ function OppView({ opp }: { opp: OpportunityOrPledgeDetail }) {
                     onSelect={() => setCommitmentPathOpen("gift")}
                   >
                     {opp.commitmentPath === "gift"
-                      ? "Edit verbal gift commitment…"
-                      : "Record verbal commitment to make a gift…"}
+                      ? "Edit commitment: one payment…"
+                      : "Record a commitment: one payment…"}
                   </DropdownMenuItem>
                   <DropdownMenuItem
                     onSelect={() => setCommitmentPathOpen("written_pledge")}
                   >
                     {opp.commitmentPath === "written_pledge"
-                      ? "Edit verbal or email commitment to make a formal written pledge…"
-                      : "Record a verbal or email commitment to make a formal written pledge…"}
+                      ? "Edit commitment: pledge, signed agreement expected…"
+                      : "Record a commitment: pledge, signed agreement expected…"}
                   </DropdownMenuItem>
                   {canRecordSignedPledge ? (
                     <DropdownMenuItem
@@ -748,15 +748,15 @@ function OppView({ opp }: { opp: OpportunityOrPledgeDetail }) {
                         setSignedPledgeOpen(true);
                       }}
                     >
-                      Record signed pledge from grant letter…
+                      Record signed agreement (grant letter)…
                     </DropdownMenuItem>
                   ) : null}
                   <DropdownMenuItem
                     onSelect={() => setCommitmentPathOpen("verbal_pledge")}
                   >
                     {opp.commitmentPath === "verbal_pledge"
-                      ? "Edit informal verbal pledge setup…"
-                      : "Set up informal verbal pledge…"}
+                      ? "Edit commitment: pledge, no signed agreement expected…"
+                      : "Record a commitment: pledge, no signed agreement expected…"}
                   </DropdownMenuItem>
                   {opp.commitmentPath === "gift" ? (
                     <DropdownMenuItem
@@ -838,7 +838,7 @@ function OppView({ opp }: { opp: OpportunityOrPledgeDetail }) {
                     disabled={!canRevertPledge}
                     onSelect={() => setRevertVerbalGiftOpen(true)}
                   >
-                    Revert to verbal gift commitment…
+                    Revert to a one-payment commitment…
                     {!viewerIsAdmin
                       ? " (admin role required)"
                       : linkedPayments.length > 0

@@ -191,18 +191,17 @@ function EvidenceFields({
 }
 
 const PATH_TITLE: Record<OpportunityCommitmentPath, string> = {
-  gift: "Record verbal commitment to make a gift",
-  written_pledge:
-    "Record a verbal or email commitment to make a formal written pledge",
-  verbal_pledge: "Set up informal verbal pledge",
+  gift: "Record a commitment: one payment",
+  written_pledge: "Record a commitment: pledge, signed agreement expected",
+  verbal_pledge: "Record a commitment: pledge, no signed agreement expected",
 };
 
 const PATH_DESCRIPTION: Record<OpportunityCommitmentPath, string> = {
   gift: "This remains an opportunity awaiting actual payment. The gift will be created only when received payment evidence is selected.",
   written_pledge:
-    "This remains an opportunity awaiting the pledge document and completed pledge plan. It is not a pledge until finalized.",
+    "This remains an opportunity awaiting the signed agreement and completed pledge plan. It is not a pledge until finalized.",
   verbal_pledge:
-    "Record the informal verbal pledge terms. Complete its amount, allocations, payment plan, and conditions before finalizing it as a pledge.",
+    "Record the pledge terms agreed without a signed agreement. Complete its amount, allocations, payment plan, and conditions before finalizing it as a pledge.",
 };
 
 async function refreshOpportunity(
@@ -440,7 +439,7 @@ export function FinalizePledgeDialog({
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-1.5">
-          <Label htmlFor="finalize-pledge-date">Pledge commitment date</Label>
+          <Label htmlFor="finalize-pledge-date">Commitment date</Label>
           <Input
             id="finalize-pledge-date"
             type="date"
