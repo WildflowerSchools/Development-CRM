@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
@@ -14,10 +15,28 @@ export type MigrationHeader = {
 };
 export type MigrationFile = MigrationHeader & { file: string; sql: string; sha256: string };
 
-const migrationsDirectory = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "../migrations",
-);
+// From source (dev, tests) this file sits in lib/db/src, so the SQL is in
+// ../migrations. In production it is bundled into artifacts/api-server/dist,
+// where the build copies the folder to dist/migrations. CRM_MIGRATIONS_DIR
+// overrides both; the workspace path is a last resort.
+function resolveMigrationsDirectory(): string {
+  const moduleDirectory = path.dirname(fileURLToPath(import.meta.url));
+  const candidates = [
+    process.env.CRM_MIGRATIONS_DIR,
+    path.resolve(moduleDirectory, "../migrations"),
+    path.resolve(moduleDirectory, "migrations"),
+    path.resolve(process.cwd(), "lib/db/migrations"),
+  ].filter((candidate): candidate is string => Boolean(candidate));
+  const found = candidates.find((candidate) => existsSync(path.join(candidate, "BASELINE.txt")));
+  if (!found) throw new Error(`Migrations folder not found; looked in ${candidates.join(", ")}`);
+  return found;
+}
+
+let cachedMigrationsDirectory: string | undefined;
+function defaultMigrationsDirectory(): string {
+  cachedMigrationsDirectory ??= resolveMigrationsDirectory();
+  return cachedMigrationsDirectory;
+}
 const BASELINE_FILE = "BASELINE.txt";
 const lockKey = 8_782_941_023;
 // Data conversions take their own lock so a long conversion never holds up an
@@ -57,7 +76,7 @@ function journalTable(name: string, options: MigrationRunnerOptions) {
   return `"${schema}"."${name}"`;
 }
 export async function listMigrationFiles(options: MigrationRunnerOptions = {}): Promise<MigrationFile[]> {
-  const directory = options.migrationsDirectory ?? migrationsDirectory;
+  const directory = options.migrationsDirectory ?? defaultMigrationsDirectory();
   const entries = (await readdir(directory))
     .filter((file) => file.endsWith(".sql"))
     .sort((a, b) => a.localeCompare(b));
@@ -110,7 +129,7 @@ export async function adoptMigrationBaseline(pool: Pool, files: MigrationFile[],
   const migrations = journalTable("crm_migrations", options);
   const [{ count }] = (await pool.query<{ count: string }>(`SELECT count(*) FROM ${migrations}`)).rows;
   if (Number(count) > 0) return 0;
-  const baselineLines = (await readFile(path.join(options.migrationsDirectory ?? migrationsDirectory, BASELINE_FILE), "utf8"))
+  const baselineLines = (await readFile(path.join(options.migrationsDirectory ?? defaultMigrationsDirectory(), BASELINE_FILE), "utf8"))
     .split(/\r?\n/).map((line) => line.trim()).filter((line) => line && !line.startsWith("#"));
   const baseline = baselineLines.length > 0
     ? new Set(baselineLines)
@@ -213,7 +232,7 @@ async function runbookFor(file: string, directory: string, runbooks: Array<{ nam
 
 export async function listMigrationState(pool: Pool, options: MigrationRunnerOptions = {}) {
   await ensureJournal(pool, options);
-  const directory = options.migrationsDirectory ?? migrationsDirectory;
+  const directory = options.migrationsDirectory ?? defaultMigrationsDirectory();
   const [files, journal, runs, runbooks] = await Promise.all([
     listMigrationFiles(options),
     pool.query<{ file_name: string; source: string; applied_at: Date; applied_by: string }>(
