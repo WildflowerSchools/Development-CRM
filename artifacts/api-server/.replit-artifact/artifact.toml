@@ -7,7 +7,14 @@ id = "3B4_FFSkEVBkAeYMFRJ2e"
 [[services]]
 localPort = 8080
 name = "API Server"
-paths = ["/api"]
+# The two OAuth discovery documents for the Claude connector live at the site
+# root (RFC 9728 / RFC 8414), so they must reach the API, not the web app's
+# static index.html fallback.
+paths = [
+  "/api",
+  "/.well-known/oauth-protected-resource",
+  "/.well-known/oauth-authorization-server",
+]
 
 [services.development]
 run = "pnpm --filter @workspace/api-server run dev"
