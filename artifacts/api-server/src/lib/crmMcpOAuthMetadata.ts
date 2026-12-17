@@ -5,9 +5,12 @@
  * In production the Clerk instance's own Frontend API host (for example
  * clerk.wfcrm.replit.app) has no DNS record: the web app reaches Clerk only
  * through the proxy. Pointing Claude at that host makes sign-in fail before it
- * starts ("couldn't find the sign-in configuration"). So in proxy mode this app
- * names itself as the authorization server and serves Clerk's metadata with
- * every Clerk address moved onto the proxy.
+ * starts ("couldn't find the sign-in configuration"). So in proxy mode the
+ * authorization server is the proxy address itself (https://<app>/api/__clerk),
+ * the issuer Clerk uses behind a proxy, and this app serves Clerk's metadata
+ * at that issuer's RFC 8414 address with every Clerk address on the proxy.
+ * The issuer must match both that address and the `iss` Clerk returns, or
+ * Claude refuses the sign-in.
  */
 
 export const CLERK_FAPI = "https://frontend-api.clerk.dev";
@@ -33,17 +36,25 @@ export function frontendApiOrigin(publishableKey: string): string | undefined {
   return `https://${host}`;
 }
 
-/** RFC 9728 metadata naming this app's origin as the authorization server. */
+/** The proxy address, used as the authorization server's issuer. */
+export function proxyIssuer(resourceUrl: string): string {
+  return `${new URL(resourceUrl).origin}${CLERK_PROXY_PATH}`;
+}
+
+/** RFC 8414 metadata address for the proxy issuer (well-known inserted before the path). */
+export const PROXY_ISSUER_METADATA_PATH = `/.well-known/oauth-authorization-server${CLERK_PROXY_PATH}`;
+
+/** RFC 9728 metadata naming the Clerk proxy as the authorization server. */
 export function proxiedProtectedResourceMetadata(resourceUrl: string) {
   return {
     resource: resourceUrl,
-    authorization_servers: [new URL(resourceUrl).origin],
+    authorization_servers: [proxyIssuer(resourceUrl)],
     bearer_methods_supported: ["header"],
   };
 }
 
 /**
- * Clerk's RFC 8414 metadata with its issuer set to this app's origin and every
+ * Clerk's RFC 8414 metadata with its issuer set to the proxy address and every
  * URL on the Clerk Frontend API host moved onto the proxy path.
  */
 export function rewriteAuthorizationServerMetadata(
@@ -67,7 +78,7 @@ export function rewriteAuthorizationServerMetadata(
     return value;
   };
   const moved = move(metadata) as Record<string, unknown>;
-  return { ...moved, issuer: appOrigin };
+  return { ...moved, issuer: proxyBase };
 }
 
 /**

@@ -21,6 +21,7 @@ import { callChiefReconciliation, chiefReconciliationSchemas, type ChiefReconcil
 import {
   clerkProxyActive,
   fetchProxiedAuthorizationServerMetadata,
+  PROXY_ISSUER_METADATA_PATH,
   proxiedProtectedResourceMetadata,
 } from "../lib/crmMcpOAuthMetadata";
 
@@ -301,6 +302,24 @@ chiefOfStaffMcpMetadataRouter.all(CRM_MCP_METADATA_PATH, (req, res, next) => {
   }
   return protectedResourceMetadataHandler({ resourceUrl: process.env.MCP_RESOURCE_URL!.trim() })(req, res);
 });
+const proxiedAuthorizationMetadata: RequestHandler = async (req, res, next) => {
+  if (!oauthConfigured()) { oauthUnavailable(req, res, next); return; }
+  if (!clerkProxyActive()) { res.status(404).json({ error: "not_found" }); return; }
+  metadataHeaders(res);
+  if (req.method === "OPTIONS") { res.status(204).end(); return; }
+  try {
+    res.json(await fetchProxiedAuthorizationServerMetadata({
+      resourceUrl: process.env.MCP_RESOURCE_URL!.trim(),
+      publishableKey: process.env.CLERK_PUBLISHABLE_KEY!.trim(),
+      secretKey: process.env.CLERK_SECRET_KEY!.trim(),
+    }));
+  } catch {
+    res.setHeader("Cache-Control", "no-store");
+    res.status(502).json({ error: "server_error" });
+  }
+};
+// The proxy issuer's own RFC 8414 address (well-known inserted before /api/__clerk).
+chiefOfStaffMcpMetadataRouter.all(PROXY_ISSUER_METADATA_PATH, proxiedAuthorizationMetadata);
 chiefOfStaffMcpMetadataRouter.all(CRM_MCP_AUTHORIZATION_METADATA_PATH, async (req, res, next) => {
   if (!oauthConfigured()) return oauthUnavailable(req, res, next);
   if (clerkProxyActive()) {

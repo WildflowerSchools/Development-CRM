@@ -32,20 +32,20 @@ describe("CRM connector OAuth metadata behind the Clerk proxy", () => {
     expect(clerkProxyActive({ NODE_ENV: "production" } as NodeJS.ProcessEnv)).toBe(false);
   });
 
-  it("names the app's own origin as the authorization server", () => {
+  it("names the Clerk proxy as the authorization server", () => {
     expect(proxiedProtectedResourceMetadata(resourceUrl)).toEqual({
       resource: resourceUrl,
-      authorization_servers: ["https://crm.example.app"],
+      authorization_servers: ["https://crm.example.app/api/__clerk"],
       bearer_methods_supported: ["header"],
     });
   });
 
-  it("moves every Clerk address onto the proxy and sets the issuer to the app", () => {
+  it("moves every Clerk address onto the proxy and uses the proxy as issuer", () => {
     const out = rewriteAuthorizationServerMetadata(clerkMetadata, {
       appOrigin: "https://crm.example.app",
       clerkOrigins: ["https://clerk.crm.example.app"],
     });
-    expect(out.issuer).toBe("https://crm.example.app");
+    expect(out.issuer).toBe("https://crm.example.app/api/__clerk");
     expect(out.authorization_endpoint).toBe("https://crm.example.app/api/__clerk/oauth/authorize");
     expect(out.token_endpoint).toBe("https://crm.example.app/api/__clerk/oauth/token");
     expect(out.registration_endpoint).toBe("https://crm.example.app/api/__clerk/oauth/register");
