@@ -2,20 +2,19 @@ import express from "express";
 import { expect, vi } from "vitest";
 import { appFeedback, auditLog, db, users } from "@workspace/db";
 import { eq, inArray } from "drizzle-orm";
-import chiefRouter from "../routes/chiefOfStaffMcp";
+import chiefRouter from "./signedInMcpRouter";
 import * as audit from "../lib/audit";
 
 /** Runs against the existing MCP suite's isolated Matt/reporter fixtures. */
 export async function proveChiefFeedback(matt: string, reporter: string, run: string) {
   const ids = ["open","in_progress","resolved","dismissed"].map(status => `${run}_feedback_${status}`);
-  const token = "synthetic-feedback-proof-only";
-  vi.stubEnv("CHIEF_OF_STAFF_MCP_AUTH_TOKEN", token);
+  const token = matt; // the signed-in user's Clerk id (see signedInMcpRouter)
   const app = express(); app.use(express.json()); app.use("/api", chiefRouter);
   const server = app.listen(0, "127.0.0.1");
   await new Promise<void>(resolve => server.once("listening", resolve));
   const address = server.address();
   if (!address || typeof address === "string") throw Error("Missing test listener");
-  const url = `http://127.0.0.1:${address.port}/api/integrations/chief-of-staff/mcp`;
+  const url = `http://127.0.0.1:${address.port}/api/integrations/crm/mcp`;
   const rpc = async (method: string, params: unknown = {}, authorized = true) => {
     const r = await fetch(url, { method:"POST", headers: { "content-type":"application/json",
       ...(authorized ? {authorization:`Bearer ${token}`} : {}) },
@@ -41,7 +40,8 @@ export async function proveChiefFeedback(matt: string, reporter: string, run: st
       ["list_feedback",{}],["get_feedback",{id:ids[0]}],
       ["update_feedback",{id:ids[0],fields:{status:"resolved"}}],
     ] as const) {
-      expect((await call(name,args)).body.result).toMatchObject({isError:true});
+      // Not listed for a team member, so the call is refused as an unknown tool.
+      expect((await call(name,args)).body.error).toMatchObject({code:-32602});
       expect((await call(name,args,false)).status).toBe(401);
     }
     expect((await db.select().from(appFeedback).where(eq(appFeedback.id,ids[0])))[0].status).toBe("open");
@@ -91,11 +91,12 @@ export async function proveChiefFeedback(matt: string, reporter: string, run: st
     expect((await call("delete_feedback",{id:ids[0]})).body.error.code).toBe(-32602);
     // A cached administrator is not enough after demotion or deactivation.
     await db.update(users).set({role:"team_member"}).where(eq(users.id,matt));
-    expect((await call("get_feedback",{id:ids[0]})).body.result.isError).toBe(true);
+    expect((await call("get_feedback",{id:ids[0]})).body.error).toMatchObject({code:-32602});
     expect((await rpc("tools/list")).body.result.tools.some((t:{name:string})=>t.name==="get_feedback")).toBe(false);
+    // A deactivated account is refused at sign-in, before any tool runs.
     await db.update(users).set({role:"admin",archivedAt:new Date()}).where(eq(users.id,matt));
-    expect((await call("update_feedback",{id:ids[0],fields:{status:"resolved"}})).body.result.isError).toBe(true);
-    expect((await rpc("tools/list")).body.result.tools.some((t:{name:string})=>t.name==="get_feedback")).toBe(false);
+    expect((await call("update_feedback",{id:ids[0],fields:{status:"resolved"}})).status).toBe(403);
+    expect((await rpc("tools/list")).status).toBe(403);
   } finally {
     await db.update(users).set({role:"team_member",archivedAt:null}).where(eq(users.id,matt));
     await db.delete(auditLog).where(inArray(auditLog.entityId,ids));

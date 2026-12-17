@@ -5,8 +5,10 @@ import { eq,inArray,sql } from "drizzle-orm";
 import express from "express";
 import type { Server } from "node:http";
 import { chiefOfStaffSchemas,type ChiefToolName } from "../lib/chiefOfStaffSchemas";
-import { CHIEF_EMAIL,readChiefOfStaffTool } from "../lib/chiefOfStaffRead";
-import chiefRouter from "../routes/chiefOfStaffMcp";
+import { readChiefOfStaffTool, type ChiefViewer } from "../lib/chiefOfStaffRead";
+import { CHIEF_RECONCILIATION_TOOLS } from "../lib/chiefReconciliationTools";
+const CHIEF_EMAIL="matthew.kramer@wildflowerschools.org";
+import chiefRouter from "../test/signedInMcpRouter";
 import * as auditHelpers from "../lib/audit";
 import { CHIEF_WRITE_TOOLS } from "../lib/chiefOfStaffWrites";
 import { CHIEF_LOOKUP_TOOLS } from "../lib/chiefLookupReads";
@@ -33,14 +35,13 @@ describe("guarded connector writes (isolated test data only)", () => {
     await proveChiefFeedback(matt, other, run);
   }, 30_000);
   it("authenticates every advertised write, audits changes, preserves business rules and cannot delete", async () => {
-    const token = "synthetic-write-proof-only";
-    vi.stubEnv("CHIEF_OF_STAFF_MCP_AUTH_TOKEN", token);
+    const token = matt; // signed in as Matt's fixture account
     const app = express(); app.use(express.json()); app.use("/api", chiefRouter);
     const server = app.listen(0, "127.0.0.1");
     await new Promise<void>(resolve => server.once("listening", resolve));
     const address = server.address();
     if (!address || typeof address === "string") throw Error("No HTTP listener");
-    const url = `http://127.0.0.1:${address.port}/api/integrations/chief-of-staff/mcp`;
+    const url = `http://127.0.0.1:${address.port}/api/integrations/crm/mcp`;
     const invoke = async (name: string, args: unknown, authorized = true) => {
       const response = await fetch(url, { method: "POST",
         headers: { "content-type": "application/json", ...(authorized ? { authorization: `Bearer ${token}` } : {}) },
@@ -179,7 +180,8 @@ describe("guarded connector writes (isolated test data only)", () => {
       } finally { auditFailure.mockRestore(); }
       await db.update(s.users).set({ archivedAt: new Date() }).where(eq(s.users.id, matt));
       try {
-        expect((await invoke("update_action_item", { id: taskId, fields: { status: "done" } })).body.result.isError).toBe(true);
+        // An archived CRM account is refused at sign-in, before any tool runs.
+        expect((await invoke("update_action_item", { id: taskId, fields: { status: "done" } })).status).toBe(403);
       } finally { await db.update(s.users).set({ archivedAt: null }).where(eq(s.users.id, matt)); }
       expect((await db.select().from(s.auditLog).where(inArray(s.auditLog.entityId, [taskId, contactId])))).toHaveLength(6);
       expect((await db.select().from(s.interactions).where(eq(s.interactions.id, contactId)))[0]).toMatchObject({
@@ -191,7 +193,8 @@ describe("guarded connector writes (isolated test data only)", () => {
     }
   }, 30_000);
 });
-const call=(name:ChiefToolName,args:unknown={})=>readChiefOfStaffTool(name,chiefOfStaffSchemas[name].parse(args));
+const mattViewer=():ChiefViewer=>({id:matt,email:CHIEF_EMAIL,role:"team_member",displayName:"Matt"});
+const call=(name:ChiefToolName,args:unknown={})=>readChiefOfStaffTool(name,chiefOfStaffSchemas[name].parse(args),mattViewer());
 beforeAll(async()=>{
   await db.insert(s.users).values([
     {id:matt,clerkId:matt,email:CHIEF_EMAIL,role:"team_member",displayName:"Matt"},
@@ -395,18 +398,15 @@ describe("chief-of-staff reader against isolated PostgreSQL",()=>{
     const result=await db.select({name:s.people.fullName}).from(s.people).where(eq(s.people.id,person));
     expect(result[0].name).toBe("Chief Test Contact");
   });
-  it("accepts a configured bearer for initialize/list/a real tool read, not a session", async()=>{
-    // CI must not need a real machine credential. The existing-token proof
-    // was performed separately against the local running API.
-    const token="synthetic-reader-integration-test-only";
-    vi.stubEnv("CHIEF_OF_STAFF_MCP_AUTH_TOKEN",token);
+  it("serves initialize/list/a real tool read to the signed-in user, not a session", async()=>{
+    const token=matt;
     const app=express(); app.use(express.json()); app.use("/api",chiefRouter);
     app.use((_req,res)=>res.status(401).send("Unauthorized"));
     const server:Server=app.listen(0,"127.0.0.1");
     await new Promise<void>(resolve=>server.once("listening",resolve));
     const address=server.address();
     if(!address||typeof address==="string")throw Error("No HTTP listener");
-    const url=`http://127.0.0.1:${address.port}/api/integrations/chief-of-staff/mcp`;
+    const url=`http://127.0.0.1:${address.port}/api/integrations/crm/mcp`;
     try {
       for(const [method,params] of [
         ["initialize",{protocolVersion:"2025-06-18",capabilities:{},clientInfo:{name:"local-proof",version:"1"}}],
@@ -418,7 +418,7 @@ describe("chief-of-staff reader against isolated PostgreSQL",()=>{
         expect(response.status).toBe(200);
         const body=await response.json();
         expect(body.error===undefined && body.result?.isError!==true).toBe(true);
-        if(method==="tools/list")expect(body.result.tools.length).toBe(6+CHIEF_LOOKUP_TOOLS.length+CHIEF_WRITE_TOOLS.length+chiefActionToolsForRole("team_member").length);
+        if(method==="tools/list")expect(body.result.tools.length).toBe(6+CHIEF_LOOKUP_TOOLS.length+CHIEF_WRITE_TOOLS.length+chiefActionToolsForRole("team_member").length+CHIEF_RECONCILIATION_TOOLS.length);
         if(method==="tools/call")expect(body.result.structuredContent.rows.length).toBe(1);
       }
       const refused=await fetch(url,{method:"POST",headers:{"content-type":"application/json"},body:"{}"});

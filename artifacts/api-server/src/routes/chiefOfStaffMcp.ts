@@ -1,4 +1,3 @@
-import { createHash, timingSafeEqual } from "node:crypto";
 import { Router, type IRouter, type Request, type RequestHandler } from "express";
 import { rateLimit } from "express-rate-limit";
 import { z } from "zod";
@@ -8,17 +7,16 @@ import {
   mcpAuth,
   protectedResourceMetadataHandler,
 } from "@clerk/mcp-tools/express";
-import { CHIEF_INSTRUCTIONS, CHIEF_TOOLS, chiefOfStaffSchemas, type ChiefArgs, type ChiefToolName } from "../lib/chiefOfStaffSchemas";
+import { CHIEF_INSTRUCTIONS, chiefOfStaffSchemas, type ChiefArgs, type ChiefToolName } from "../lib/chiefOfStaffSchemas";
 import { readChiefOfStaffTool, type ChiefViewer } from "../lib/chiefOfStaffRead";
-import { CHIEF_WRITE_TOOLS, chiefWriteSchemas, writeChiefOfStaffTool, type ChiefWriteName } from "../lib/chiefOfStaffWrites";
+import { chiefWriteSchemas, writeChiefOfStaffTool, type ChiefWriteName } from "../lib/chiefOfStaffWrites";
 import { ActivityMutationError } from "../lib/activityMutations";
-import { CHIEF_FEEDBACK_TOOLS, chiefFeedbackSchemas, canUseChiefFeedback, callChiefFeedback, type ChiefFeedbackName } from "../lib/chiefFeedback";
-import { resolveChiefMcpPrincipal } from "../lib/chiefOfStaffPrincipal";
+import { chiefFeedbackSchemas, callChiefFeedback, type ChiefFeedbackName } from "../lib/chiefFeedback";
+import { resolveChiefMcpPrincipal, type ChiefMcpRole } from "../lib/chiefOfStaffPrincipal";
 import { chiefToolAllowedForRole, chiefToolsForRole } from "../lib/chiefOfStaffToolAccess";
-import { CHIEF_DATA_CONVERSION_TOOLS, callChiefDataConversion, chiefDataConversionSchemas, type ChiefDataConversionName } from "../lib/chiefDataConversions";
-import { CHIEF_LOOKUP_TOOLS, callChiefLookup, chiefLookupSchemas, type ChiefLookupName } from "../lib/chiefLookupReads";
-import { callChiefAction, chiefActionSchemas, chiefActionToolsForRole, type ChiefActionName } from "../lib/chiefAppActions";
-import { resolveViewer } from "../lib/chiefOfStaffRead";
+import { callChiefDataConversion, chiefDataConversionSchemas, type ChiefDataConversionName } from "../lib/chiefDataConversions";
+import { callChiefLookup, chiefLookupSchemas, type ChiefLookupName } from "../lib/chiefLookupReads";
+import { callChiefAction, chiefActionSchemas, type ChiefActionName } from "../lib/chiefAppActions";
 import { callChiefReconciliation, chiefReconciliationSchemas, type ChiefReconciliationName } from "../lib/chiefReconciliationTools";
 
 export const CHIEF_MCP_PATH = "/integrations/chief-of-staff/mcp";
@@ -32,24 +30,18 @@ const rpc = z.object({
   method: z.string().max(100),
   params: z.unknown().optional(),
 }).strip();
-const digest = (s: string) => createHash("sha256").update(s).digest();
+/**
+ * The retired shared-token address. It no longer reaches any CRM data: every
+ * call is answered with a message telling the person to connect their own
+ * CRM account at the per-person address.
+ */
+export const PERSONAL_SIGN_IN_REQUIRED =
+  "This CRM connector address no longer works: the CRM connector now needs your own CRM sign-in. " +
+  "Remove this connector and add the CRM connector at https://wfcrm.replit.app/api/integrations/crm/mcp, " +
+  "then sign in with your own CRM account. Nothing in the CRM was read or changed.";
 
-export const chiefAuthentication: RequestHandler = (req, res, next) => {
-  const configured = process.env.CHIEF_OF_STAFF_MCP_AUTH_TOKEN?.trim();
-  if (!configured) {
-    res.status(503).json({ error: "chief_of_staff_mcp_not_configured" });
-    return;
-  }
-  const supplied = /^Bearer\s+(\S+)$/i.exec(req.get("authorization") ?? "")?.[1];
-  if (!supplied || !timingSafeEqual(digest(supplied), digest(configured))) {
-    res.setHeader("WWW-Authenticate", 'Bearer realm="wfcrm-chief-of-staff"');
-    res.status(401).json({ error: "unauthorized" });
-    return;
-  }
-  next();
-};
-
-export async function handleChiefOfStaffRequest(body: unknown, principal?: ChiefViewer) {
+/** Every call runs as the signed-in CRM user, with that user's role. */
+export async function handleChiefOfStaffRequest(body: unknown, principal: ChiefViewer) {
   const parsed = rpc.safeParse(body);
   if (!parsed.success) return { jsonrpc: "2.0", id: null, error: { code: -32600, message: "Invalid request" } };
   const request = parsed.data;
@@ -63,10 +55,7 @@ export async function handleChiefOfStaffRequest(body: unknown, principal?: Chief
     instructions: CHIEF_INSTRUCTIONS,
   });
   if (request.method === "ping") return result({});
-  if (request.method === "tools/list") {
-    if (principal) return result({ tools: chiefToolsForRole(principal.role as "admin" | "team_member" | "finance") });
-    return result({ tools: [...CHIEF_TOOLS, ...CHIEF_LOOKUP_TOOLS, ...CHIEF_WRITE_TOOLS, ...chiefActionToolsForRole("team_member"), ...(await canUseChiefFeedback() ? CHIEF_FEEDBACK_TOOLS : [])] });
-  }
+  if (request.method === "tools/list") return result({ tools: chiefToolsForRole(principal.role as ChiefMcpRole) });
   if (request.method !== "tools/call") return error(-32601, "Method not found");
   // MCP clients can attach request metadata (e.g. _meta.progressToken).
   // Ignore envelope extensions, not keys in the actual tool arguments.
@@ -77,7 +66,7 @@ export async function handleChiefOfStaffRequest(body: unknown, principal?: Chief
     !Object.hasOwn(chiefActionSchemas, params.data.name) && !Object.hasOwn(chiefReconciliationSchemas, params.data.name))) {
     return error(-32602, "Unknown tool or invalid parameters");
   }
-  if (principal && !chiefToolAllowedForRole(principal.role as "admin" | "team_member" | "finance", params.data.name)) {
+  if (!chiefToolAllowedForRole(principal.role as ChiefMcpRole, params.data.name)) {
     return error(-32602, "Unknown tool or invalid parameters");
   }
   if (Object.hasOwn(chiefFeedbackSchemas, params.data.name)) {
@@ -85,9 +74,7 @@ export async function handleChiefOfStaffRequest(body: unknown, principal?: Chief
     const args = chiefFeedbackSchemas[name].safeParse(params.data.arguments ?? {});
     if (!args.success) return error(-32602, "Tool arguments failed validation");
     try {
-      const data = principal
-        ? await callChiefFeedback(name, args.data, principal)
-        : await callChiefFeedback(name, args.data);
+      const data = await callChiefFeedback(name, args.data, principal);
       return result({ content: [{ type: "text", text: JSON.stringify(data) }], structuredContent: data });
     } catch (err) {
       return result({ isError: true, content: [{ type: "text", text:
@@ -99,10 +86,6 @@ export async function handleChiefOfStaffRequest(body: unknown, principal?: Chief
   }
   if (Object.hasOwn(chiefActionSchemas, params.data.name)) {
     const name = params.data.name as ChiefActionName;
-    // The legacy shared-token endpoint lists only the everyday actions.
-    if (!principal && !chiefActionToolsForRole("team_member").some((tool) => tool.name === name)) {
-      return error(-32602, "Unknown tool or invalid parameters");
-    }
     const envelope = z.object({ requestId: z.string().trim().min(1).max(100).optional() }).passthrough()
       .safeParse(params.data.arguments ?? {});
     if (!envelope.success) return error(-32602, "Tool arguments failed validation");
@@ -110,7 +93,7 @@ export async function handleChiefOfStaffRequest(body: unknown, principal?: Chief
     const args = chiefActionSchemas[name].safeParse(toolArguments);
     if (!args.success) return error(-32602, "Tool arguments failed validation");
     try {
-      const data = await callChiefAction(name, args.data as Record<string, unknown>, principal ?? await resolveViewer());
+      const data = await callChiefAction(name, args.data as Record<string, unknown>, principal);
       return result({ content: [{ type: "text", text: JSON.stringify(data) }], structuredContent: data });
     } catch (err) {
       if (err instanceof ActivityMutationError) {
@@ -127,7 +110,7 @@ export async function handleChiefOfStaffRequest(body: unknown, principal?: Chief
     const args = chiefLookupSchemas[name].safeParse(params.data.arguments ?? {});
     if (!args.success) return error(-32602, "Tool arguments failed validation");
     try {
-      const data = await callChiefLookup(name, args.data, principal ?? await resolveViewer()) as Record<string, unknown>;
+      const data = await callChiefLookup(name, args.data, principal) as Record<string, unknown>;
       return result({ content: [{ type: "text", text: JSON.stringify(data) }], structuredContent: data });
     } catch (err) {
       return result({ isError: true, content: [{ type: "text", text:
@@ -137,9 +120,6 @@ export async function handleChiefOfStaffRequest(body: unknown, principal?: Chief
     }
   }
   if (Object.hasOwn(chiefReconciliationSchemas, params.data.name)) {
-    // Per-person sign-in only: the shared-token endpoint never acts as a
-    // reconciliation user.
-    if (!principal) return error(-32602, "Unknown tool or invalid parameters");
     const name = params.data.name as ChiefReconciliationName;
     const args = chiefReconciliationSchemas[name].safeParse(params.data.arguments ?? {});
     if (!args.success) {
@@ -180,9 +160,7 @@ export async function handleChiefOfStaffRequest(body: unknown, principal?: Chief
     if (!args.success) return error(-32602, "Tool arguments failed validation");
     const writeArgs = requestId ? { ...args.data, requestId } : args.data;
     try {
-      const data = principal
-        ? await writeChiefOfStaffTool(name, writeArgs, principal)
-        : await writeChiefOfStaffTool(name, writeArgs);
+      const data = await writeChiefOfStaffTool(name, writeArgs, principal);
       return result({ content: [{ type: "text", text: JSON.stringify(data) }], structuredContent: data });
     } catch (err) {
       if (err instanceof ActivityMutationError) {
@@ -203,15 +181,8 @@ export async function handleChiefOfStaffRequest(body: unknown, principal?: Chief
     params.data.arguments === undefined ? {} : params.data.arguments,
   );
   if (!args.success) return error(-32602, "Tool arguments failed validation");
-  const contextArgs = args.data as { personId?: string; organizationId?: string; email?: string; name?: string };
-  const readArgs = !principal && name === "get_person_context" &&
-    !contextArgs.personId && !contextArgs.organizationId && !contextArgs.email && !contextArgs.name
-    ? { ...args.data, email: "matthew.kramer@wildflowerschools.org" } as ChiefArgs
-    : args.data as ChiefArgs;
   try {
-    const data = principal
-      ? await readChiefOfStaffTool(name, readArgs, principal)
-      : await readChiefOfStaffTool(name, readArgs);
+    const data = await readChiefOfStaffTool(name, args.data as ChiefArgs, principal);
     return result({ content: [{ type: "text", text: JSON.stringify(data) }], structuredContent: data });
   } catch {
     // Do not log bearer headers, SQL, provider errors, or returned CRM content.
@@ -253,10 +224,9 @@ const oauthRateLimit = rateLimit({
   keyGenerator: (req) => (req as Request & { chiefMcpPrincipal?: ChiefViewer }).chiefMcpPrincipal?.id ?? "unresolved-oauth",
 });
 const invoke = async (req: Request, res: Parameters<RequestHandler>[1]) => {
-  const response = await handleChiefOfStaffRequest(
-    req.body,
-    (req as Request & { chiefMcpPrincipal?: ChiefViewer }).chiefMcpPrincipal,
-  );
+  const principal = (req as Request & { chiefMcpPrincipal?: ChiefViewer }).chiefMcpPrincipal;
+  if (!principal) { res.status(401).json({ error: "unauthorized" }); return; }
+  const response = await handleChiefOfStaffRequest(req.body, principal);
   res.setHeader("MCP-Protocol-Version", protocol);
   res.setHeader("Cache-Control", "no-store");
   if (response === null) { res.status(202).end(); return; }
@@ -276,18 +246,36 @@ router.all(CRM_MCP_PATH, (req, res, next) => {
   }
   await invoke(req, res);
 });
-router.post(CHIEF_MCP_PATH, chiefAuthentication, rateLimit({
-  windowMs: 15 * 60_000, limit: 300, standardHeaders: "draft-7", legacyHeaders: false,
-  // All authenticated requests act as the same principal. Do not trust
-  // proxy-forwarded client IPs or change the application's trust-proxy policy.
-  keyGenerator: () => "chief-of-staff",
-}), async (req, res) => {
-  // Legacy endpoint: remove after Matt has moved existing Claude connections.
-  await invoke(req, res);
-});
-router.all(CHIEF_MCP_PATH, chiefAuthentication, (_req, res) => {
-  res.setHeader("Allow", "POST");
-  res.status(405).json({ error: "method_not_allowed" });
+// The shared-token address is retired: it answers every MCP call with the
+// sign-in message and never reaches CRM data, whatever header is sent.
+router.all(CHIEF_MCP_PATH, (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  if (req.method !== "POST") {
+    res.setHeader("Allow", "POST");
+    res.status(405).json({ error: "method_not_allowed" });
+    return;
+  }
+  const parsed = rpc.safeParse(req.body);
+  const id = parsed.success ? parsed.data.id ?? null : null;
+  if (parsed.success && parsed.data.id === undefined) { res.status(202).end(); return; }
+  res.setHeader("MCP-Protocol-Version", protocol);
+  if (parsed.success && parsed.data.method === "initialize") {
+    res.json({ jsonrpc: "2.0", id, result: {
+      protocolVersion: protocol, capabilities: { tools: { listChanged: false } },
+      serverInfo: { name: "wfcrm-chief-of-staff", version: "2.0.0" },
+      instructions: PERSONAL_SIGN_IN_REQUIRED,
+    } });
+    return;
+  }
+  if (parsed.success && parsed.data.method === "tools/list") {
+    res.json({ jsonrpc: "2.0", id, result: { tools: [] } });
+    return;
+  }
+  if (parsed.success && parsed.data.method === "tools/call") {
+    res.json({ jsonrpc: "2.0", id, result: { isError: true, content: [{ type: "text", text: PERSONAL_SIGN_IN_REQUIRED }] } });
+    return;
+  }
+  res.json({ jsonrpc: "2.0", id, error: { code: -32001, message: PERSONAL_SIGN_IN_REQUIRED } });
 });
 export const chiefOfStaffMcpMetadataRouter: IRouter = Router();
 chiefOfStaffMcpMetadataRouter.all(CRM_MCP_METADATA_PATH, (req, res, next) => {

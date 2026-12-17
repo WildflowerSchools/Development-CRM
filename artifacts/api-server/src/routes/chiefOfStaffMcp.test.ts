@@ -1,17 +1,18 @@
 import express from "express";
 import type { Server } from "node:http";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-const mocked=vi.hoisted(()=>({read:vi.fn(),feedbackAdmin:vi.fn().mockResolvedValue(false),feedback:vi.fn()}));
+const mocked=vi.hoisted(()=>({read:vi.fn(),feedback:vi.fn()}));
 vi.mock("../lib/chiefOfStaffRead",()=>({readChiefOfStaffTool:mocked.read}));
 vi.mock("../lib/chiefFeedback", async importOriginal => ({
   ...await importOriginal<typeof import("../lib/chiefFeedback")>(),
-  canUseChiefFeedback: mocked.feedbackAdmin, callChiefFeedback: mocked.feedback,
+  callChiefFeedback: mocked.feedback,
 }));
-import router,{handleChiefOfStaffRequest} from "./chiefOfStaffMcp";
+import router,{handleChiefOfStaffRequest as handle,PERSONAL_SIGN_IN_REQUIRED} from "./chiefOfStaffMcp";
+import type { ChiefViewer } from "../lib/chiefOfStaffRead";
 import { CHIEF_TOOLS } from "../lib/chiefOfStaffSchemas";
 import { CHIEF_WRITE_TOOLS } from "../lib/chiefOfStaffWrites";
-import { CHIEF_LOOKUP_TOOLS } from "../lib/chiefLookupReads";
 import { chiefActionToolsForRole } from "../lib/chiefAppActions";
+import { CHIEF_RECONCILIATION_TOOLS } from "../lib/chiefReconciliationTools";
 
 let server: Server,base:string;
 beforeAll(async()=>{
@@ -22,19 +23,21 @@ beforeAll(async()=>{
   const address=server.address();if(!address||typeof address==="string")throw Error("No HTTP listener");
   base=`http://127.0.0.1:${address.port}/api`;
 });
-afterEach(()=>{vi.unstubAllEnvs();vi.clearAllMocks();mocked.feedbackAdmin.mockResolvedValue(false);});
+afterEach(()=>{vi.unstubAllEnvs();vi.clearAllMocks();});
+const member:ChiefViewer={id:"synthetic_member",email:"member@example.test",role:"team_member"};
+const admin:ChiefViewer={id:"synthetic_admin",email:"admin@example.test",role:"admin"};
+// Every call runs as a signed-in CRM user; there is no shared principal.
+const handleChiefOfStaffRequest=(body:unknown,who:ChiefViewer=admin)=>handle(body,who);
 afterAll(()=>new Promise<void>((resolve,reject)=>server.close(e=>e?reject(e):resolve())));
 const request=(method:string,params?:unknown)=>({jsonrpc:"2.0",id:1,method,params});
 describe("chief-of-staff authentication and MCP surface",()=>{
   it("advertises feedback only for the current admin, with strict review-only schemas", async () => {
-    mocked.feedbackAdmin.mockResolvedValue(true);
-    const listed = await handleChiefOfStaffRequest(request("tools/list")) as any;
+    const listed = await handleChiefOfStaffRequest(request("tools/list"),admin) as any;
     const tools = listed.result.tools.filter((t: {name:string}) => t.name.endsWith("_feedback"));
     expect(tools.map((t: {name:string}) => t.name)).toEqual(["list_feedback","get_feedback","update_feedback"]);
     expect(tools.map((t: any) => t.annotations.readOnlyHint)).toEqual([true,true,false]);
     expect(tools.every((t: any) => t.inputSchema.additionalProperties === false)).toBe(true);
-    mocked.feedbackAdmin.mockResolvedValue(false);
-    expect((await handleChiefOfStaffRequest(request("tools/list")) as any).result.tools
+    expect((await handleChiefOfStaffRequest(request("tools/list"),member) as any).result.tools
       .some((t: {name:string}) => t.name.endsWith("_feedback"))).toBe(false);
   });
   it("validates feedback arguments without relaxing the original report boundary", async () => {
@@ -49,10 +52,10 @@ describe("chief-of-staff authentication and MCP surface",()=>{
     expect(mocked.feedback).not.toHaveBeenCalled();
     mocked.feedback.mockResolvedValue({rows:[],nextOffset:null});
     await handleChiefOfStaffRequest(request("tools/call",{name:"list_feedback",_meta:{progressToken:1}}));
-    expect(mocked.feedback).toHaveBeenCalledWith("list_feedback",{status:"unresolved",limit:25,offset:0});
+    expect(mocked.feedback).toHaveBeenCalledWith("list_feedback",{status:"unresolved",limit:25,offset:0},admin);
   });
   it("advertises allowlisted writes with valid numeric bounds and unchanged read tools",async()=>{
-    const listed=await handleChiefOfStaffRequest(request("tools/list")) as any;
+    const listed=await handleChiefOfStaffRequest(request("tools/list"),member) as any;
     expect(listed.result.tools.map((t: {name:string})=>t.name)).toEqual([
       ...CHIEF_TOOLS.map(t=>t.name),
       "search_records","get_opportunity","list_opportunities","list_expected_payments",
@@ -72,6 +75,7 @@ describe("chief-of-staff authentication and MCP surface",()=>{
       "create_note","update_note","archive_note",
       "create_household","update_household","add_household_member","remove_household_member",
       ...chiefActionToolsForRole("team_member").map(t=>t.name),
+      ...CHIEF_RECONCILIATION_TOOLS.map(t=>t.name),
     ]);
     for(const tool of CHIEF_WRITE_TOOLS) {
       expect(tool.annotations).toMatchObject({readOnlyHint:false,destructiveHint:tool.name.startsWith("archive_")||tool.name==="remove_household_member",idempotentHint:false});
@@ -94,18 +98,25 @@ describe("chief-of-staff authentication and MCP surface",()=>{
       expect(result.error).toMatchObject({ code: -32602 });
     }
   });
-  it("returns 503 without the dedicated secret",async()=>{
-    vi.stubEnv("CHIEF_OF_STAFF_MCP_AUTH_TOKEN","");
-    const r=await fetch(base+"/integrations/chief-of-staff/mcp",{method:"POST",headers:{"content-type":"application/json"},body:"{}"});
-    expect(r.status).toBe(503);expect(mocked.read).not.toHaveBeenCalled();
-  });
-  it.each([undefined,"Bearer wrong","Basic example"])("returns 401 for invalid bearer %s",async auth=>{
+  it.each([undefined,"Bearer unit-test-only-token","Bearer wrong","Basic example"])(
+    "answers the retired shared-token address with the sign-in message and reads nothing (%s)",async auth=>{
     vi.stubEnv("CHIEF_OF_STAFF_MCP_AUTH_TOKEN","unit-test-only-token");
-    const r=await fetch(base+"/integrations/chief-of-staff/mcp",{method:"POST",headers:{
-      "content-type":"application/json",...(auth?{authorization:auth}:{}),
-    },body:JSON.stringify(request("tools/list"))});
-    expect(r.status).toBe(401);expect(mocked.read).not.toHaveBeenCalled();
-    expect(await r.json()).toEqual({error:"unauthorized"});
+    const post=async(body:unknown)=>{
+      const r=await fetch(base+"/integrations/chief-of-staff/mcp",{method:"POST",headers:{
+        "content-type":"application/json",...(auth?{authorization:auth}:{}),
+      },body:JSON.stringify(body)});
+      return {status:r.status,body:r.status===202?null:await r.json()};
+    };
+    const init=await post(request("initialize",{protocolVersion:"2025-06-18",capabilities:{},clientInfo:{name:"Claude",version:"t"}}));
+    expect(init.status).toBe(200);expect(init.body.result.instructions).toBe(PERSONAL_SIGN_IN_REQUIRED);
+    expect((await post({jsonrpc:"2.0",method:"notifications/initialized"})).status).toBe(202);
+    expect((await post(request("tools/list"))).body.result.tools).toEqual([]);
+    for(const name of ["list_my_action_items","list_feedback","create_action_item","reconciliation_status"]) {
+      const called=await post(request("tools/call",{name,arguments:{}}));
+      expect(called.body.result).toEqual({isError:true,content:[{type:"text",text:PERSONAL_SIGN_IN_REQUIRED}]});
+    }
+    expect(PERSONAL_SIGN_IN_REQUIRED).toMatch(/your own CRM/);
+    expect(mocked.read).not.toHaveBeenCalled();expect(mocked.feedback).not.toHaveBeenCalled();
   });
   it("lists exactly six read-only tools and states the data/instruction boundary",async()=>{
     const init=await handleChiefOfStaffRequest(request("initialize")) as any;
@@ -132,19 +143,15 @@ describe("chief-of-staff authentication and MCP surface",()=>{
   it("applies the row defaults and rejects batches; never executes notifications",async()=>{
     mocked.read.mockResolvedValue({rows:[],nextOffset:null});
     await handleChiefOfStaffRequest(request("tools/call",{name:"list_my_action_items",arguments:{}}));
-    expect(mocked.read).toHaveBeenCalledWith("list_my_action_items",{limit:25,offset:0,status:"open"});
+    expect(mocked.read).toHaveBeenCalledWith("list_my_action_items",{limit:25,offset:0,status:"open"},admin);
     mocked.read.mockClear();
     expect(await handleChiefOfStaffRequest({jsonrpc:"2.0",method:"tools/call",params:{name:"list_my_action_items"}})).toBeNull();
     expect((await handleChiefOfStaffRequest([request("tools/list")]) as any).error.code).toBe(-32600);
     expect(mocked.read).not.toHaveBeenCalled();
   });
-  it("authenticates without a user session and refuses other HTTP verbs",async()=>{
-    vi.stubEnv("CHIEF_OF_STAFF_MCP_AUTH_TOKEN","unit-test-only-token");
-    const headers={authorization:"Bearer unit-test-only-token","content-type":"application/json"};
-    const r=await fetch(base+"/integrations/chief-of-staff/mcp",{method:"POST",headers,body:JSON.stringify(request("tools/list"))});
-    expect(r.status).toBe(200);expect((await r.json()).result.tools).toHaveLength(6+CHIEF_LOOKUP_TOOLS.length+CHIEF_WRITE_TOOLS.length+chiefActionToolsForRole("team_member").length);
+  it("refuses other HTTP verbs at the retired address",async()=>{
     for(const method of ["GET","PUT","PATCH","DELETE"]) {
-      expect((await fetch(base+"/integrations/chief-of-staff/mcp",{method,headers})).status).toBe(405);
+      expect((await fetch(base+"/integrations/chief-of-staff/mcp",{method})).status).toBe(405);
     }
   });
   it("does not reflect provider errors, tokens, or SQL in responses",async()=>{
@@ -165,50 +172,32 @@ describe("chief-of-staff authentication and MCP surface",()=>{
 
   it.each(CHIEF_TOOLS.flatMap(({name}) =>
     (["empty", "filtered", "omitted"] as const).map(mode => ({name, mode})),
-  ))("completes Claude's HTTP sequence for $name ($mode arguments)", async ({name, mode}) => {
-    vi.stubEnv("CHIEF_OF_STAFF_MCP_AUTH_TOKEN","unit-test-only-token");
+  ))("completes Claude's MCP sequence for $name ($mode arguments) as the signed-in user", async ({name, mode}) => {
     const data = {rows:[],limit:25,offset:0,nextOffset:null};
     mocked.read.mockResolvedValue(data);
     let id = 0;
-    const post = async (body: unknown) => {
-      const r = await fetch(base+"/integrations/chief-of-staff/mcp",{
-        method:"POST",
-        headers:{
-          authorization:"Bearer unit-test-only-token",
-          "content-type":"application/json",
-          accept:"application/json, text/event-stream",
-          "MCP-Protocol-Version":"2025-06-18",
-          "X-Forwarded-For":"192.0.2.1",
-        },
-        body:JSON.stringify(body),
-      });
-      return {status:r.status,body:r.status===202?null:await r.json()};
-    };
-    const init = await post({
+    const init = await handleChiefOfStaffRequest({
       jsonrpc:"2.0",id:++id,method:"initialize",
       params:{protocolVersion:"2025-06-18",capabilities:{},clientInfo:{name:"Claude",version:"test"}},
-    });
-    expect(init.status).toBe(200);
-    expect(init.body.result.protocolVersion).toBe("2025-06-18");
-    expect((await post({jsonrpc:"2.0",method:"notifications/initialized"})).status).toBe(202);
-    const listed = await post({jsonrpc:"2.0",id:++id,method:"tools/list",params:{}});
-    expect(listed.body.result.tools.map((t: {name:string})=>t.name)).toContain(name);
+    },member) as any;
+    expect(init.result.protocolVersion).toBe("2025-06-18");
+    expect(await handleChiefOfStaffRequest({jsonrpc:"2.0",method:"notifications/initialized"},member)).toBeNull();
+    const listed = await handleChiefOfStaffRequest({jsonrpc:"2.0",id:++id,method:"tools/list",params:{}},member) as any;
+    expect(listed.result.tools.map((t: {name:string})=>t.name)).toContain(name);
     const args = mode==="filtered" ? filters[name as keyof typeof filters] : {};
-    const called = await post({
+    const called = await handleChiefOfStaffRequest({
       jsonrpc:"2.0",id:++id,method:"tools/call",
       params:{name,...(mode==="omitted"?{}:{arguments:args}),_meta:{progressToken:`call-${id}`}},
-    });
-    expect(called.status).toBe(200);
-    expect(called.body.error).toBeUndefined();
-    expect(called.body.result).toEqual({
+    },member) as any;
+    expect(called.error).toBeUndefined();
+    expect(called.result).toEqual({
       content:[{type:"text",text:JSON.stringify(data)}],structuredContent:data,
     });
     expect(mocked.read).toHaveBeenCalledTimes(1);
-    expect(mocked.read).toHaveBeenCalledWith(name,expect.objectContaining(args));
+    expect(mocked.read).toHaveBeenCalledWith(name,expect.objectContaining(args),member);
     expect(mocked.read.mock.calls[0][1]).not.toHaveProperty("_meta");
-    if(name==="get_person_context"&&mode!=="filtered") {
-      expect(mocked.read.mock.calls[0][1]).toMatchObject({email:"matthew.kramer@wildflowerschools.org"});
-    }
+    // No caller identity is substituted: the reader defaults to the signed-in user.
+    expect(JSON.stringify(mocked.read.mock.calls[0][1])).not.toMatch(/matthew/);
   });
 
   it("ignores future envelope/parameter fields without forwarding them to a reader", async () => {
@@ -218,7 +207,7 @@ describe("chief-of-staff authentication and MCP surface",()=>{
       _meta:{trace:"synthetic"},futureEnvelopeField:true,
     }) as any;
     expect(result.error).toBeUndefined();
-    expect(mocked.read).toHaveBeenCalledWith("list_vips",{limit:3,offset:0});
+    expect(mocked.read).toHaveBeenCalledWith("list_vips",{limit:3,offset:0},admin);
   });
 
   it.each(CHIEF_TOOLS.map(t=>t.name))("keeps unknown argument keys rejected for %s",async name=>{
