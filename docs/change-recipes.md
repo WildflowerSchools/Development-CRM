@@ -198,41 +198,43 @@ deliberately mounted early; Zod validation on every input.
 
 ## Recipe 4 — Add or change a database column with a production migration
 
-The agent **cannot** write to prod. Schema/code ship via Publish; every prod
-*data* change is a reviewed, idempotent SQL file a human applies.
+Agents **cannot** write to production. Code ships when the owner publishes;
+migration files are applied by the startup runner (schema) or by an admin on
+the Data conversions screen (data). Full rules:
+[`../lib/db/migrations/README.md`](../lib/db/migrations/README.md) and
+[`ways-of-working.md`](ways-of-working.md).
 
 **Start in:** `lib/db/migrations/`
 
 1. **Schema + dev** — do the Drizzle change and dev push/rebuild first (Recipe 1
    steps 1–3).
-2. **Write the migration file** `NNNN_<name>.sql` (next number in sequence).
-   Every statement idempotent: `ADD COLUMN IF NOT EXISTS`, `CREATE … IF NOT
-   EXISTS`, guarded backfills. Non-destructive by default. A file header
-   comment must state: what it does, why it's safe, and the exact apply command.
+2. **Write the migration file** `NNNN_<name>.sql`, taking the next number free
+   on `main` *and* in open pull requests. First line `-- migrate: schema`
+   (runs at API startup: fast, idempotent, `IF NOT EXISTS`, guarded `DO`
+   blocks) or `-- migrate: data` (backfills and corrections; its `SELECT`s are
+   the run's report). Use `-- migrate: schema no-transaction` for
+   `ALTER TYPE ... ADD VALUE` or `CREATE INDEX CONCURRENTLY`, and
+   `requires=<file>` for a constraint that needs a data file first. No
+   `BEGIN`/`COMMIT` in the file.
 3. **Runbook for anything non-trivial** — pair the SQL with
-   `NNNN[-MMMM]_<name>_RUNBOOK.md` describing order of operations, especially
-   the schema-before-code-before-backfill ordering (new code that selects a
-   missing column 500s until the column lands; a new enum value can't be used in
-   the same transaction it's added in, so split enum-add and enum-use across
-   files/commits).
-4. **Apply order:** Publish (schema diff) runs **first**, then the human applies
-   the data SQL — a seed/backfill dies "relation does not exist" otherwise.
-5. **Apply command (give this verbatim, using `$PROD_DATABASE_URL` and the
-   repo-root-relative path):**
-   ```bash
-   psql "$PROD_DATABASE_URL" -1 -v ON_ERROR_STOP=1 -f lib/db/migrations/NNNN_<name>.sql
-   ```
-   Do **not** put `BEGIN`/`COMMIT` inside a file applied with `psql -1` (the flag
-   already wraps it in one transaction).
+   `NNNN[-MMMM]_<name>_RUNBOOK.md` (the Data conversions screen shows it).
+   Order matters: new code that selects a missing column 500s until the column
+   lands; a new enum value can't be used in the transaction that adds it.
+4. **Match production exactly in Drizzle** — constraint versus index, FK names
+   (`*_fkey`), enum order (`ADD VALUE` appends). Otherwise the publish diff
+   proposes drops or rebuilds. Check with `drizzle-kit push --verbose --strict`
+   against a scratch DB shaped like production.
+5. **Say it in the PR** — that the change carries a migration, whether it is
+   schema or data, and anything the owner must run or check after publishing.
 
-**Invariants to protect:** non-destructive + idempotent; human-applied to prod;
-Publish diffs the dev DB (reconcile dev forward before publishing or it proposes
-destructive reverts); Publish never runs `CREATE EXTENSION` (pg_trgm etc. need a
-separate manual file); deprecate-then-drop for removals (keep the column
-physical + `@deprecated`, drop in a later migration once nothing reads it).
+**Invariants to protect:** non-destructive + idempotent; never run against
+production by an agent; Publish diffs the dev DB (dev sync must be current);
+Publish never runs `CREATE EXTENSION`; deprecate-then-drop for removals (keep
+the column physical + `@deprecated`, drop in a later migration once nothing
+reads it).
 
-**Verify with:** `libs` + `api`/`web` for the code side; the SQL itself is
-reviewed by a human and applied by hand (never run against prod by the agent).
+**Verify with:** `libs` + `api`/`web` for the code side; the runner tests in
+`artifacts/api-server` when the file uses headers in a new way.
 
 ---
 
