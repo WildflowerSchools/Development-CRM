@@ -1,0 +1,109 @@
+# Automatic checks on every pull request to main: generated-code check,
+# typecheck, production build and the existing test suites.
+# No AI, code-review or deploy step runs here, and nothing is written back to
+# the repository. GitHub Actions minutes are free for public repositories.
+name: PR checks
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-checks-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Placeholder values so modules that read these at import time can load.
+  # Nothing in CI calls a real AI provider or Clerk.
+  AI_INTEGRATIONS_ANTHROPIC_BASE_URL: http://127.0.0.1:9
+  AI_INTEGRATIONS_ANTHROPIC_API_KEY: ci-placeholder
+  AI_INTEGRATIONS_OPENAI_BASE_URL: http://127.0.0.1:9
+  AI_INTEGRATIONS_OPENAI_API_KEY: ci-placeholder
+  CLERK_PUBLISHABLE_KEY: pk_test_dGVzdC5jbGVyay5hY2NvdW50cy5kZXYk
+  DEV_SYNC: "off"
+
+jobs:
+  build:
+    name: Codegen, typecheck and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Generated API code matches openapi.yaml
+        run: pnpm check:codegen
+      - name: Typecheck
+        run: pnpm run typecheck
+      - name: Build
+        run: pnpm -r --if-present run build
+
+  test-api:
+    name: API tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          # Throwaway database inside the CI runner, reachable only by this job.
+          POSTGRES_USER: postgres
+          POSTGRES_HOST_AUTH_METHOD: trust
+          POSTGRES_DB: crm_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres -d crm_ci"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+    env:
+      DATABASE_URL: postgresql://postgres@localhost:5432/crm_ci
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Build shared libraries
+        run: pnpm run typecheck:libs
+      - name: Run API tests (they create and use crm_ci_test)
+        run: pnpm check:test-api
+
+  test-web:
+    name: Web and script tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Build shared libraries
+        run: pnpm run typecheck:libs
+      - name: Run web tests
+        run: pnpm check:test-web
+      - name: Run script tests
+        run: pnpm --filter @workspace/scripts run test
