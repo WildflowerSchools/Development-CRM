@@ -3,13 +3,12 @@ import { getAuth } from "@clerk/express";
 import { db } from "@workspace/db";
 import { users, type User } from "@workspace/db/schema";
 import { eq, sql } from "drizzle-orm";
-import { nanoid } from "nanoid";
 import { setAppUser } from "../lib/appRequest";
 import { fetchClerkIdentity, type ClerkIdentity } from "../lib/clerkIdentity";
 
 /**
  * Minimal persistence surface the auth resolver needs. Declared here so the
- * branch logic (find-by-clerkId → adopt-seeded-row-by-email → provision-new)
+ * branch logic (find-by-clerkId → adopt-seeded-row-by-email)
  * can be unit-tested against a fake instead of the real Drizzle/Postgres db.
  */
 export interface UserRepo {
@@ -23,17 +22,7 @@ export interface UserRepo {
     existing: User,
     clerkId: string,
     identity: ClerkIdentity | null,
-  ): Promise<User>;
-  /**
-   * Idempotently provision a new user for this clerkId, seeding name fields
-   * from Clerk when available. Must be ON CONFLICT (clerk_id) safe so
-   * concurrent first-login requests all resolve to the same row.
-   */
-  provision(
-    clerkId: string,
-    email: string,
-    identity: ClerkIdentity | null,
-  ): Promise<User>;
+  ): Promise<User | undefined>;
 }
 
 /** Resolves a user's real identity from Clerk. Injectable for testing. */
@@ -48,23 +37,12 @@ export type AuthResult =
 /**
  * Resolve the application user for an authenticated Clerk session.
  *
- * Branch order:
- *   1. find by clerkId (returning user) — fast path.
- *   2. otherwise resolve the email (claim or Clerk backend lookup) and adopt
- *      a pre-seeded row with the same email by stamping its clerkId.
- *   3. otherwise provision a fresh row (idempotent on clerkId).
- *
- * The Clerk backend lookup also yields the real name, so adoption and
- * provisioning fill in firstName/lastName/displayName instead of leaving
- * nameless placeholders that pollute owner pickers.
- *
- * Archived users are denied (403) both when adopting a seeded row and after
- * the final resolution, so an archived placeholder can never be resurrected
- * by signing in.
+ * Returning users keep their assigned permissions. Only an active profile
+ * created by an administrator can be claimed on first sign-in.
  */
 export async function resolveAuthenticatedUser(
   clerkId: string,
-  claimEmail: string | undefined,
+  _claimEmail: string | undefined,
   repo: UserRepo,
   identityFetcher: ClerkIdentityFetcher = fetchClerkIdentity,
 ): Promise<AuthResult> {
@@ -72,46 +50,22 @@ export async function resolveAuthenticatedUser(
     let user = await repo.findByClerkId(clerkId);
 
     if (!user) {
-      // Clerk does not put `email` in session claims by default, so claimEmail
-      // is almost always undefined. We fetch the real identity (email + name)
-      // from the Clerk backend so the seeded-row adoption branch can actually
-      // fire for real sign-ins and so provisioning doesn't fall back to a
-      // nameless `<clerkId>@unknown.com` row that owns nothing.
-      const normalizedClaim = claimEmail?.trim() || undefined;
       const identity = await identityFetcher(clerkId);
-      const email = (normalizedClaim ?? identity?.email)?.trim().toLowerCase() || undefined;
-
-      // First-login adoption: if a pre-seeded user row exists with the same
-      // email, claim it by updating its clerkId rather than inserting a
-      // duplicate. BUT do not silently resurrect an archived user — signing
-      // back in should be denied (403) so an operator has to explicitly
-      // unarchive, otherwise archive is meaningless as access control.
-      if (email) {
-        const existing = await repo.findByEmail(email);
-        if (existing) {
-          if (existing.archivedAt) {
-            return { ok: false, status: 403, error: "user_archived" };
-          }
-          user = await repo.adoptByEmail(existing, clerkId, identity);
-        }
+      if (!identity) return { ok: false, status: 503, error: "auth_unavailable" };
+      const email = identity.email?.trim().toLowerCase();
+      const denied = { ok: false, status: 403, error: "invitation_required" } as const;
+      if (!email) return denied;
+      const existing = await repo.findByEmail(email);
+      if (existing?.archivedAt) return { ok: false, status: 403, error: "user_archived" };
+      if (existing?.clerkId === clerkId) {
+        user = existing;
+      } else {
+        if (!existing || existing.clerkId !== `pending_${existing.id}`) return denied;
+        // Parallel first requests may race. Only accept a winner with the same identity.
+        user = await repo.adoptByEmail(existing, clerkId, identity)
+          ?? await repo.findByClerkId(clerkId);
+        if (!user || user.id !== existing.id || user.clerkId !== clerkId) return denied;
       }
-
-      if (!user) {
-        // First-login provisioning. The frontend fires multiple parallel API
-        // requests on first page load, so several requireAuth invocations race
-        // here for the same Clerk userId. provision() must be idempotent on
-        // conflict so all concurrent first-login requests resolve to the same
-        // user row.
-        user = await repo.provision(
-          clerkId,
-          email ?? `${clerkId}@unknown.com`,
-          identity,
-        );
-      }
-    }
-
-    if (!user) {
-      return { ok: false, status: 500, error: "user_provision_failed" };
     }
 
     // Deny archived users at the auth boundary. The Google SSO restriction to
@@ -126,7 +80,7 @@ export async function resolveAuthenticatedUser(
     return { ok: true, user };
   } catch (cause) {
     // The only remaining throw surface here is a database error while looking
-    // up / adopting / provisioning the users row (fetchClerkIdentity already
+    // up / adopting the users row (fetchClerkIdentity already
     // swallows its own failures). A transient DB hiccup must NOT surface as a
     // page-breaking bare 500 that blocks an already-provisioned returning user
     // from a whole page (e.g. the FY Report). Report it as a retryable 503 so
@@ -169,25 +123,8 @@ const dbUserRepo: UserRepo = {
         displayName: existing.displayName ?? identity?.displayName ?? null,
         updatedAt: new Date(),
       })
-      .where(eq(users.id, existing.id))
-      .returning()
-      .then((rows) => rows[0]),
-  provision: (clerkId, email, identity) =>
-    db
-      .insert(users)
-      .values({
-        id: nanoid(),
-        clerkId,
-        email,
-        firstName: identity?.firstName ?? null,
-        lastName: identity?.lastName ?? null,
-        displayName: identity?.displayName ?? null,
-        role: "team_member",
-      })
-      .onConflictDoUpdate({
-        target: users.clerkId,
-        set: { updatedAt: new Date() },
-      })
+      .where(sql`${users.id} = ${existing.id} AND ${users.clerkId} = ${existing.clerkId}
+        AND ${users.email} = ${existing.email} AND ${users.archivedAt} IS NULL`)
       .returning()
       .then((rows) => rows[0]),
 };

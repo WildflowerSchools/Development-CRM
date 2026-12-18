@@ -15,9 +15,10 @@ transfer tool remains under Admin → Users and is linked from the directory.
 invitation or access-status table is introduced. New profiles use a generated
 placeholder `clerk_id`; the existing first-login email-adoption path attaches
 the Google/Clerk identity to that same user ID and preserves its role and record
-ownership. First-login email is normalized to lowercase. Existing Google/Clerk
-sign-in eligibility remains the primary account gate; this directory is not an
-invite-only allowlist and does not change existing role permissions elsewhere.
+ownership. First-login email is normalized to lowercase. The directory is the invitation list. Before first sign-in, an administrator
+must add the verified primary email in Users. Only an active pending profile
+can be claimed. A different linked identity requires administrator review.
+Review legacy accounts before rollout and deactivate obsolete profiles.
 
 New role assignments are limited to Team member, Finance, and Admin. Historical
 `read_only` users remain visible and editable, but that role cannot be assigned
