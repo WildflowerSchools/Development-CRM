@@ -132,6 +132,11 @@ const EXPECTED: Record<string, FileClass> = {
     reason:
       "Seeds the starter allocation at mint time (new record); never edits an existing audited allocation.",
   },
+  "lib/reconciliationFixes.ts": {
+    classification: "guarded",
+    reason:
+      "Reconciliation create_gift fix mints a NEW gift + allocations from money already in a match group; it refuses a date in an audit-closed fiscal year via resolveGiftFreeze and never edits an existing audited gift.",
+  },
   "lib/reconciliationCommit.ts": {
     classification: "exempt",
     reason:
