@@ -13,7 +13,7 @@ documents rather than expanding this file.
 
 ## Start every task this way
 
-1. Read this file.
+1. Read [`AGENTS.md`](AGENTS.md) (objectives and ways of working), then this file.
 2. Read [`docs/README.md`](docs/README.md) and the canonical document for the
    subsystem being changed.
 3. Inspect the current diff, the relevant schema, and the relevant API contract
@@ -108,10 +108,11 @@ current-status document.
    [`docs/workbench-business-rules.md`](docs/workbench-business-rules.md).
 8. **Archive by default.** Soft-delete (`archived_at`) is the app-wide default;
    hard deletion is allowed only in an explicitly documented, tested exception.
-9. **Production is human-gated.** Agents work on main and dev only and cannot
-   write to production. Schema/code ship via user-initiated Publish; every prod
-   *data* change is a reviewed, idempotent SQL file in `lib/db/migrations/`
-   applied by a human.
+9. **Production is human-gated.** Agents work on branches, `main` and dev only
+   and cannot write to production. Code ships when the owner publishes. Schema
+   files (`-- migrate: schema`) apply at API startup; data files
+   (`-- migrate: data`) are run by an admin from the Data conversions screen.
+   See [`docs/ways-of-working.md`](docs/ways-of-working.md).
 10. **Reduction is the architectural success criterion.** Prefer removing an
     authority, write path, fallback, or recomputation call site over adding a new
     representation beside it.
@@ -193,15 +194,14 @@ cd lib/db && pnpm exec tsc -p tsconfig.json   # refresh composite lib declaratio
   Stale declarations show up as "property does not exist" on leaf typechecks —
   trust `pnpm run typecheck`, which builds libs first.
 - Every schema change also needs a uniquely numbered, idempotent migration file
-  in `lib/db/migrations/` (plus a runbook when ordering or data risk is
-  non-trivial). Dev schema changes do not prove production readiness.
-- Give human-run commands with `$PROD_DATABASE_URL` and a repo-root-relative path:
-
-```bash
-psql "$PROD_DATABASE_URL" -1 -v ON_ERROR_STOP=1 -f lib/db/migrations/<file>.sql
-```
-
-  Do not place `BEGIN`/`COMMIT` inside a file applied with `psql -1`.
+  in `lib/db/migrations/` with a `-- migrate: schema` or `-- migrate: data`
+  header (see [`lib/db/migrations/README.md`](lib/db/migrations/README.md)),
+  plus a runbook when ordering or data risk is non-trivial. Dev schema changes
+  do not prove production readiness: Drizzle must declare SQL-created objects
+  exactly as production has them, or the next publish tries to drop them.
+- Do not put `BEGIN`/`COMMIT` in a migration file, and do not hand anyone
+  `psql` commands for production; the runner and the Data conversions screen
+  apply new files.
 
 ## Validation
 
@@ -257,8 +257,7 @@ pnpm --filter @workspace/api-spec run codegen
 - Prefer a complete root-cause fix over a convincing local patch.
 - In pickers, show blocked rows disabled with the blocking reason; do not hide
   them. Enforcement remains on the write endpoint with specific errors.
-- Prod data-migration commands must use `$PROD_DATABASE_URL` (never
-  `$DATABASE_URL`) and the full repo-root-relative `.sql` path, copy-pasteable
-  from the project root.
+- Code changes come as GitHub pull requests, merged only on the owner's
+  explicit go; the Replit Agent is not used for coding unless asked.
 - Keep documentation and memory current — archive approaches as they go stale —
   but do not create a new memory file for every task.
