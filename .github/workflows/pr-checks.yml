@@ -86,6 +86,9 @@ jobs:
         run: pnpm run typecheck:libs
       - name: Create the schema and reference rows the test setup copies
         run: |
+          # JIT turns the large meeting queries into ~10 s compiles on an
+          # almost empty database and makes tests time out; keep it off here.
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c 'ALTER SYSTEM SET jit = off' -c 'SELECT pg_reload_conf()'
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c 'CREATE EXTENSION IF NOT EXISTS pg_trgm'
           pnpm --filter @workspace/db run push-force
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f .github/ci/reference-seed.sql
