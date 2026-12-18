@@ -36,7 +36,6 @@ function makeRepo(seed: User[] = []) {
     findByClerkId: 0,
     findByEmail: 0,
     adoptByEmail: 0,
-    provision: 0,
   };
   const repo: UserRepo = {
     async findByClerkId(clerkId) {
@@ -58,19 +57,7 @@ function makeRepo(seed: User[] = []) {
       row.updatedAt = new Date();
       return row;
     },
-    async provision(clerkId, email, identity) {
-      calls.provision++;
-      const created = makeUser({
-        id: `prov_${clerkId}`,
-        clerkId,
-        email,
-        firstName: identity?.firstName ?? null,
-        lastName: identity?.lastName ?? null,
-        displayName: identity?.displayName ?? null,
-      });
-      rows.push(created);
-      return created;
-    },
+
   };
   return { repo, calls, rows };
 }
@@ -96,7 +83,6 @@ describe("resolveAuthenticatedUser", () => {
       identityFetcherFor("Person@WildflowerSchools.org"));
     expect(result).toMatchObject({ ok: true, user: { id: seeded.id, role: "finance" } });
     expect(calls.adoptByEmail).toBe(1);
-    expect(calls.provision).toBe(0);
   });
   it("returns the existing row by clerkId without touching email branches", async () => {
     const existing = makeUser({ id: "u1", clerkId: "clerk_known" });
@@ -112,13 +98,12 @@ describe("resolveAuthenticatedUser", () => {
     expect(result).toEqual({ ok: true, user: existing });
     expect(calls.findByEmail).toBe(0);
     expect(calls.adoptByEmail).toBe(0);
-    expect(calls.provision).toBe(0);
   });
 
   it("adopts a seeded row when the resolved email matches (Clerk lookup stubbed)", async () => {
     const seeded = makeUser({
       id: "u_seed",
-      clerkId: "placeholder_clerk_id",
+      clerkId: "pending_u_seed",
       email: "erica.cantoni@wildflowerschools.org",
     });
     const { repo, calls, rows } = makeRepo([seeded]);
@@ -142,53 +127,19 @@ describe("resolveAuthenticatedUser", () => {
       expect(result.user.displayName).toBe("Erica Cantoni");
     }
     expect(calls.adoptByEmail).toBe(1);
-    expect(calls.provision).toBe(0);
     // The seeded row was claimed, not duplicated.
     expect(rows.length).toBe(1);
   });
 
-  it("provisions a fresh row (with name) when no seeded email matches", async () => {
-    const { repo, calls, rows } = makeRepo([]);
-
-    const result = await resolveAuthenticatedUser(
-      "clerk_brand_new",
-      undefined,
-      repo,
-      identityFetcherFor("newhire@wildflowerschools.org", {
-        firstName: "New",
-        lastName: "Hire",
-        displayName: "New Hire",
-      }),
-    );
-
-    expect(result.ok).toBe(true);
-    if (result.ok) {
-      expect(result.user.clerkId).toBe("clerk_brand_new");
-      expect(result.user.email).toBe("newhire@wildflowerschools.org");
-      expect(result.user.displayName).toBe("New Hire");
+  it("denies unknown and unverified identities without creating profiles", async () => {
+    const { repo, rows } = makeRepo();
+    for (const email of ["new@example.org", ""]) {
+      const result = await resolveAuthenticatedUser("new", "trusted@example.org", repo, identityFetcherFor(email));
+      expect(result).toMatchObject({ ok: false, status: 403 });
     }
-    expect(calls.adoptByEmail).toBe(0);
-    expect(calls.provision).toBe(1);
-    expect(rows.length).toBe(1);
-  });
-
-  it("provisions an @unknown.com row when the identity can't be resolved", async () => {
-    const { repo, calls } = makeRepo([]);
-
-    const result = await resolveAuthenticatedUser(
-      "clerk_no_email",
-      undefined,
-      repo,
-      async () => null, // Clerk lookup failed
-    );
-
-    expect(result.ok).toBe(true);
-    if (result.ok) {
-      expect(result.user.email).toBe("clerk_no_email@unknown.com");
-      expect(result.user.displayName).toBeNull();
-    }
-    expect(calls.adoptByEmail).toBe(0);
-    expect(calls.provision).toBe(1);
+    expect(rows).toHaveLength(0);
+    expect(await resolveAuthenticatedUser("new", undefined, repo, async () => null))
+      .toMatchObject({ ok: false, status: 503 });
   });
 
   it("denies an archived seeded row with 403 instead of adopting it", async () => {
@@ -209,7 +160,6 @@ describe("resolveAuthenticatedUser", () => {
 
     expect(result).toEqual({ ok: false, status: 403, error: "user_archived" });
     expect(calls.adoptByEmail).toBe(0);
-    expect(calls.provision).toBe(0);
   });
 
   it("denies an archived returning user (found by clerkId) with 403", async () => {
@@ -267,23 +217,14 @@ describe("resolveAuthenticatedUser", () => {
     expect(identityFetcher).not.toHaveBeenCalled();
   });
 
-  it("uses the session-claim email and skips the Clerk backend lookup for email", async () => {
-    const seeded = makeUser({
-      id: "u_seed",
-      clerkId: "placeholder",
-      email: "claimed@wildflowerschools.org",
-    });
+  it("ignores session email and refuses to overwrite another binding", async () => {
+    const seeded = makeUser({ clerkId: "pending_u_seed" });
     const { repo, calls } = makeRepo([seeded]);
-
-    const result = await resolveAuthenticatedUser(
-      "clerk_with_claim",
-      "claimed@wildflowerschools.org",
-      repo,
-      identityFetcherFor("different@wildflowerschools.org"),
-    );
-
-    expect(result.ok).toBe(true);
-    if (result.ok) expect(result.user.id).toBe("u_seed");
-    expect(calls.adoptByEmail).toBe(1);
+    expect(await resolveAuthenticatedUser("new", seeded.email, repo, identityFetcherFor("different@example.org")))
+      .toMatchObject({ ok: false, status: 403 });
+    seeded.clerkId = "another";
+    expect(await resolveAuthenticatedUser("new", undefined, repo, identityFetcherFor(seeded.email)))
+      .toMatchObject({ ok: false, status: 403 });
+    expect(calls.adoptByEmail).toBe(0);
   });
 });
