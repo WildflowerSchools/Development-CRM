@@ -1,5 +1,10 @@
-# Automatic checks on every pull request to main: generated-code check,
-# typecheck, production build and the existing test suites.
+# Automatic checks on pull requests to main.
+# - Every PR: generated-code check, typecheck and production build (~2 min).
+# - The API test suite (~10 min) only when a PR changes the API server, the
+#   database or shared lib code, the lockfile or this workflow; web and script
+#   tests only when those areas change.
+# - Every night: all of it on main, so anything a skipped run missed shows up.
+# A newer push to the same PR cancels the older run.
 # No AI, code-review or deploy step runs here, and nothing is written back to
 # the repository. GitHub Actions minutes are free for public repositories.
 name: PR checks
@@ -7,13 +12,15 @@ name: PR checks
 on:
   pull_request:
     branches: [main]
+  schedule:
+    - cron: "17 8 * * *" # nightly, about 2-3 AM Central
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: pr-checks-${{ github.event.pull_request.number || github.ref }}
+  group: pr-checks-${{ github.event.pull_request.number || github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
 env:
@@ -28,6 +35,30 @@ env:
   DEV_SYNC: "off"
 
 jobs:
+  changes:
+    name: Decide which tests to run
+    runs-on: ubuntu-latest
+    outputs:
+      api: ${{ steps.filter.outputs.api }}
+      web: ${{ steps.filter.outputs.web }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: filter
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" != "pull_request" ]; then
+            echo "api=true" >> "$GITHUB_OUTPUT"; echo "web=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          files=$(git diff --name-only "${{ github.event.pull_request.base.sha }}...${{ github.event.pull_request.head.sha }}")
+          echo "$files"
+          shared='^(lib/|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|tsconfig|\.github/)'
+          echo "$files" | grep -Eq "$shared|^artifacts/api-server/" && api=true || api=false
+          echo "$files" | grep -Eq "$shared|^artifacts/wildflower-crm/|^scripts/" && web=true || web=false
+          echo "api=$api" >> "$GITHUB_OUTPUT"
+          echo "web=$web" >> "$GITHUB_OUTPUT"
+
   build:
     name: Codegen, typecheck and build
     runs-on: ubuntu-latest
@@ -52,6 +83,8 @@ jobs:
 
   test-api:
     name: API tests
+    needs: changes
+    if: needs.changes.outputs.api == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     services:
@@ -97,6 +130,8 @@ jobs:
 
   test-web:
     name: Web and script tests
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
