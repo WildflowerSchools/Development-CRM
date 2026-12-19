@@ -15,9 +15,15 @@ transfer tool remains under Admin → Users and is linked from the directory.
 invitation or access-status table is introduced. New profiles use a generated
 placeholder `clerk_id`; the existing first-login email-adoption path attaches
 the Google/Clerk identity to that same user ID and preserves its role and record
-ownership. First-login email is normalized to lowercase. Existing Google/Clerk
-sign-in eligibility remains the primary account gate; this directory is not an
-invite-only allowlist and does not change existing role permissions elsewhere.
+ownership. First-login email is normalized to lowercase. The directory is the invitation list. Before first sign-in, an administrator
+must add the verified primary email in Users. First sign-in requires an active pending profile or an individually approved historical owner.
+For a historical team member with a placeholder matching the verified primary work
+address, set CRM_LEGACY_OWNER_EMAILS in the private deployment settings to the
+comma-separated approved addresses before release. The default is empty.
+Remove each entry after the first successful sign-in. A linked identity continues
+to work without this setting. This never restores an archived user, replaces an
+existing link, creates a user, or grants an elevated role. A different linked identity requires administrator review.
+Review legacy accounts before rollout and deactivate obsolete profiles.
 
 New role assignments are limited to Team member, Finance, and Admin. Historical
 `read_only` users remain visible and editable, but that role cannot be assigned
