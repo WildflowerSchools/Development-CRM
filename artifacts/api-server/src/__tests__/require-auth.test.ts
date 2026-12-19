@@ -228,3 +228,33 @@ describe("resolveAuthenticatedUser", () => {
     expect(calls.adoptByEmail).toBe(0);
   });
 });
+
+describe("legacy owner first sign-in", () => {
+  const email = "example-owner@wildflowerschools.org";
+  const marker = "placeholder:" + email;
+  async function claim(approved: string, overrides: Partial<User> = {}) {
+    vi.stubEnv("CRM_LEGACY_OWNER_EMAILS", approved);
+    try {
+      const row = makeUser({ email, clerkId: marker, ...overrides });
+      const { repo } = makeRepo([row]);
+      return await resolveAuthenticatedUser("new-id", undefined, repo, identityFetcherFor(row.email));
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  }
+  it("preserves the team role and original record for an individually approved owner", async () => {
+    expect(await claim("other@wildflowerschools.org, " + email.toUpperCase())).toMatchObject({
+      ok: true, user: { id: "u_seed", clerkId: "new-id", role: "team_member" },
+    });
+  });
+  it("fails closed for unlisted, archived, mismatched, privileged or already linked profiles", async () => {
+    const denied = { ok: false, status: 403 };
+    expect(await claim("")).toMatchObject(denied);
+    expect(await claim("other@wildflowerschools.org")).toMatchObject(denied);
+    expect(await claim(email, { archivedAt: new Date() })).toMatchObject(denied);
+    expect(await claim(email, { clerkId: "placeholder:other@wildflowerschools.org" })).toMatchObject(denied);
+    expect(await claim(email, { role: "admin" })).toMatchObject(denied);
+    expect(await claim(email, { clerkId: "previous-id" })).toMatchObject(denied);
+    expect(await claim("owner@example.org", { email: "owner@example.org", clerkId: "placeholder:owner@example.org" })).toMatchObject(denied);
+  });
+});

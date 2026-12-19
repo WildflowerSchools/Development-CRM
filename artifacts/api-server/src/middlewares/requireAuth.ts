@@ -60,7 +60,16 @@ export async function resolveAuthenticatedUser(
       if (existing?.clerkId === clerkId) {
         user = existing;
       } else {
-        if (!existing || existing.clerkId !== `pending_${existing.id}`) return denied;
+        if (!existing) return denied;
+        const pending = existing.clerkId === `pending_${existing.id}`;
+        // Only explicitly approved historical owners may claim an imported profile.
+        // Never treat an arbitrary matching address as permission to replace a binding.
+        const approvedOwner = existing.role === "team_member" &&
+          existing.clerkId === `placeholder:${email}` &&
+          /^[^@\s]+@wildflowerschools\.org$/.test(email) &&
+          (process.env.CRM_LEGACY_OWNER_EMAILS ?? "").split(",")
+            .some(entry => entry.trim().toLowerCase() === email);
+        if (!pending && !approvedOwner) return denied;
         // Parallel first requests may race. Only accept a winner with the same identity.
         user = await repo.adoptByEmail(existing, clerkId, identity)
           ?? await repo.findByClerkId(clerkId);
@@ -124,7 +133,8 @@ const dbUserRepo: UserRepo = {
         updatedAt: new Date(),
       })
       .where(sql`${users.id} = ${existing.id} AND ${users.clerkId} = ${existing.clerkId}
-        AND ${users.email} = ${existing.email} AND ${users.archivedAt} IS NULL`)
+        AND ${users.email} = ${existing.email} AND ${users.role} = ${existing.role}
+        AND ${users.archivedAt} IS NULL`)
       .returning()
       .then((rows) => rows[0]),
 };
