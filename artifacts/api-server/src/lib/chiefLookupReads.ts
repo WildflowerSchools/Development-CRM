@@ -87,7 +87,7 @@ export const chiefLookupSchemas = {
 export type ChiefLookupName = keyof typeof chiefLookupSchemas;
 
 const DESCRIPTIONS: Record<ChiefLookupName, string> = {
-  search_records: "Find people, organizations, households and opportunities by name (typos tolerated), or by email address or website domain. Anonymous names are masked. Search before creating anything.",
+  search_records: "Find people, organizations, households and opportunities by name (typos, punctuation and spacing tolerated; & and \"and\" match each other), or by email address or website domain. Anonymous names are masked. Search before creating anything.",
   get_opportunity: "One opportunity or pledge: stage, status, amounts, dates, owner, donor, allocations, expected payments, payments received, recent tasks and notes.",
   list_opportunities: "Opportunities and pledges, the same list as the Opportunities and Pledges pages. owner defaults to the signed-in user; use \"anyone\" for the whole team. Each row carries commitmentEvidenceLevel. worklist no_formal_agreement lists commitments backed only by a verbal or informal written yes; commitment_verbal, commitment_informal_written and commitment_formal_agreement list commitments at that level.",
   list_expected_payments: "Expected pledge payments on open pledges, by date. Without from, overdue ones are included; to defaults to 30 days from today.",

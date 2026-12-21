@@ -7,7 +7,6 @@ import {
   count,
   eq,
   getTableColumns,
-  ilike,
   sql,
   type SQL,
 } from "drizzle-orm";
@@ -41,6 +40,7 @@ import {
 } from "../lib/archive";
 import { getViewer, maskName } from "../lib/identityVisibility";
 import { personDisplayNameSql } from "../lib/personNameSql";
+import { nameSearchSql } from "../lib/searchKeySql";
 
 const router: IRouter = Router();
 router.use(requireAuth);
@@ -117,7 +117,7 @@ router.get(
     if (!q) return;
     const { limit, page, offset } = parsePagination(q);
     const filters: SQL[] = [];
-    if (q.search) filters.push(ilike(households.name, `%${q.search}%`));
+    if (q.search) filters.push(nameSearchSql(households.name, q.search));
     const active = parseBoolQuery(req, "active");
     if (active !== undefined) filters.push(eq(households.active, active));
     const archivedFilter = activeOnlyUnlessAdmin(req, households.archivedAt);

@@ -11,7 +11,8 @@ code/docs and update or archive the stale memory.
 
 ## Start here
 
-- [`../../replit.md`](../../replit.md) — agent operating contract and stable invariants.
+- [`../../AGENTS.md`](../../AGENTS.md) — entry point: objectives, roles, ways of working.
+- [`../../replit.md`](../../replit.md) — architecture contract and stable invariants.
 - [`../../docs/README.md`](../../docs/README.md) — documentation authority map and status vocabulary.
 - [Memory maintenance policy](README.md) — what belongs here and how to retire it.
 - [Canonical architecture map](architecture-canon.md) — authority hierarchy + entry points for non-trivial changes.
@@ -40,7 +41,7 @@ code/docs and update or archive the stale memory.
 
 ## Delivery, database, and verification
 
-- [Fundraising CRM uses Replit-only delivery](replit-only-delivery.md) — Vercel is not used; reconcile Replit-local code with GitHub before Replit Republish.
+- [Fundraising CRM uses Replit-only delivery](replit-only-delivery.md) — Vercel is not used; GitHub main is the source, Replit dev follows it via dev sync; push any repl-local commits before publishing.
 - [Scoped validation checks](scoped-validation-checks.md) — fast per-package + changed-scope checks; codegen CHECK is non-mutating (concurrency-safe), but the regen SCRIPT mutates — run it alone.
 - [Dedicated vitest test DB](dedicated-test-db.md) — auto-provisions <devdb>_test; push never creates triggers/functions → PROGRAM_MIGRATIONS list; bank-spine 40P01 deadlock is a known rerun-once flake.
 - [Test-data hygiene](test-data-hygiene.md) — dev DB pollution patterns after killed runs: Test Dev/Admin e2e users, 2099-dated reconciliation seeds, dupspec phone constants.

@@ -1,9 +1,19 @@
 # Documentation Map
 
 This directory holds canonical business rules, architecture, current
-implementation status, and runbooks. The agent operating contract is
+implementation status, and runbooks. Agents start at
+[`../AGENTS.md`](../AGENTS.md); the architecture contract is
 [`../replit.md`](../replit.md); this file tells you what to read for each
 subsystem and which document wins when two disagree.
+
+## Start here
+
+- [`ways-of-working.md`](ways-of-working.md) — **runbook**: branches, pull
+  requests, approvals, dev sync, migrations, publishing, and how parallel
+  agents coordinate.
+- [`product-rules.md`](product-rules.md) — **ratified**: the owner's business
+  rules (meetings, ownership, visibility, archive, QuickBooks, the Claude
+  connector).
 
 ## Status vocabulary
 

@@ -7,7 +7,7 @@ Load crm-basics first.
 
 ## Questions
 
-- **Who is this / what's our history?** search_records, then get_person_context with the id. Give role and organization, owner, relationship status, giving to date and open opportunities and pledges (as returned), last few contacts and meetings, open tasks. Link the record. For an email address or website, search_records finds it directly.
+- **Who is this / what's our history?** search_records, then get_person_context with the id. Give role and organization, owner, relationship status, giving to date and open opportunities and pledges (as returned), last few contacts and meetings, open tasks. Link the record. For an email address or website, search_records finds it directly. Name search ignores punctuation and spacing and treats "&" as "and" ("M+T" finds "M&T Bank"), so one search is enough; don't retry with variant spellings of punctuation.
 - **One opportunity or pledge:** get_opportunity.
 - **My pipeline / the team's pipeline:** list_opportunities (owner "me" by default, a team member's id, or "anyone"; filter by status and stage). Group by stage. Totals only as returned. For worklists use worklist: verbal_no_letter (verbal yes, no letter), committed_unpaid, partially_paid, overdue_fixed_close.
 - **Pledge payments due or overdue:** list_expected_payments (from/to; without from, overdue ones are included).
