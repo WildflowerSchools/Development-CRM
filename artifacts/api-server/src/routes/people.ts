@@ -20,7 +20,6 @@ import {
   count,
   eq,
   getTableColumns,
-  ilike,
   isNull,
   or,
   sql,
@@ -79,6 +78,7 @@ import {
 import { syncPersonToFlodeskInBackground } from "../lib/flodeskSync";
 import { generateRelationshipSummary } from "../lib/relationshipSummary";
 import { userPickerVisibility } from "../lib/userDirectory";
+import { nameSearchSql } from "../lib/searchKeySql";
 
 // JSON object shape carried by the active/past organization-name aggregates so
 // the consumer can mask anonymous org names server-side (see maskOrgNameList).
@@ -408,13 +408,17 @@ async function buildPeopleListWhere(
   if (!q) return null;
   const filters: SQL[] = [];
   if (q.search) {
-    const term = `%${q.search}%`;
-    const orClause = or(
-      ilike(maskNameSql(people.fullName, people.anonymous, people.ownerUserId, getViewer(req)), term),
-      ilike(maskNameSql(people.firstName, people.anonymous, people.ownerUserId, getViewer(req)), term),
-      ilike(maskNameSql(people.lastName, people.anonymous, people.ownerUserId, getViewer(req)), term),
+    const viewer = getViewer(req);
+    filters.push(
+      nameSearchSql(
+        [
+          maskNameSql(people.fullName, people.anonymous, people.ownerUserId, viewer),
+          maskNameSql(people.firstName, people.anonymous, people.ownerUserId, viewer),
+          maskNameSql(people.lastName, people.anonymous, people.ownerUserId, viewer),
+        ],
+        q.search,
+      ),
     );
-    if (orClause) filters.push(orClause);
   }
   // Read deceased from the raw query string — see parseBoolQuery for why
   // we bypass the generated zod field (zod.coerce.boolean inverts "false").

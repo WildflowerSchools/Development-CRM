@@ -20,7 +20,6 @@ import {
   count,
   eq,
   getTableColumns,
-  ilike,
   inArray,
   isNull,
   or,
@@ -75,6 +74,7 @@ import {
 } from "../lib/csvExportFields";
 import { organizationPrimaryEmail } from "../lib/organizationContact";
 import { generateRelationshipSummary } from "../lib/relationshipSummary";
+import { nameSearchSql } from "../lib/searchKeySql";
 
 const ORGANIZATIONS_ARRAY_PARAMS = [
   "entityType",
@@ -253,7 +253,7 @@ async function buildOrganizationsListWhere(
     if (!q) return null;
     const filters: SQL[] = [];
 
-    if (q.search) filters.push(ilike(maskNameSql(organizations.name, organizations.anonymous, organizations.ownerUserId, getViewer(req)), `%${q.search}%`));
+    if (q.search) filters.push(nameSearchSql(maskNameSql(organizations.name, organizations.anonymous, organizations.ownerUserId, getViewer(req)), q.search));
     if (q.parentOrganizationId)
       filters.push(
         eq(organizations.parentOrganizationId, q.parentOrganizationId),
