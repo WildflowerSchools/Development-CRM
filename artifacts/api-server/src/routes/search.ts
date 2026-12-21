@@ -14,6 +14,7 @@ import { activeOnlyUnlessAdmin } from "../lib/archive";
 import { getViewer, maskName, canSeeIdentity, ANON_LABEL } from "../lib/identityVisibility";
 import { donorDisplayColumns, maskDonorDisplayFields } from "../lib/donorJoinSelect";
 import { personDisplayNameSql } from "../lib/personNameSql";
+import { searchKeyMatchSql } from "../lib/searchKeySql";
 
 const router: IRouter = Router();
 router.use(requireAuth);
@@ -38,6 +39,11 @@ router.use(requireAuth);
 // hidden, the opp/gift TITLE is masked too — opp/gift names routinely embed the
 // donor's name (e.g. "FY27 Arthur Rock gift"), so leaving the title unmasked
 // would defeat the masked sublabel (mirrors the /top-priorities endpoint).
+//
+// Names also match PUNCTUATION-TOLERANTLY (lib/searchKeySql.ts): both sides are
+// compared with spacing and punctuation removed and "&" treated as "and", so
+// "M+T", "M & T" and "M and T" all find "M&T Bank". A key match ranks in the
+// same tier as the plain match it mirrors (exact / prefix / substring).
 
 const MIN_LEN = 2;
 const DEFAULT_PER_TYPE = 5;
@@ -67,11 +73,23 @@ router.get(
     const like = `%${q}%`;
     const prefix = `${q}%`;
 
+    // OR-in the punctuation-tolerant key comparison when the query has a key.
+    const orKey = (base: SQL, col: SQL, mode: "exact" | "prefix" | "contains"): SQL => {
+      const key = searchKeyMatchSql(col, q, mode);
+      return key ? sql`(${base} OR ${key})` : base;
+    };
+    // Every searched column matches by substring, key or trigram fuzzy.
+    const matchOf = (cols: SQL[], fuzzyCol: SQL): SQL =>
+      sql`(${sql.join(
+        cols.map((c) => orKey(sql`${c} ILIKE ${like}`, c, "contains")),
+        sql` OR `,
+      )} OR ${fuzzyCol} % ${q})`;
+
     // exact > prefix > substring > fuzzy-only, with trigram similarity tiebreak.
     const scoreOf = (col: SQL): SQL<number> => sql<number>`(CASE
-      WHEN lower(${col}) = lower(${q}) THEN 3
-      WHEN ${col} ILIKE ${prefix} THEN 2
-      WHEN ${col} ILIKE ${like} THEN 1
+      WHEN ${orKey(sql`lower(${col}) = lower(${q})`, col, "exact")} THEN 3
+      WHEN ${orKey(sql`${col} ILIKE ${prefix}`, col, "prefix")} THEN 2
+      WHEN ${orKey(sql`${col} ILIKE ${like}`, col, "contains")} THEN 1
       ELSE 0 END)::float + COALESCE(similarity(${col}, ${q}), 0)`;
 
     const personName = sql<string>`${personDisplayNameSql(people)}`;
@@ -97,7 +115,10 @@ router.get(
         .from(people)
         .where(
           and(
-            sql`(${people.fullName} ILIKE ${like} OR ${people.firstName} ILIKE ${like} OR ${people.lastName} ILIKE ${like} OR ${personName} % ${q})`,
+            matchOf(
+              [sql`${people.fullName}`, sql`${people.firstName}`, sql`${people.lastName}`, personName],
+              personName,
+            ),
             activeOnlyUnlessAdmin(req, people.archivedAt),
           ),
         )
@@ -114,7 +135,7 @@ router.get(
         .from(organizations)
         .where(
           and(
-            sql`(${organizations.name} ILIKE ${like} OR ${organizations.name} % ${q})`,
+            matchOf([orgName], orgName),
             activeOnlyUnlessAdmin(req, organizations.archivedAt),
           ),
         )
@@ -125,7 +146,7 @@ router.get(
         .from(households)
         .where(
           and(
-            sql`(${households.name} ILIKE ${like} OR ${households.name} % ${q})`,
+            matchOf([hhName], hhName),
             activeOnlyUnlessAdmin(req, households.archivedAt),
           ),
         )
@@ -144,7 +165,7 @@ router.get(
         .leftJoin(people, eq(people.id, opportunitiesAndPledges.individualGiverPersonId))
         .where(
           and(
-            sql`(${opportunitiesAndPledges.name} ILIKE ${like} OR ${opportunitiesAndPledges.name} % ${q})`,
+            matchOf([oppName], oppName),
             activeOnlyUnlessAdmin(req, opportunitiesAndPledges.archivedAt),
           ),
         )
@@ -163,7 +184,7 @@ router.get(
         .leftJoin(people, eq(people.id, giftsAndPayments.individualGiverPersonId))
         .where(
           and(
-            sql`(${giftsAndPayments.name} ILIKE ${like} OR ${giftsAndPayments.name} % ${q})`,
+            matchOf([giftName], giftName),
             activeOnlyUnlessAdmin(req, giftsAndPayments.archivedAt),
           ),
         )

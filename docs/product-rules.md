@@ -100,3 +100,8 @@ short list. Add a rule here, with its date, when the owner decides one.
 - In pickers, show blocked rows disabled with the reason; never hide them.
 - Follow the Wildflower brand guide (`.agents/memory/wildflower-brand-guide.md`).
 - Write labels and messages in plain words a fundraiser would use.
+- Name search ignores punctuation and spacing, and treats "&" and "and" as
+  the same, so "M+T", "M & T" and "M and T" all find "M&T Bank" (Dec 21,
+  2026). This holds for the search box, the connector's search_records, and
+  the list-page search and pickers for people, organizations and households
+  (`lib/searchKeySql.ts`).
