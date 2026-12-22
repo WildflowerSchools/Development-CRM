@@ -176,6 +176,42 @@ describe("GET /email-messages crmMatchedOnly", () => {
     expect(result.pagination.total).toBe(0);
   });
 
+  it("counts every match on each page and prefers the sent copy of a duplicate", async () => {
+    const older = {
+      ...message(`${RUN}_older`, "Older donor update", [ACTIVE_PERSON_ID]),
+      sentAt: new Date(SENT_AT.getTime() - 86_400_000),
+    };
+    const copy = {
+      ...message(`${RUN}_older_sent`, "Older donor update", [ACTIVE_PERSON_ID]),
+      gmailMessageId: older.gmailMessageId,
+      mailboxUserId: `${RUN}_other_user`,
+      direction: "sent" as const,
+      sentAt: older.sentAt,
+    };
+    await db.insert(users).values({
+      id: copy.mailboxUserId,
+      clerkId: `clerk_${copy.mailboxUserId}`,
+      email: `${copy.mailboxUserId}@wildflowerschools.org`,
+      role: "team_member",
+    });
+    try {
+      await db.insert(emailMessages).values([older, copy]);
+      const scope = `personId=${encodeURIComponent(ACTIVE_PERSON_ID)}&crmMatchedOnly=true&limit=1`;
+      for (const [page, ids] of [
+        [1, [ACTIVE_MESSAGE_ID]],
+        [2, [copy.id]],
+        [3, []],
+      ] as const) {
+        const result = await list(`${scope}&page=${page}`);
+        expect(result.data.map((row) => row.id)).toEqual(ids);
+        expect(result.pagination.total).toBe(2);
+      }
+    } finally {
+      await db.delete(emailMessages).where(inArray(emailMessages.id, [older.id, copy.id]));
+      await db.delete(users).where(eq(users.id, copy.mailboxUserId));
+    }
+  });
+
   it("leaves explicit record-page scopes unchanged", async () => {
     const result = await list(
       `personId=${encodeURIComponent(ARCHIVED_PERSON_ID)}&limit=20`,

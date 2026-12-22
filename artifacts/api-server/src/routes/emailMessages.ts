@@ -226,8 +226,14 @@ router.get(
       aiSummary: emailMessages.aiSummary,
       isDraft: emailMessages.isDraft,
     };
+    // Pick the page and count the matches in one pass over bare ids, then load
+    // the listed fields for that page only. The Feed's CRM-match rule is checked
+    // against every stored message, so a second query for the count doubles it.
     const deduped = db
-      .selectDistinctOn([emailMessages.gmailMessageId], selectedFields)
+      .selectDistinctOn([emailMessages.gmailMessageId], {
+        id: emailMessages.id,
+        sentAt: emailMessages.sentAt,
+      })
       .from(emailMessages)
       .where(where)
       .orderBy(
@@ -235,18 +241,30 @@ router.get(
         // Prefer sent over inbox so the outgoing perspective is canonical.
         sql`(CASE WHEN ${emailMessages.direction} = 'sent' THEN 0 ELSE 1 END)`,
         desc(emailMessages.sentAt),
+        emailMessages.id,
       )
       .as("deduped");
-
-    const [rows, [{ value: total } = { value: 0 }]] = await Promise.all([
-      db
-        .select()
-        .from(deduped)
-        .orderBy(desc(deduped.sentAt))
-        .limit(limit)
-        .offset(offset),
-      db.select({ value: count() }).from(deduped),
-    ]);
+    const pageRows = await db
+      .select({
+        id: deduped.id,
+        total: sql<number>`count(*) over ()`.mapWith(Number),
+      })
+      .from(deduped)
+      .orderBy(desc(deduped.sentAt), deduped.id)
+      .limit(limit)
+      .offset(offset);
+    // The window count travels on the rows, so a page past the end has none.
+    const total = pageRows[0]?.total ?? (offset
+      ? await db.select({ value: count() }).from(deduped).then((r) => Number(r[0]?.value ?? 0))
+      : 0);
+    const ids = pageRows.map((row) => row.id);
+    const byId = new Map((ids.length
+      ? await db
+          .select(selectedFields)
+          .from(emailMessages)
+          .where(inArray(emailMessages.id, ids))
+      : []).map((row) => [row.id, row]));
+    const rows = ids.flatMap((id) => byId.get(id) ?? []);
     const [trackingMap, responseInternalDomains, knownSenders] = await Promise.all([
       computeTracking(rows, {
         personId: q.personId,
@@ -276,7 +294,7 @@ router.get(
             trackingLastOpenedAt: null,
           };
     });
-    res.json({ data, pagination: { page, limit, total: Number(total) } });
+    res.json({ data, pagination: { page, limit, total } });
   }),
 );
 
