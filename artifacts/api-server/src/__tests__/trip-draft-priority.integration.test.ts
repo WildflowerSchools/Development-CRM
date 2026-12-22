@@ -160,6 +160,11 @@ afterAll(async () => {
 }, 60_000);
 
 describe.skipIf(!HAS_DB)("trip CRM draft priority gate", () => {
+  it("runs pooled connections without JIT, which costs seconds per calendar query", async () => {
+    const { rows } = await schema.pool.query("SHOW jit");
+    expect(rows).toEqual([{ jit: "off" }]);
+  });
+
   it("classifies only authorized trip-window events without changing availability or bookings", async () => {
     const ids = ["private", "unrelated", "spam", "flight", "outside", "crm"].map((kind) => `${RUN}_display_${kind}`);
     const emailId = `${RUN}_display_email`;
@@ -183,6 +188,18 @@ describe.skipIf(!HAS_DB)("trip CRM draft priority gate", () => {
         expect(response.status).toBe(200);
         return response.json();
       };
+      // The list derives the same availability as the detail, one trip at a time.
+      const listed = async () => {
+        const response = await fetch(`${baseUrl}/api/trips?travelerUserId=${USER_ID}`);
+        expect(response.status).toBe(200);
+        const { data } = await response.json();
+        return Object.fromEntries(data.map((trip: { id: string; scheduledMinutes: number }) => [trip.id, trip.scheduledMinutes]));
+      };
+      await schema.db.insert(schema.tripPlans).values({
+        id: `${TRIP_ID}_next`, travelerUserId: USER_ID, createdByUserId: USER_ID,
+        travelStartsAt: new Date("2026-10-02T14:00:00Z"), travelEndsAt: new Date("2026-10-02T22:00:00Z"),
+      });
+      expect(await listed()).toEqual({ [TRIP_ID]: 300, [`${TRIP_ID}_next`]: 60 });
       const owner = await read();
       expect(owner.calendarEvents.map((e: { id: string }) => e.id)).not.toContain(ids[2]);
       expect(owner.calendarEvents.map((e: { id: string }) => e.id)).not.toContain(ids[4]);
@@ -199,8 +216,10 @@ describe.skipIf(!HAS_DB)("trip CRM draft priority gate", () => {
       const teammate = await read();
       expect(teammate.calendarEvents.map((e: { id: string }) => e.id)).not.toContain(ids[0]);
       expect(teammate.scheduledMinutes).toBe(240);
+      expect(await listed()).toEqual({ [TRIP_ID]: 240, [`${TRIP_ID}_next`]: 60 });
     } finally {
       auth.current = { id: USER_ID, role: "team_member" };
+      await schema.db.delete(schema.tripPlans).where(inArrayFn(schema.tripPlans.id, [`${TRIP_ID}_next`]));
       await schema.db.delete(schema.calendarEvents).where(inArrayFn(schema.calendarEvents.id, ids));
       await schema.db.delete(schema.emails).where(inArrayFn(schema.emails.id, [emailId]));
     }

@@ -422,7 +422,7 @@ export default function MeetingsPage() {
               Upcoming
             </div>
             <div className="mt-1 text-2xl font-semibold">
-              {futureRows.length}
+              {future.data ? futureRows.length : "—"}
             </div>
           </CardContent>
         </Card>
@@ -432,7 +432,7 @@ export default function MeetingsPage() {
               Past 60 days missing notes
             </div>
             <div className="mt-1 text-2xl font-semibold text-destructive">
-              {missingNotes}
+              {history.data ? missingNotes : "—"}
             </div>
           </CardContent>
         </Card>
@@ -442,7 +442,7 @@ export default function MeetingsPage() {
               Past 60 days missing next steps
             </div>
             <div className="mt-1 text-2xl font-semibold text-amber-700 dark:text-amber-300">
-              {missingNextSteps}
+              {history.data ? missingNextSteps : "—"}
             </div>
           </CardContent>
         </Card>

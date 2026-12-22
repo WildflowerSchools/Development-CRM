@@ -417,11 +417,49 @@ function newTripCandidate(tripId: string) {
   )`;
 }
 
+/**
+ * Trip headers with availability. One query covers every trip and reads only the
+ * fields availability needs: the full event projection (attendees, note links)
+ * is expensive, and running it once per trip exhausted the connection pool.
+ */
+async function tripSummaries(trips: TripPlan[], callerId: string) {
+  if (!trips.length) return [];
+  const events = await db
+    .select({
+      tripId: tripPlans.id,
+      startAt: calendarEvents.startAt,
+      endAt: calendarEvents.endAt,
+      status: calendarEvents.status,
+      transparency: calendarEvents.transparency,
+    })
+    .from(tripPlans)
+    .innerJoin(
+      calendarEvents,
+      and(
+        eq(calendarEvents.calendarUserId, tripPlans.travelerUserId),
+        calendarEventVisibleToCaller(callerId),
+        lt(calendarEvents.startAt, tripPlans.travelEndsAt),
+        gt(
+          sql`coalesce(${calendarEvents.endAt}, ${calendarEvents.startAt})`,
+          tripPlans.travelStartsAt,
+        ),
+      ),
+    )
+    .where(inArray(tripPlans.id, trips.map((trip) => trip.id)));
+  return trips.map((trip) => ({
+    ...trip,
+    ...tripAvailability(
+      trip,
+      events.filter(
+        (event) => event.tripId === trip.id && event.status !== "cancelled",
+      ),
+    ),
+  }));
+}
+
 async function tripSummary(trip: TripPlan, callerId: string) {
-  const events = (await loadTripEvents(trip, callerId)).filter(
-    (event) => event.status !== "cancelled",
-  );
-  return { ...trip, ...tripAvailability(trip, events) };
+  const [summary] = await tripSummaries([trip], callerId);
+  return summary!;
 }
 
 export async function loadTripTravelMessages(trip: TripPlan, callerId: string, readOnly = false) {
@@ -937,7 +975,7 @@ router.get(
       .where(filters.length ? and(...filters) : undefined)
       .orderBy(asc(tripPlans.travelStartsAt));
     res.json({
-      data: await Promise.all(rows.map((row) => tripSummary(row, caller.id))),
+      data: await tripSummaries(rows, caller.id),
     });
   }),
 );

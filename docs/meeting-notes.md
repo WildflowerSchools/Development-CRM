@@ -237,7 +237,13 @@ three-second statement / one-second lock limits, released before AI begins.
 Profile/reference reads also finish before AI; no DB transaction spans provider
 waiting. Owner resolution after generation is sequential and deduplicated.
 The shared database pool has a five-second acquisition limit, including waiting
-for a free connection, instead of unbounded waits under saturation.
+for a free connection, instead of unbounded waits under saturation. Its
+connections turn Postgres JIT off: compiling the calendar-event list queries took
+4-10 seconds per run and saturated the pool (Dec 22, 2026).
+
+`GET /calendar-events` picks the page's event ids first and only then loads the full
+projection for those rows, on one connection at a time. Apply exactly one meeting
+inclusion rule per request; each one checks attendees for every candidate row.
 
 The workspace keeps server error text below the notes after the pending button
 resets. Unsaved sources and existing proposals remain intact. Optional dictation

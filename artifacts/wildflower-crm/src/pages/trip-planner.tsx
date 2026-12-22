@@ -1637,7 +1637,12 @@ export default function TripPlannerPage() {
                 </div>
               </div>
             ))}
-            {!trips.isLoading && filteredTrips.length === 0 ? (
+            {trips.isError && !trips.data ? (
+              <p className="text-sm text-destructive">
+                Trips could not be loaded. Refresh the page to try again.
+              </p>
+            ) : null}
+            {trips.data && filteredTrips.length === 0 ? (
               <p className="text-sm text-muted-foreground">
                 No {period} trips.
               </p>

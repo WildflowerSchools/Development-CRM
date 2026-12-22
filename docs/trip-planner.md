@@ -156,6 +156,9 @@ overlap was not reproduced and no conference linkage was changed.
   provider thread/event facts.
 - Travel bookings are likewise derived response data rather than stored trip
   state, so Gmail and Google Calendar remain authoritative.
+- The trip list derives availability for all trips in one query of busy times.
+  Never load the full calendar-event projection per trip there: that exhausted
+  the connection pool and failed the page (Dec 22, 2026).
 - `trip_plans.notes` is the shared, editable trip scratchpad.
 - `trip_plan_comments` is an append-only team discussion with an author and
   timestamp on every comment; it never overwrites the scratchpad.
