@@ -6,7 +6,6 @@ import {
   households,
   organizations,
   opportunitiesAndPledges,
-  pledgeAllocations,
   giftsAndPayments,
   giftAllocations,
   fiscalYears,
@@ -24,7 +23,6 @@ import { requireAuth } from "../middlewares/requireAuth";
 import { asyncHandler, notFound } from "../lib/helpers";
 import { personDisplayNameSql as personNameSqlFor } from "../lib/personNameSql";
 import { deriveGiftTypeExpr } from "../lib/giftTypeDerived";
-import { effectiveProjectedCloseDateSql } from "../lib/effectiveProjectedCloseDate";
 import {
   combineForecastMetrics,
   getForecastDiagnostics,
@@ -119,12 +117,7 @@ type FundraisingCategory = "revenue" | "loan_capital";
 
 // loan_or_grant → legacy bucket string, one helper per source table.
 const giftCategorySql = sql<string>`CASE WHEN ${giftsAndPayments.loanOrGrant} = 'loan' THEN 'loan_capital' ELSE 'revenue' END`;
-const oppCategorySql = sql<string>`CASE WHEN ${opportunitiesAndPledges.loanOrGrant} = 'loan' THEN 'loan_capital' ELSE 'revenue' END`;
 const goalCategorySql = sql<string>`CASE WHEN ${fiscalYearEntityGoals.loanOrGrant} = 'loan' THEN 'loan_capital' ELSE 'revenue' END`;
-const effectiveCloseDateExpr = effectiveProjectedCloseDateSql(
-  opportunitiesAndPledges.projectedCloseDate,
-  opportunitiesAndPledges.projectedCloseMonthsOut,
-);
 
 function isFundraisingCategory(v: unknown): v is FundraisingCategory {
   return v === "revenue" || v === "loan_capital";
@@ -154,13 +147,7 @@ function currencyScale(value: string | null): string | null {
 // drop the direct share. This must NEVER be applied to opportunity-status or
 // pledge paid-amount derivation (those keep summing ALL allocations so cash_in
 // still fires on full reimbursement).
-// Task #788 per-model null handling: on a COST-REIMBURSEMENT pledge an
-// allocation with NULL reimbursement_type is un-planned — excluded from goal
-// credit (and surfaced as a planning gap on the detail) instead of counted by
-// default. Fixed commitments keep today's rule (untagged counts). Every query
-// using this predicate joins opportunities_and_pledges, so the header model
-// column is always in scope.
-const pledgeAllocCountsTowardGoal = sql`(${pledgeAllocations.reimbursementType} IS DISTINCT FROM 'direct' AND NOT (${opportunitiesAndPledges.disbursementModel} = 'cost_reimbursement' AND ${pledgeAllocations.reimbursementType} IS NULL))`;
+// Pledge lines apply the same rule in lib/goalForecast.ts.
 const giftAllocCountsTowardGoal = sql`${giftAllocations.reimbursementType} IS DISTINCT FROM 'direct'`;
 
 type EvidenceLevelTotals = {
@@ -217,6 +204,8 @@ async function fyMetricsFor(fy: FyDescriptor, entityIds?: string[]) {
       committedByEvidenceLevel: byLevel.revenue,
       openPipelineAsk: sharedMetric.revenue.openAsk,
       openPipelineWeighted: sharedMetric.revenue.openWeighted,
+      openFundNotDecidedAsk: sharedMetric.revenue.openFundNotDecidedAsk,
+      openFundNotDecidedWeighted: sharedMetric.revenue.openFundNotDecidedWeighted,
       committed: sharedMetric.revenue.committed,
       committedWeighted: sharedMetric.revenue.committedWeighted,
       received: sharedMetric.revenue.received,
@@ -228,6 +217,8 @@ async function fyMetricsFor(fy: FyDescriptor, entityIds?: string[]) {
       committedByEvidenceLevel: byLevel.loan_capital,
       openPipelineAsk: sharedMetric.loan_capital.openAsk,
       openPipelineWeighted: sharedMetric.loan_capital.openWeighted,
+      openFundNotDecidedAsk: sharedMetric.loan_capital.openFundNotDecidedAsk,
+      openFundNotDecidedWeighted: sharedMetric.loan_capital.openFundNotDecidedWeighted,
       committed: sharedMetric.loan_capital.committed,
       committedWeighted: sharedMetric.loan_capital.committedWeighted,
       received: sharedMetric.loan_capital.received,
@@ -440,7 +431,7 @@ router.get(
       endDate: fyRow.endDate,
     };
 
-    const [receivedRows, openRows] = await Promise.all([
+    const [receivedRows, forecast] = await Promise.all([
       db
         .select({
           allocationId: giftAllocations.id,
@@ -481,50 +472,43 @@ router.get(
           ),
         )
         .orderBy(desc(giftsAndPayments.dateReceived)),
-      db
-        .select({
-          allocationId: pledgeAllocations.id,
-          subAmount: sql<string>`${pledgeAllocations.subAmount}::text`,
-          weightedAmount: sql<string>`(${pledgeAllocations.subAmount} * ${opportunitiesAndPledges.winProbability})::text`,
-          category: oppCategorySql,
-          allocationStatus: sql<string | null>`${pledgeAllocations.status}::text`,
-          entityId: pledgeAllocations.entityId,
-          intendedUsage: sql<string | null>`${pledgeAllocations.intendedUsage}::text`,
-          fundableProjectId: pledgeAllocations.fundableProjectId,
-          opportunityId: pledgeAllocations.pledgeOrOpportunityId,
-          opportunityName: opportunitiesAndPledges.name,
-          opportunityStage: sql<string | null>`${opportunitiesAndPledges.stage}::text`,
-          winProbability: sql<string | null>`${opportunitiesAndPledges.winProbability}::text`,
-          projectedCloseDate: sql<string | null>`${effectiveCloseDateExpr}::text`,
-          projectedCloseMonthsOut: opportunitiesAndPledges.projectedCloseMonthsOut,
-          organizationId: opportunitiesAndPledges.organizationId,
-          organizationName: maskNameSql(organizations.name, organizations.anonymous, organizations.ownerUserId, getViewer(req)),
-          householdId: opportunitiesAndPledges.householdId,
-          householdName: households.name,
-          individualGiverPersonId: opportunitiesAndPledges.individualGiverPersonId,
-          individualGiverPersonName: maskNameSql(personDisplayNameSql, people.anonymous, people.ownerUserId, getViewer(req)),
-          organizationPriority: organizations.priority,
-          individualGiverPersonPriority: people.priority,
-        })
-        .from(pledgeAllocations)
-        .innerJoin(
-          opportunitiesAndPledges,
-          eq(opportunitiesAndPledges.id, pledgeAllocations.pledgeOrOpportunityId),
-        )
-        .leftJoin(organizations, eq(organizations.id, opportunitiesAndPledges.organizationId))
-        .leftJoin(households, eq(households.id, opportunitiesAndPledges.householdId))
-        .leftJoin(people, eq(people.id, opportunitiesAndPledges.individualGiverPersonId))
-        .where(
-          and(
-            eq(opportunitiesAndPledges.status, "open"),
-            isNull(opportunitiesAndPledges.archivedAt),
-            eq(pledgeAllocations.grantYear, fyId),
-            pledgeAllocCountsTowardGoal,
-            entityIdParam ? eq(pledgeAllocations.entityId, entityIdParam) : undefined,
-          ),
-        )
-        .orderBy(desc(effectiveCloseDateExpr)),
+      // The open pipeline comes from the shared forecast, so the drill-down
+      // always agrees with the dashboard tile it explains.
+      getGoalForecast({
+        fiscalYearId: fyId,
+        entityIds: entityIdParam ? [entityIdParam] : [],
+        viewer: getViewer(req),
+      }),
     ]);
+
+    const openRows = forecast.openRows
+      .map((row) => ({
+        allocationId: row.allocationIds[0] ?? row.rowId,
+        subAmount: row.amount,
+        weightedAmount: row.weightedAmount ?? "0",
+        category: row.category,
+        entityId: row.entityId,
+        intendedUsage: row.intendedUsage,
+        fundableProjectId: row.fundableProjectId,
+        opportunityId: row.opportunityId,
+        opportunityName: row.opportunityName,
+        opportunityStage: row.opportunityStage,
+        winProbability: row.winProbability,
+        projectedCloseDate: row.projectedCloseDate,
+        projectedCloseMonthsOut: row.projectedCloseMonthsOut,
+        organizationId: row.organizationId,
+        organizationName: row.organizationName,
+        householdId: row.householdId,
+        householdName: row.householdName,
+        individualGiverPersonId: row.individualGiverPersonId,
+        individualGiverPersonName: row.individualGiverPersonName,
+        organizationPriority: row.organizationPriority,
+        individualGiverPersonPriority: row.individualGiverPersonPriority,
+      }))
+      // Latest expected close first; undated rows lead, as before.
+      .sort((a, b) =>
+        (b.projectedCloseDate ?? "9999").localeCompare(a.projectedCloseDate ?? "9999"),
+      );
 
     // Sum at the API edge so the page header totals always agree with the
     // visible rows (and match the Dashboard tile numbers — same SQL).
@@ -558,6 +542,8 @@ router.get(
             open as Array<{ subAmount: string; weightedAmount: string }>,
             "weightedAmount",
           ),
+          fundNotDecidedAsk: forecast.metrics[cat].openFundNotDecidedAsk,
+          fundNotDecidedWeighted: forecast.metrics[cat].openFundNotDecidedWeighted,
           rows: open,
         },
       };

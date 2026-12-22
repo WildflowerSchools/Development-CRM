@@ -972,6 +972,7 @@ function OppView({ opp }: { opp: OpportunityOrPledgeDetail }) {
                 id: allocation.id,
                 pledgeOrOpportunityId: opp.id,
                 subAmount: allocation.amount,
+                entityId: allocation.entityId,
                 conditional: allocation.conditional
                   ? "conditional_unspecified"
                   : "unconditional",
@@ -1556,6 +1557,7 @@ function OppView({ opp }: { opp: OpportunityOrPledgeDetail }) {
                   allocations={opp.allocations ?? []}
                   totalAmount={targetAmount}
                   scheduleCount={(opp.expectedPayments ?? []).length}
+                  defaultUsage={opp.status === "open" ? undefined : "gen_ops"}
                   reimbursablePrompt={
                     opp.disbursementModel === "cost_reimbursement"
                   }

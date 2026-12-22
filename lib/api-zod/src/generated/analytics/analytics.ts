@@ -56,8 +56,10 @@ export const GetDashboardSummaryResponse = zod.object({
   "formalAgreement": zod.string(),
   "notRecorded": zod.string()
 }).optional().describe('The committed (unpaid pledge) amount split by the strength of the evidence behind each commitment. Adds up to committed.'),
-  "openPipelineAsk": zod.string().describe('SUM(pledge_allocations.sub_amount) for status=\'open\', NON-write-off opps (of this category) with grant_year = this FY.'),
+  "openPipelineAsk": zod.string().describe('SUM(pledge_allocations.sub_amount) for status=\'open\', NON-write-off opps (of this category) with grant_year = this FY, plus open opps with no fund and no fiscal year whose expected close falls in this FY (the whole ask when there is no allocation).'),
   "openPipelineWeighted": zod.string().describe('SUM(pledge_allocations.sub_amount × parent.win_probability) for status=\'open\', NON-write-off, unarchived opps (of this category) with grant_year = this FY.'),
+  "openFundNotDecidedAsk": zod.string().describe('Ask total of open opportunities whose fund is not decided. Part of the open total when no entity filter is on; excluded from it, and reported only here, when one is.'),
+  "openFundNotDecidedWeighted": zod.string().describe('openFundNotDecidedAsk weighted by win probability.'),
   "committed": zod.string().describe('Per-pledge UNPAID remainder (at face value) for status=\'pledge\', NON-write-off, unarchived opps (of this category) with grant_year = this FY. Disjoint from openPipelineWeighted (status=\'open\' only).'),
   "committedWeighted": zod.string().describe('Per-pledge UNPAID remainder discounted by the pledge\'s current win_probability for status=\'pledge\', NON-write-off, unarchived opps of this category with grant_year = this FY. The projection tile uses THIS, not the raw 100% committed.'),
   "received": zod.string().describe('SUM(gift_allocations.sub_amount) for allocations of this category with grant_year = this FY (loan_capital = loan_fund_investment gifts; revenue = everything else).'),
@@ -72,8 +74,10 @@ export const GetDashboardSummaryResponse = zod.object({
   "formalAgreement": zod.string(),
   "notRecorded": zod.string()
 }).optional().describe('The committed (unpaid pledge) amount split by the strength of the evidence behind each commitment. Adds up to committed.'),
-  "openPipelineAsk": zod.string().describe('SUM(pledge_allocations.sub_amount) for status=\'open\', NON-write-off opps (of this category) with grant_year = this FY.'),
+  "openPipelineAsk": zod.string().describe('SUM(pledge_allocations.sub_amount) for status=\'open\', NON-write-off opps (of this category) with grant_year = this FY, plus open opps with no fund and no fiscal year whose expected close falls in this FY (the whole ask when there is no allocation).'),
   "openPipelineWeighted": zod.string().describe('SUM(pledge_allocations.sub_amount × parent.win_probability) for status=\'open\', NON-write-off, unarchived opps (of this category) with grant_year = this FY.'),
+  "openFundNotDecidedAsk": zod.string().describe('Ask total of open opportunities whose fund is not decided. Part of the open total when no entity filter is on; excluded from it, and reported only here, when one is.'),
+  "openFundNotDecidedWeighted": zod.string().describe('openFundNotDecidedAsk weighted by win probability.'),
   "committed": zod.string().describe('Per-pledge UNPAID remainder (at face value) for status=\'pledge\', NON-write-off, unarchived opps (of this category) with grant_year = this FY. Disjoint from openPipelineWeighted (status=\'open\' only).'),
   "committedWeighted": zod.string().describe('Per-pledge UNPAID remainder discounted by the pledge\'s current win_probability for status=\'pledge\', NON-write-off, unarchived opps of this category with grant_year = this FY. The projection tile uses THIS, not the raw 100% committed.'),
   "received": zod.string().describe('SUM(gift_allocations.sub_amount) for allocations of this category with grant_year = this FY (loan_capital = loan_fund_investment gifts; revenue = everything else).'),
@@ -230,7 +234,7 @@ export const GetProjectionsByFyEntityResponse = zod.object({
   "allocationId": zod.string().nullish(),
   "grantYear": zod.string().nullish(),
   "entityId": zod.string().nullish(),
-  "reasons": zod.array(zod.enum(['missing_amount', 'missing_fiscal_year', 'missing_recipient', 'missing_reimbursement_type', 'no_allocations', 'unused_capacity', 'direct_reimbursement_excluded', 'zero_weight_early_prospect'])),
+  "reasons": zod.array(zod.enum(['missing_amount', 'missing_fiscal_year', 'missing_recipient', 'fund_not_decided', 'missing_reimbursement_type', 'no_allocations', 'unused_capacity', 'direct_reimbursement_excluded', 'zero_weight_early_prospect'])),
   "message": zod.string().nullish().describe('Additional scope-aware explanation, including when a known-year amount is included in all-recipient totals but omitted from a selected-recipient forecast because its recipient is missing.')
 }))
 })
@@ -287,6 +291,8 @@ export const GetFiscalYearBreakdownResponse = zod.object({
 }).describe('A single gift_allocation row booked to the FY\'s grant_year, denormalized with parent gift + donor info.'))
 }),
   "openPipeline": zod.object({
+  "fundNotDecidedAsk": zod.string().describe('Open money whose fund is not decided; in totalAsk only when no entity filter is on.'),
+  "fundNotDecidedWeighted": zod.string(),
   "totalAsk": zod.string().describe('SUM(sub_amount) across the rows (numeric string).'),
   "totalWeighted": zod.string().describe('SUM(weightedAmount) across the rows (numeric string).'),
   "rows": zod.array(zod.object({
@@ -294,7 +300,6 @@ export const GetFiscalYearBreakdownResponse = zod.object({
   "subAmount": zod.string().describe('pledge_allocations.sub_amount (numeric string).'),
   "weightedAmount": zod.string().describe('sub_amount × COALESCE(parent.win_probability, 1) (numeric string).'),
   "category": zod.enum(['revenue', 'loan_capital']).optional().describe('Analytics/track TOKEN vocabulary only (revenue vs loan-capital track).\nUsed as a derived bucket label on analytics rows and as a filter token;\nevery value is derived server-side from the authoritative `loan_or_grant`\nflag (loan → `loan_capital`, grant → `revenue`). The legacy persisted\ncolumns of the same name are @deprecated and no longer written or\nreturned.\n'),
-  "allocationStatus": zod.string().nullish(),
   "entityId": zod.string().nullish(),
   "intendedUsage": zod.string().nullish(),
   "fundableProjectId": zod.string().nullish(),
@@ -312,7 +317,7 @@ export const GetFiscalYearBreakdownResponse = zod.object({
   "individualGiverPersonName": zod.string().nullish(),
   "organizationPriority": zod.union([zod.enum(['top', 'high', 'medium', 'low']).describe('Manual overall assessment of the strongest prospects for future giving, considering capacity, connection, enthusiasm, and organizational fit. Blank means not assessed.'),zod.null()]).optional(),
   "individualGiverPersonPriority": zod.union([zod.enum(['top', 'high', 'medium', 'low']).describe('Manual overall assessment of the strongest prospects for future giving, considering capacity, connection, enthusiasm, and organizational fit. Blank means not assessed.'),zod.null()]).optional()
-}).describe('A single pledge_allocation row on an open opportunity for the FY\'s grant_year, denormalized with parent opp + donor info.'))
+}).describe('One line of open pipeline in the FY: a pledge_allocation row, or the whole ask of an opportunity with no allocation (its allocationId is then a placeholder, not a pledge_allocations.id), denormalized with parent opp + donor info.'))
 })
 }).describe('Per-category (revenue OR loan_capital) supporting detail for one FY.'),
   "loanCapital": zod.object({
@@ -343,6 +348,8 @@ export const GetFiscalYearBreakdownResponse = zod.object({
 }).describe('A single gift_allocation row booked to the FY\'s grant_year, denormalized with parent gift + donor info.'))
 }),
   "openPipeline": zod.object({
+  "fundNotDecidedAsk": zod.string().describe('Open money whose fund is not decided; in totalAsk only when no entity filter is on.'),
+  "fundNotDecidedWeighted": zod.string(),
   "totalAsk": zod.string().describe('SUM(sub_amount) across the rows (numeric string).'),
   "totalWeighted": zod.string().describe('SUM(weightedAmount) across the rows (numeric string).'),
   "rows": zod.array(zod.object({
@@ -350,7 +357,6 @@ export const GetFiscalYearBreakdownResponse = zod.object({
   "subAmount": zod.string().describe('pledge_allocations.sub_amount (numeric string).'),
   "weightedAmount": zod.string().describe('sub_amount × COALESCE(parent.win_probability, 1) (numeric string).'),
   "category": zod.enum(['revenue', 'loan_capital']).optional().describe('Analytics/track TOKEN vocabulary only (revenue vs loan-capital track).\nUsed as a derived bucket label on analytics rows and as a filter token;\nevery value is derived server-side from the authoritative `loan_or_grant`\nflag (loan → `loan_capital`, grant → `revenue`). The legacy persisted\ncolumns of the same name are @deprecated and no longer written or\nreturned.\n'),
-  "allocationStatus": zod.string().nullish(),
   "entityId": zod.string().nullish(),
   "intendedUsage": zod.string().nullish(),
   "fundableProjectId": zod.string().nullish(),
@@ -368,7 +374,7 @@ export const GetFiscalYearBreakdownResponse = zod.object({
   "individualGiverPersonName": zod.string().nullish(),
   "organizationPriority": zod.union([zod.enum(['top', 'high', 'medium', 'low']).describe('Manual overall assessment of the strongest prospects for future giving, considering capacity, connection, enthusiasm, and organizational fit. Blank means not assessed.'),zod.null()]).optional(),
   "individualGiverPersonPriority": zod.union([zod.enum(['top', 'high', 'medium', 'low']).describe('Manual overall assessment of the strongest prospects for future giving, considering capacity, connection, enthusiasm, and organizational fit. Blank means not assessed.'),zod.null()]).optional()
-}).describe('A single pledge_allocation row on an open opportunity for the FY\'s grant_year, denormalized with parent opp + donor info.'))
+}).describe('One line of open pipeline in the FY: a pledge_allocation row, or the whole ask of an opportunity with no allocation (its allocationId is then a placeholder, not a pledge_allocations.id), denormalized with parent opp + donor info.'))
 })
 }).describe('Per-category (revenue OR loan_capital) supporting detail for one FY.')
 }).describe('Supporting detail for a single FY\'s dashboard money tiles, split into the two\nparallel tracks (`revenue` and `loanCapital`). Within each category `received`\npowers the "Received" tile (gift_allocations summed); `openPipeline` powers\nboth the "Open asks" tile (totalAsk) and the "Weighted asks" tile (totalWeighted).\n')
@@ -414,6 +420,8 @@ export const GetFiscalYearReportResponse = zod.object({
   "committedWeighted": zod.string().describe('SUM of committed rows\' weightedAmount (remainder × win_probability) — the dashboard bar\'s Committed segment.'),
   "openAsk": zod.string().describe('SUM of open rows\' amount (ask).'),
   "openWeighted": zod.string().describe('SUM of open rows\' weightedAmount — the dashboard bar\'s Weighted open pipeline segment.'),
+  "openFundNotDecidedAsk": zod.string().describe('Ask total of open opportunities whose fund is not decided. Part of the open total when no entity filter is on; excluded from it, and reported only here, when one is.'),
+  "openFundNotDecidedWeighted": zod.string().describe('openFundNotDecidedAsk weighted by win probability.'),
   "weightedProjection": zod.string().describe('received + committedWeighted + openWeighted — matches the dashboard bar\'s projection.'),
   "goalGap": zod.string().nullable().describe('Non-negative goal less weightedProjection; null if no goal is set.'),
   "goal": zod.string().nullable().describe('Fundraising goal for the FY + track; null if not set.')
@@ -476,6 +484,8 @@ export const GetFiscalYearReportResponse = zod.object({
   "committedWeighted": zod.string().describe('SUM of committed rows\' weightedAmount (remainder × win_probability) — the dashboard bar\'s Committed segment.'),
   "openAsk": zod.string().describe('SUM of open rows\' amount (ask).'),
   "openWeighted": zod.string().describe('SUM of open rows\' weightedAmount — the dashboard bar\'s Weighted open pipeline segment.'),
+  "openFundNotDecidedAsk": zod.string().describe('Ask total of open opportunities whose fund is not decided. Part of the open total when no entity filter is on; excluded from it, and reported only here, when one is.'),
+  "openFundNotDecidedWeighted": zod.string().describe('openFundNotDecidedAsk weighted by win probability.'),
   "weightedProjection": zod.string().describe('received + committedWeighted + openWeighted — matches the dashboard bar\'s projection.'),
   "goalGap": zod.string().nullable().describe('Non-negative goal less weightedProjection; null if no goal is set.'),
   "goal": zod.string().nullable().describe('Fundraising goal for the FY + track; null if not set.')

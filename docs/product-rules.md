@@ -84,6 +84,13 @@ short list. Add a rule here, with its date, when the owner decides one.
   pledge carries its share. (Dec 22, 2026)
   The fiscal year report shows it per row; an unpaid pledge leaves out what its
   payments already carry.
+- **Opportunities before the purpose is known**: an open opportunity with no
+  allocation, or whose allocation has neither a fund nor a fiscal year, counts
+  in the pipeline in the fiscal year of its expected close, as "Fund not
+  decided". A rolling close date moves that year with it. With a fund filter on,
+  undecided money is shown beside the totals, not in them. Every allocation
+  needs a fund before a pledge is finalized. New allocations on an open
+  opportunity don't start with a guessed purpose. (Dec 22, 2026)
 - Recoding historical allocations is always a separate, careful step.
 - See [`crm-to-accounting-workflow.md`](crm-to-accounting-workflow.md) and
   [`funding-arrivals-current-status.md`](funding-arrivals-current-status.md).

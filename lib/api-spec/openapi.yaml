@@ -16477,6 +16477,8 @@ components:
         [
           openPipelineAsk,
           openPipelineWeighted,
+          openFundNotDecidedAsk,
+          openFundNotDecidedWeighted,
           committed,
           committedWeighted,
           received,
@@ -16494,13 +16496,20 @@ components:
         openPipelineAsk:
           {
             type: string,
-            description: "SUM(pledge_allocations.sub_amount) for status='open', NON-write-off opps (of this category) with grant_year = this FY.",
+            description: "SUM(pledge_allocations.sub_amount) for status='open', NON-write-off opps (of this category) with grant_year = this FY, plus open opps with no fund and no fiscal year whose expected close falls in this FY (the whole ask when there is no allocation).",
           }
         openPipelineWeighted:
           {
             type: string,
             description: "SUM(pledge_allocations.sub_amount × parent.win_probability) for status='open', NON-write-off, unarchived opps (of this category) with grant_year = this FY.",
           }
+        openFundNotDecidedAsk:
+          {
+            type: string,
+            description: "Ask total of open opportunities whose fund is not decided. Part of the open total when no entity filter is on; excluded from it, and reported only here, when one is.",
+          }
+        openFundNotDecidedWeighted:
+          { type: string, description: "openFundNotDecidedAsk weighted by win probability." }
         committed:
           {
             type: string,
@@ -16700,6 +16709,7 @@ components:
         - missing_amount
         - missing_fiscal_year
         - missing_recipient
+        - fund_not_decided
         - missing_reimbursement_type
         - no_allocations
         - unused_capacity
@@ -16971,7 +16981,7 @@ components:
     FiscalYearOpenRow:
       type: object
       required: [allocationId, subAmount, weightedAmount, opportunityId]
-      description: "A single pledge_allocation row on an open opportunity for the FY's grant_year, denormalized with parent opp + donor info."
+      description: "One line of open pipeline in the FY: a pledge_allocation row, or the whole ask of an opportunity with no allocation (its allocationId is then a placeholder, not a pledge_allocations.id), denormalized with parent opp + donor info."
       properties:
         allocationId: { type: string }
         subAmount:
@@ -16985,7 +16995,6 @@ components:
             description: "sub_amount × COALESCE(parent.win_probability, 1) (numeric string).",
           }
         category: { $ref: "#/components/schemas/FundraisingCategory" }
-        allocationStatus: { type: string, nullable: true }
         entityId: { type: string, nullable: true }
         intendedUsage: { type: string, nullable: true }
         fundableProjectId: { type: string, nullable: true }
@@ -17055,8 +17064,11 @@ components:
               }
         openPipeline:
           type: object
-          required: [totalAsk, totalWeighted, rows]
+          required: [totalAsk, totalWeighted, fundNotDecidedAsk, fundNotDecidedWeighted, rows]
           properties:
+            fundNotDecidedAsk:
+              { type: string, description: "Open money whose fund is not decided; in totalAsk only when no entity filter is on." }
+            fundNotDecidedWeighted: { type: string }
             totalAsk:
               {
                 type: string,
@@ -17233,6 +17245,8 @@ components:
           committedWeighted,
           openAsk,
           openWeighted,
+          openFundNotDecidedAsk,
+          openFundNotDecidedWeighted,
           weightedProjection,
           goalGap,
           goal,
@@ -17260,6 +17274,13 @@ components:
             type: string,
             description: "SUM of open rows' weightedAmount — the dashboard bar's Weighted open pipeline segment.",
           }
+        openFundNotDecidedAsk:
+          {
+            type: string,
+            description: "Ask total of open opportunities whose fund is not decided. Part of the open total when no entity filter is on; excluded from it, and reported only here, when one is.",
+          }
+        openFundNotDecidedWeighted:
+          { type: string, description: "openFundNotDecidedAsk weighted by win probability." }
         weightedProjection:
           {
             type: string,

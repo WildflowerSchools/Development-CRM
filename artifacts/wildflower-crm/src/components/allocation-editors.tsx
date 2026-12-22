@@ -712,6 +712,8 @@ type PledgeFormState = RestrictionAxisState & {
 
 interface AllocationDefaults {
   currentFiscalYearId: string;
+  /** Purpose a new allocation starts with; omitted = left for the user. */
+  intendedUsage?: IntendedUsage;
 }
 
 export function pledgeStateFrom(a: PledgeAllocation | null, defaults?: AllocationDefaults): PledgeFormState {
@@ -721,7 +723,7 @@ export function pledgeStateFrom(a: PledgeAllocation | null, defaults?: Allocatio
     subAmount: a?.subAmount ?? "",
     newExpenseAmount: a?.newExpenseAmount ?? "",
     entityId: a?.entityId ?? "",
-    intendedUsage: a?.intendedUsage ?? (isNew ? "gen_ops" : ""),
+    intendedUsage: a?.intendedUsage ?? (isNew ? (defaults?.intendedUsage ?? "") : ""),
     grantYear: a?.grantYear ?? (isNew ? (defaults?.currentFiscalYearId ?? "") : ""),
     regionIds: a?.regionIds ?? [],
     reimbursementType: a?.reimbursementType ?? "",
@@ -743,6 +745,7 @@ function PledgeAllocationDialog({
   initial,
   scheduleCount = 0,
   reimbursablePrompt = false,
+  defaultUsage,
   onClose,
   onSubmit,
   onDelete,
@@ -755,6 +758,7 @@ function PledgeAllocationDialog({
   // payment (one row each, grant year derived server-side per payment date).
   scheduleCount?: number;
   reimbursablePrompt?: boolean;
+  defaultUsage?: IntendedUsage;
   onClose: () => void;
   onSubmit: (
     body: CreatePledgeAllocationBody | UpdatePledgeAllocationBody,
@@ -769,7 +773,7 @@ function PledgeAllocationDialog({
   const schoolNames = useSchoolNameMap();
   const schoolOptions = Array.from(schoolNames, ([value, label]) => ({ value, label }));
   if (initial?.schoolRecipientId && !schoolNames.has(initial.schoolRecipientId)) schoolOptions.push({ value: initial.schoolRecipientId, label: `Current school (${initial.schoolRecipientId})` });
-  const defaults: AllocationDefaults = { currentFiscalYearId };
+  const defaults: AllocationDefaults = { currentFiscalYearId, intendedUsage: defaultUsage };
   const [s, setS] = useState<PledgeFormState>(() => pledgeStateFrom(initial, defaults));
   const [saving, setSaving] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
@@ -1145,6 +1149,7 @@ export function PledgeAllocationsEditor({
   totalAmount = null,
   reimbursablePrompt = false,
   scheduleCount = 0,
+  defaultUsage,
 }: {
   pledgeOrOpportunityId: string;
   allocations: ReadonlyArray<PledgeAllocation>;
@@ -1156,6 +1161,9 @@ export function PledgeAllocationsEditor({
   // Number of scheduled expected payments on this pledge; enables the add
   // dialog's "apply to all scheduled payments" cross-apply option when > 0.
   scheduleCount?: number;
+  // Purpose a new allocation starts with. Leave out on an open opportunity: a
+  // guess recorded before anyone knows the purpose has to be cleaned up later.
+  defaultUsage?: IntendedUsage;
 }) {
   const queryClient = useQueryClient();
   const { toast } = useToast();
@@ -1257,7 +1265,7 @@ export function PledgeAllocationsEditor({
         </p>
       ) : null}
       {allocations.length === 0 ? (
-        <p className="text-sm text-muted-foreground">No allocations.</p>
+        <p className="text-sm text-muted-foreground">{defaultUsage || reimbursablePrompt ? "No allocations." : "No allocations yet. The full ask counts in the pipeline as \"Fund not decided\", in the fiscal year of the expected close."}</p>
       ) : (
         <AllocationTable headers={PLEDGE_HEADERS} allocated={allocated} total={total}>
           {allocations.map((a) => {

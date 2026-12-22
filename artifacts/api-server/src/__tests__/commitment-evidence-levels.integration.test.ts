@@ -83,6 +83,7 @@ beforeAll(async () => {
     { id: OTHER_USER_ID, clerkId: `clerk_${OTHER_USER_ID}`, email: `${OTHER_USER_ID}@example.org`, role: "team_member", firstName: "Other" },
   ]);
   await db.insert(schema.organizations).values({ id: ORG_ID, name: `Evidence org ${RUN}` });
+  await db.insert(schema.entities).values({ id: `${RUN}_fund`, name: `Fund ${RUN}` });
   await db.insert(schema.opportunitiesAndPledges).values([
     opp(VERBAL_OPP),
     opp(EMAIL_OPP),
@@ -114,6 +115,7 @@ afterAll(async () => {
   await db.delete(schema.pledgeExpectedPayments).where(likeFn(schema.pledgeExpectedPayments.pledgeOrOpportunityId, `${RUN}%`));
   await db.delete(schema.pledgeAllocations).where(likeFn(schema.pledgeAllocations.pledgeOrOpportunityId, `${RUN}%`));
   await db.delete(schema.opportunitiesAndPledges).where(likeFn(schema.opportunitiesAndPledges.id, `${RUN}%`));
+  await db.delete(schema.entities).where(eqFn(schema.entities.id, `${RUN}_fund`));
   await db.delete(schema.organizations).where(eqFn(schema.organizations.id, ORG_ID));
   await db.delete(schema.users).where(likeFn(schema.users.id, `${RUN}%`));
 }, 60_000);
@@ -232,7 +234,7 @@ describe.skipIf(!HAS_DB)("commitment evidence levels", () => {
       grantLetterFilename: "Grant letter.pdf",
       pledgeAmount: "1000.00",
       pledgeCommittedAt: "2026-12-07",
-      allocations: [{ subAmount: "1000.00" }],
+      allocations: [{ subAmount: "1000.00", entityId: `${RUN}_fund` }],
       expectedPayments: [{ pledgeOrOpportunityId: SIGNED_OPP, expectedDate: "2027-01-15", amount: "1000.00" }],
     });
     expect(result.json).toMatchObject({ commitmentEvidenceLevel: "formal_agreement" });

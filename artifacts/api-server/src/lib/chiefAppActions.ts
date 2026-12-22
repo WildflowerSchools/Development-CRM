@@ -55,7 +55,7 @@ export const CHIEF_ACTIONS = {
   record_signed_pledge: {
     roles: everyone, write: true, router: commitmentsRouter, method: "post",
     path: "/opportunities-and-pledges/:id/record-signed-pledge",
-    description: "Record a signed written pledge in one step: grant letter link (e.g. a Google Drive URL) and filename, amount, date, allocations and expected payments. The same rules as the pledge screen apply (totals must balance).",
+    description: "Record a signed written pledge in one step: grant letter link (e.g. a Google Drive URL) and filename, amount, date, allocations and expected payments. The same rules as the pledge screen apply (totals must balance and every allocation needs a fund, entityId).",
     schema: z.object({ id, fields: RecordSignedPledgeBody.strict() }).strict(),
     input: (a) => ({ params: { id: a.id }, body: a.fields }),
   },

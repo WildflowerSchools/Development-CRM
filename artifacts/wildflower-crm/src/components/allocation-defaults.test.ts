@@ -37,9 +37,11 @@ function makeGiftAlloc(overrides: Partial<GiftAllocation> = {}): GiftAllocation 
 }
 
 describe("pledgeStateFrom — add allocation defaults", () => {
-  it("defaults intendedUsage to gen_ops for a new allocation", () => {
-    const state = pledgeStateFrom(null, DEFAULTS);
-    expect(state.intendedUsage).toBe("gen_ops");
+  it("leaves intendedUsage blank for a new allocation unless a default is given", () => {
+    expect(pledgeStateFrom(null, DEFAULTS).intendedUsage).toBe("");
+    expect(
+      pledgeStateFrom(null, { ...DEFAULTS, intendedUsage: "gen_ops" }).intendedUsage,
+    ).toBe("gen_ops");
   });
 
   it("defaults grantYear to the current fiscal year for a new allocation", () => {

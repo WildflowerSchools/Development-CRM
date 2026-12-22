@@ -8,6 +8,7 @@ const HAS_DB =
 const RUN = `signed_pledge_${Date.now()}`;
 const USER_ID = `${RUN}_admin`;
 const ORG_ID = `${RUN}_org`;
+const FUND_ID = `${RUN}_fund`;
 const FROZEN_FY_ID = `${RUN}_frozen_fy`;
 let sequence = 0;
 const nextId = (kind: string) => `${RUN}_${kind}_${++sequence}`;
@@ -58,6 +59,7 @@ function signedPledgeInput(
     allocations: [
       {
         subAmount: "100.00",
+        entityId: FUND_ID,
         conditional: "unconditional",
         notes: "Pledge allocation",
       },
@@ -138,6 +140,7 @@ beforeAll(async () => {
     id: ORG_ID,
     name: `Signed pledge tests ${RUN}`,
   });
+  await db.insert(schema.entities).values({ id: FUND_ID, name: `Fund ${RUN}` });
   await db.insert(schema.fiscalYears).values({
     id: FROZEN_FY_ID,
     label: `Frozen signed pledge ${RUN}`,
@@ -185,6 +188,9 @@ afterAll(async () => {
     .delete(schema.fiscalYears)
     .where(drizzle.eq(schema.fiscalYears.id, FROZEN_FY_ID));
   await db
+    .delete(schema.entities)
+    .where(drizzle.eq(schema.entities.id, FUND_ID));
+  await db
     .delete(schema.organizations)
     .where(drizzle.eq(schema.organizations.id, ORG_ID));
   await db.delete(schema.users).where(drizzle.eq(schema.users.id, USER_ID));
@@ -224,8 +230,14 @@ describe.skipIf(!HAS_DB)("record signed pledge", () => {
     ],
     [
       "allocation total mismatch",
-      signedPledgeInput({ allocations: [{ subAmount: "99.00" }] }),
+      signedPledgeInput({ allocations: [{ subAmount: "99.00", entityId: FUND_ID }] }),
       "allocation_total_mismatch",
+      409,
+    ],
+    [
+      "allocation without a fund",
+      signedPledgeInput({ allocations: [{ subAmount: "100.00" }] }),
+      "allocation_fund_required",
       409,
     ],
     [
@@ -262,6 +274,7 @@ describe.skipIf(!HAS_DB)("record signed pledge", () => {
         allocations: [
           {
             subAmount: "100.00",
+            entityId: FUND_ID,
             conditional: "conditional_unspecified",
             conditions: "",
           },
@@ -332,6 +345,7 @@ describe.skipIf(!HAS_DB)("record signed pledge", () => {
       id: allocationId,
       pledgeOrOpportunityId: id,
       subAmount: "75.00",
+      entityId: FUND_ID,
       grantYear: FROZEN_FY_ID,
       intendedUsage: "project",
       fundableProjectId: null,

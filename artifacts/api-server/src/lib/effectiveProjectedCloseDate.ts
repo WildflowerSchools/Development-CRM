@@ -71,6 +71,14 @@ export function normalizeProjectedCloseTimingWrite<
   return normalized;
 }
 
+/**
+ * The `fiscal_years.id` slug (July to June, named by the ending year) of a date
+ * expression. SQL counterpart of fiscalYearSlugForDate; NULL for a NULL date.
+ */
+export function fiscalYearSlugSql(date: SQLWrapper): SQL<string | null> {
+  return sql<string | null>`('fy' || EXTRACT(YEAR FROM (${date}) + INTERVAL '6 months')::int)`;
+}
+
 /** SQL counterpart of effectiveProjectedCloseDate, evaluated in Chicago. */
 export function effectiveProjectedCloseDateSql(
   projectedCloseDate: SQLWrapper,

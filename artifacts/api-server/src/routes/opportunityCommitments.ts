@@ -218,6 +218,19 @@ async function finalizePledgeInTransaction(
       },
     };
   }
+  // A fund may stay undecided while the opportunity is open, but not once the
+  // money is promised. Only this boundary checks it, so older pledges without a
+  // fund can still be edited.
+  const missingFund = activeAllocations.find((row) => row.entityId == null);
+  if (missingFund) {
+    return {
+      error: {
+        error: "allocation_fund_required",
+        message: "Choose a fund for every allocation before finalizing the pledge.",
+        details: { allocationId: missingFund.id },
+      },
+    };
+  }
   const allocationTotal = activeAllocations.reduce(
     (sum, row) => sum + money(row.subAmount),
     0,

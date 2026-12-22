@@ -24,6 +24,10 @@ vi.mock("@/components/grant-letter-upload", () => ({
   ),
 }));
 
+vi.mock("@workspace/api-client-react", () => ({
+  useListEntities: () => ({ data: [{ id: "fund_1", name: "Example Fund" }] }),
+}));
+
 import {
   SignedPledgeDialog,
   type SignedPledgeSubmission,
@@ -43,6 +47,7 @@ const opportunity = {
     {
       id: "allocation_existing",
       subAmount: "100.00",
+      entityId: "fund_1",
       notes: "Existing restricted coding",
       conditional: "unconditional",
       conditions: null,
@@ -70,6 +75,37 @@ afterEach(() => {
 });
 
 describe("SignedPledgeDialog", () => {
+  it("won't submit an allocation that has no fund", async () => {
+    await act(async () => {
+      root.render(
+        <SignedPledgeDialog
+          opp={{
+            ...opportunity,
+            allocations: [{ ...opportunity.allocations![0]!, entityId: null }],
+          }}
+          open
+          onOpenChange={vi.fn()}
+          onSubmit={vi.fn()}
+        />,
+      );
+    });
+    await act(async () => {
+      document.body
+        .querySelector<HTMLButtonElement>(
+          '[data-testid="upload-signed-pledge-test-document"]',
+        )
+        ?.click();
+    });
+    expect(
+      document.body.querySelector<HTMLElement>('[data-testid="check-funds"]')?.dataset.ok,
+    ).toBe("false");
+    expect(
+      document.body.querySelector<HTMLButtonElement>(
+        '[data-testid="button-submit-signed-pledge"]',
+      )?.disabled,
+    ).toBe(true);
+  });
+
   it("keeps submit disabled until the checklist passes and submits existing row ids", async () => {
     const onSubmit = vi.fn<(submission: SignedPledgeSubmission) => Promise<void>>(
       async () => undefined,
