@@ -855,6 +855,21 @@ describe.skipIf(!HAS_DB)("allocation-grain forecasting regression", () => {
     expectMoney(report.totals.committed, 200);
     expectMoney(report.totals.committedWeighted, 100);
     expectMoney(report.totals.openAsk, 470);
+    // Labels and months decorate the same rows; they never change a total.
+    for (const row of report.rows) {
+      const monthSum = (key: "amount" | "weightedAmount") =>
+        row.monthAmounts.reduce(
+          (sum: number, part: any) => sum + Number(part[key]),
+          0,
+        );
+      expect(monthSum("amount")).toBeCloseTo(Number(row.amount), 6);
+      expect(monthSum("weightedAmount")).toBeCloseTo(
+        Number(row.weightedAmount ?? row.amount),
+        6,
+      );
+      expect(Array.isArray(row.otherRestrictions)).toBe(true);
+      expect(row).not.toHaveProperty("allocationIds");
+    }
     expectMoney(report.totals.openWeighted, 100);
     expectMoney(report.totals.weightedProjection, 400);
     expectMoney(report.totals.goalGap, 600);

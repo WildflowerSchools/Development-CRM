@@ -33,3 +33,10 @@ in lockstep.
   Jul 1–Jun 30 labelled by END year, America/Chicago — mirrors the server's
   `computeCurrentFiscalYear`) and redirects so the URL is shareable.
 - The old `/fiscal-year/:fyId` detail page is intentionally kept alongside it.
+- Row labels (intended use, other restrictions) and month placement come from
+  `lib/fiscalYearReportDetails.ts`, which only decorates `getGoalForecast` rows.
+  Each row's `monthAmounts` add up to the row, so the "Funders by month" table
+  reconciles to the page. Pledge timing reuses `getFundingArrivalsByMonth`
+  (remaining dated installments); an open row without a payment plan uses its
+  projected close month; anything else is "No date".
+- The `fiscal_years` dates are nullable: fall back to the July–June year.

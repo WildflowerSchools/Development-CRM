@@ -17074,9 +17074,28 @@ components:
         contributes to: `received` (cash-in gift allocations), `committed`
         (per-opp unpaid remainder of a written pledge), or `open` (weighted
         open opportunity pipeline).
+    FiscalYearReportMonthAmount:
+      type: object
+      required: [month, amount, weightedAmount]
+      description: |
+        The part of a fiscal-year report row expected (or received) in one
+        calendar month. A row's month amounts always add up to the row.
+      properties:
+        month:
+          {
+            type: string,
+            nullable: true,
+            description: "Calendar month, YYYY-MM. Null when the CRM holds no date for the money. May fall outside the fiscal year.",
+          }
+        amount: { type: string, description: "Face value. Numeric string." }
+        weightedAmount:
+          {
+            type: string,
+            description: "Probability-weighted value; equals amount for received rows. Numeric string.",
+          }
     FiscalYearReportRow:
       type: object
-      required: [rowId, bucket, amount]
+      required: [rowId, bucket, amount, intendedUse, otherRestrictions, monthAmounts]
       description: |
         One record contributing to a fiscal year + track's progress-to-goal
         calculation, denormalized with its donor (Donor-XOR: exactly one of
@@ -17109,6 +17128,20 @@ components:
             nullable: true,
             description: "Server-computed human-readable usage label (received rows only).",
           }
+        intendedUse:
+          {
+            type: string,
+            nullable: true,
+            description: "Server-computed label for what the money is for: the Seed Fund, or the receiving entity plus its purpose or project. Distinct labels are joined when a pledge covers several allocations.",
+          }
+        otherRestrictions:
+          type: array
+          items: { type: string }
+          description: "Server-computed lines describing geography, year, school and other restrictions, with the notes recorded on the allocations."
+        monthAmounts:
+          type: array
+          items: { $ref: "#/components/schemas/FiscalYearReportMonthAmount" }
+          description: "When the row's money arrived or is expected. Received: date received. Pledges and open opportunities: the remaining dated payment plan, otherwise (open only) the projected close date."
         fundableProjectId: { type: string, nullable: true }
         giftId:
           {

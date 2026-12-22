@@ -99,6 +99,8 @@ export type ForecastScope = {
 
 export type ForecastContribution = {
   rowId: string;
+  /** The allocation rows this contribution was computed from (server-side only). */
+  allocationIds: string[];
   bucket: ForecastBucket;
   amount: string;
   weightedAmount: string | null;
@@ -411,6 +413,7 @@ export async function getGoalForecast(
   }
   const receivedRows: ForecastContribution[] = received.map((row) => ({
     rowId: `received:${row.id}`,
+    allocationIds: [row.id],
     bucket: "received",
     amount: row.amount,
     weightedAmount: null,
@@ -441,7 +444,7 @@ export async function getGoalForecast(
   }));
   const grouped = new Map<
     string,
-    (typeof allocations)[number] & { total: number }
+    (typeof allocations)[number] & { total: number; allocationIds: string[] }
   >();
   const openRows: ForecastContribution[] = [];
   for (const row of allocations) {
@@ -449,6 +452,7 @@ export async function getGoalForecast(
       const amount = row.amount ?? "0";
       openRows.push({
         rowId: `open:${row.id}`,
+        allocationIds: [row.id],
         bucket: "open",
         amount,
         weightedAmount: decimal(num(amount) * num(row.winProbability)),
@@ -481,8 +485,16 @@ export async function getGoalForecast(
     }
     const key = `${row.opportunityId}|${row.category}|${row.status}`;
     const prior = grouped.get(key);
-    if (prior) prior.total += num(row.amount);
-    else grouped.set(key, { ...row, total: num(row.amount) });
+    if (prior) {
+      prior.total += num(row.amount);
+      prior.allocationIds.push(row.id);
+    } else {
+      grouped.set(key, {
+        ...row,
+        total: num(row.amount),
+        allocationIds: [row.id],
+      });
+    }
   }
   const committedRows: ForecastContribution[] = [];
   for (const row of grouped.values()) {
@@ -493,6 +505,7 @@ export async function getGoalForecast(
     if (remainder <= 0) continue;
     committedRows.push({
       rowId: `committed:${row.opportunityId}`,
+      allocationIds: row.allocationIds,
       bucket: "committed",
       amount: decimal(remainder),
       weightedAmount: decimal(remainder * num(row.winProbability)),

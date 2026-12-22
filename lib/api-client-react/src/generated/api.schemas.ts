@@ -2917,6 +2917,22 @@ export const FiscalYearReportBucket = {
 } as const;
 
 /**
+ * The part of a fiscal-year report row expected (or received) in one
+ * calendar month. A row's month amounts always add up to the row.
+ */
+export interface FiscalYearReportMonthAmount {
+  /**
+     * Calendar month, YYYY-MM. Null when the CRM holds no date for the money. May fall outside the fiscal year.
+     * @nullable
+     */
+  month: string | null;
+  /** Face value. Numeric string. */
+  amount: string;
+  /** Probability-weighted value; equals amount for received rows. Numeric string. */
+  weightedAmount: string;
+}
+
+/**
  * How strong the evidence of the donor's yes is, separate from the commitment path: verbal (said out loud; date and who heard it), informal_written (an email or message; a link to it), formal_agreement (a signed agreement or grant letter).
  */
 export type CommitmentEvidenceLevel = typeof CommitmentEvidenceLevel[keyof typeof CommitmentEvidenceLevel];
@@ -2955,6 +2971,15 @@ export interface FiscalYearReportRow {
      * @nullable
      */
   displayUsage?: string | null;
+  /**
+     * Server-computed label for what the money is for: the Seed Fund, or the receiving entity plus its purpose or project. Distinct labels are joined when a pledge covers several allocations.
+     * @nullable
+     */
+  intendedUse: string | null;
+  /** Server-computed lines describing geography, year, school and other restrictions, with the notes recorded on the allocations. */
+  otherRestrictions: string[];
+  /** When the row's money arrived or is expected. Received: date received. Pledges and open opportunities: the remaining dated payment plan, otherwise (open only) the projected close date. */
+  monthAmounts: FiscalYearReportMonthAmount[];
   /** @nullable */
   fundableProjectId?: string | null;
   /**

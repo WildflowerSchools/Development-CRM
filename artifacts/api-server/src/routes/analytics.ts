@@ -32,6 +32,7 @@ import {
   getFundingArrivalsByMonth,
   type ForecastCategory,
 } from "../lib/goalForecast";
+import { fiscalYearReportDetails } from "../lib/fiscalYearReportDetails";
 
 // Person display name — the canonical chain shared with the rest of the
 // API (see lib/personNameSql.ts).
@@ -599,8 +600,9 @@ router.get(
     const fiscalYear = {
       id: fyRow.id,
       label: `FY ${endYear}`,
-      startDate: fyRow.startDate,
-      endDate: fyRow.endDate,
+      // The stored dates are nullable; the July–June year is not.
+      startDate: fyRow.startDate ?? fyFromEndYear(endYear).startDate,
+      endDate: fyRow.endDate ?? fyFromEndYear(endYear).endDate,
     };
     const shared = await getGoalForecast({ fiscalYearId: fyId, entityIds, viewer: getViewer(req) });
     const sharedMetric = shared.metrics[category === "loan_capital" ? "loan_capital" : "revenue"];
@@ -633,8 +635,14 @@ router.get(
         .where(inArray(opportunitiesAndPledges.id, committedIds));
       for (const row of found) levelById.set(row.id, row.level);
     }
-    const rowsWithLevels = sharedRows.map((row) => ({
+    const details = await fiscalYearReportDetails(sharedRows, {
+      category,
+      startDate: fiscalYear.startDate,
+      endDate: fiscalYear.endDate,
+    });
+    const reportRows = sharedRows.map(({ allocationIds: _allocationIds, ...row }) => ({
       ...row,
+      ...details.get(row.rowId),
       commitmentEvidenceLevel:
         row.bucket === "committed" && row.opportunityId ? levelById.get(row.opportunityId) ?? null : null,
     }));
@@ -651,7 +659,7 @@ router.get(
         goal: sharedMetric.goal,
         goalGap: sharedMetric.goalGap,
       },
-      rows: rowsWithLevels,
+      rows: reportRows,
     });
 
     // Track filter, one per source table. Revenue = "anything not loan" using

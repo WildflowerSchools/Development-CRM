@@ -421,6 +421,13 @@ export const GetFiscalYearReportResponse = zod.object({
   "entityId": zod.string().nullish(),
   "intendedUsage": zod.string().nullish(),
   "displayUsage": zod.string().nullish().describe('Server-computed human-readable usage label (received rows only).'),
+  "intendedUse": zod.string().nullable().describe('Server-computed label for what the money is for: the Seed Fund, or the receiving entity plus its purpose or project. Distinct labels are joined when a pledge covers several allocations.'),
+  "otherRestrictions": zod.array(zod.string()).describe('Server-computed lines describing geography, year, school and other restrictions, with the notes recorded on the allocations.'),
+  "monthAmounts": zod.array(zod.object({
+  "month": zod.string().nullable().describe('Calendar month, YYYY-MM. Null when the CRM holds no date for the money. May fall outside the fiscal year.'),
+  "amount": zod.string().describe('Face value. Numeric string.'),
+  "weightedAmount": zod.string().describe('Probability-weighted value; equals amount for received rows. Numeric string.')
+}).describe('The part of a fiscal-year report row expected (or received) in one\ncalendar month. A row\'s month amounts always add up to the row.\n')).describe('When the row\'s money arrived or is expected. Received: date received. Pledges and open opportunities: the remaining dated payment plan, otherwise (open only) the projected close date.'),
   "fundableProjectId": zod.string().nullish(),
   "giftId": zod.string().nullish().describe('Link target for `received` rows.'),
   "giftType": zod.string().nullish(),
