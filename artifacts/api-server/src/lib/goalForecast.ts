@@ -206,6 +206,31 @@ const decimal = (v: number) => {
   return v.toFixed(12).replace(/0+$/, "").replace(/\.$/, "");
 };
 
+/**
+ * Add up several fiscal years' metrics. A combined goal exists only when every
+ * year has one; a partial goal would overstate progress.
+ */
+export function combineForecastMetrics(
+  years: ForecastMetrics[],
+): ForecastMetrics {
+  if (years.length === 1) return years[0]!;
+  const sum = (key: keyof ForecastMetrics) =>
+    years.reduce((total, year) => total + num(year[key]), 0);
+  const goal = years.every((year) => year.goal != null) ? sum("goal") : null;
+  const weightedProjection = sum("weightedProjection");
+  return {
+    received: decimal(sum("received")),
+    committed: decimal(sum("committed")),
+    committedWeighted: decimal(sum("committedWeighted")),
+    openAsk: decimal(sum("openAsk")),
+    openWeighted: decimal(sum("openWeighted")),
+    weightedProjection: decimal(weightedProjection),
+    goal: goal == null ? null : decimal(goal),
+    goalGap:
+      goal == null ? null : decimal(Math.max(0, goal - weightedProjection)),
+  };
+}
+
 function emptyMetrics(): ForecastMetrics {
   return {
     received: "0.00",

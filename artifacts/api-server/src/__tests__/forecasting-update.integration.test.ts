@@ -870,6 +870,25 @@ describe.skipIf(!HAS_DB)("allocation-grain forecasting regression", () => {
       expect(Array.isArray(row.otherRestrictions)).toBe(true);
       expect(row).not.toHaveProperty("allocationIds");
     }
+    // One year by default, and two years add up to each year on its own.
+    const nextId = `fy${Number(FY_ID.slice(2)) + 1}`;
+    expect(report.years.map((y: any) => y.fiscalYear.id)).toEqual([FY_ID]);
+    const both = await getJson(
+      `/api/fiscal-year-report/${FY_ID}?category=revenue&entityIds=${ENTITY_ID}&years=2`,
+    );
+    expect(both.fiscalYear).toEqual(report.fiscalYear);
+    expect(both.years.map((y: any) => y.fiscalYear.id)).toEqual([FY_ID, nextId]);
+    expect(both.years[0].totals).toEqual(report.totals);
+    for (const key of ["received", "committed", "openAsk", "weightedProjection"])
+      expectMoney(
+        both.totals[key],
+        both.years.reduce((sum: number, y: any) => sum + Number(y.totals[key]), 0),
+      );
+    const bothIds = both.rows.map((row: any) => row.rowId);
+    expect(new Set(bothIds).size).toBe(bothIds.length);
+    expect(
+      both.rows.filter((row: any) => row.fiscalYearId === FY_ID).map((row: any) => row.rowId),
+    ).toEqual(report.rows.map((row: any) => row.rowId));
     expectMoney(report.totals.openWeighted, 100);
     expectMoney(report.totals.weightedProjection, 400);
     expectMoney(report.totals.goalGap, 600);

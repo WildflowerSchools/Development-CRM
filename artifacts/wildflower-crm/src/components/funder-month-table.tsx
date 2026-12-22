@@ -30,11 +30,15 @@ const cell = (value: number | undefined) =>
 export function FunderMonthTable({
   rows,
   fiscalYear,
+  period,
   exportName,
   isLoading,
 }: {
   rows: FiscalYearReportRow[];
+  /** The dates the month columns cover: one fiscal year, or two in a row. */
   fiscalYear: { startDate: string; endDate: string } | undefined;
+  /** How the empty state names those dates, e.g. "this fiscal year". */
+  period: string;
   exportName: string;
   isLoading: boolean;
 }) {
@@ -122,7 +126,11 @@ export function FunderMonthTable({
         <Table>
           <TableHeader>
             <TableRow>
-              <SortableTH colKey="funder" {...ts}>
+              <SortableTH
+                colKey="funder"
+                className="sticky left-0 z-10 bg-card"
+                {...ts}
+              >
                 Funder
               </SortableTH>
               {columns.map((c) => (
@@ -150,15 +158,14 @@ export function FunderMonthTable({
                   colSpan={columns.length + 2}
                   className="text-center h-24 text-muted-foreground"
                 >
-                  No money received, pledged or open in this fiscal year +
-                  track.
+                  No money received, pledged or open in {period} + track.
                 </TableCell>
               </TableRow>
             ) : (
               <>
                 {sortedRows.map((r) => (
                   <TableRow key={r.key} data-testid={`row-funder-${r.key}`}>
-                    <TableCell className="min-w-48">
+                    <TableCell className="sticky left-0 z-10 min-w-48 bg-card">
                       <DonorCell {...r.donor} />
                     </TableCell>
                     {columns.map((c) => (
@@ -178,7 +185,9 @@ export function FunderMonthTable({
                   className="bg-muted/30 font-medium"
                   data-testid="row-funder-months-total"
                 >
-                  <TableCell>Total</TableCell>
+                  <TableCell className="sticky left-0 z-10 bg-muted">
+                    Total
+                  </TableCell>
                   {columns.map((c) => (
                     <TableCell key={c.key} className="text-right tabular-nums">
                       {cell(table?.totals[c.key])}

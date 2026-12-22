@@ -26,11 +26,11 @@ import { personDisplayNameSql as personNameSqlFor } from "../lib/personNameSql";
 import { deriveGiftTypeExpr } from "../lib/giftTypeDerived";
 import { effectiveProjectedCloseDateSql } from "../lib/effectiveProjectedCloseDate";
 import {
+  combineForecastMetrics,
   getForecastDiagnostics,
   getForecastMatrix,
   getGoalForecast,
   getFundingArrivalsByMonth,
-  type ForecastCategory,
 } from "../lib/goalForecast";
 import { fiscalYearReportDetails } from "../lib/fiscalYearReportDetails";
 
@@ -584,45 +584,56 @@ router.get(
       ? req.query.category
       : "revenue";
     const entityIds = parseEntityIdsParam(req.query.entityIds);
-    const hasEntityFilter = entityIds.length > 0;
 
-    const fyRow = await db
+    const endYear = Number(fyId.slice(2));
+    // `years=2` adds the following fiscal year, for a 24-month forecast.
+    const reported = [fyFromEndYear(endYear)];
+    if (req.query.years === "2" && Number.isInteger(endYear))
+      reported.push(fyFromEndYear(endYear + 1));
+    const fyRows = await db
       .select({
         id: fiscalYears.id,
-        startDate: sql<string>`${fiscalYears.startDate}::text`,
-        endDate: sql<string>`${fiscalYears.endDate}::text`,
+        startDate: sql<string | null>`${fiscalYears.startDate}::text`,
+        endDate: sql<string | null>`${fiscalYears.endDate}::text`,
       })
       .from(fiscalYears)
-      .where(eq(fiscalYears.id, fyId))
-      .then((r) => r[0]);
-    if (!fyRow) return notFound(res, "fiscal year");
-    const endYear = Number(fyId.slice(2));
-    const fiscalYear = {
-      id: fyRow.id,
-      label: `FY ${endYear}`,
-      // The stored dates are nullable; the July–June year is not.
-      startDate: fyRow.startDate ?? fyFromEndYear(endYear).startDate,
-      endDate: fyRow.endDate ?? fyFromEndYear(endYear).endDate,
-    };
-    const shared = await getGoalForecast({ fiscalYearId: fyId, entityIds, viewer: getViewer(req) });
-    const sharedMetric = shared.metrics[category === "loan_capital" ? "loan_capital" : "revenue"];
-    const sharedRows = [
-      ...shared.receivedRows,
-      ...shared.committedRows,
-      ...shared.openRows,
-    ].filter((row) => row.category === category).map((row) =>
-      row.bucket === "committed"
-        ? {
+      .where(inArray(fiscalYears.id, [fyId, ...reported.map((fy) => fy.id)]));
+    if (!fyRows.some((row) => row.id === fyId)) return notFound(res, "fiscal year");
+    const reportYears = await Promise.all(reported.map(async (fallback, index) => {
+      const id = index === 0 ? fyId : fallback.id;
+      const stored = fyRows.find((row) => row.id === id);
+      const forecast = await getGoalForecast({ fiscalYearId: id, entityIds, viewer: getViewer(req) });
+      return {
+        fiscalYear: {
+          id,
+          label: fallback.label,
+          // The stored dates are nullable; the July–June year is not.
+          startDate: stored?.startDate ?? fallback.startDate,
+          endDate: stored?.endDate ?? fallback.endDate,
+        },
+        totals: forecast.metrics[category === "loan_capital" ? "loan_capital" : "revenue"],
+        rows: [...forecast.receivedRows, ...forecast.committedRows, ...forecast.openRows]
+          .filter((row) => row.category === category)
+          .map((row) => ({
             ...row,
+            fiscalYearId: id,
+            // One pledge can be unpaid in both years, so the following year's
+            // rows carry their year to keep ids unique.
+            rowId: index === 0 ? row.rowId : `${row.rowId}:${id}`,
             // The legacy FY-report contract exposes committed pledge amounts
             // at allocation currency scale. This is lexical scale
             // preservation only; all arithmetic remains full precision in the
             // shared forecast authority.
-            amount: currencyScale(row.amount),
-            pledgedAmount: currencyScale(row.pledgedAmount),
-          }
-        : row,
-    );
+            ...(row.bucket === "committed"
+              ? {
+                  amount: currencyScale(row.amount),
+                  pledgedAmount: currencyScale(row.pledgedAmount),
+                }
+              : {}),
+          })),
+      };
+    }));
+    const sharedRows = reportYears.flatMap((year) => year.rows);
     // Committed rows carry the evidence level behind each commitment, so the
     // report can show how strong the evidence is for each unpaid commitment.
     const committedIds = [...new Set(sharedRows.flatMap((row) =>
@@ -637,8 +648,8 @@ router.get(
     }
     const details = await fiscalYearReportDetails(sharedRows, {
       category,
-      startDate: fiscalYear.startDate,
-      endDate: fiscalYear.endDate,
+      startDate: reportYears[0]!.fiscalYear.startDate,
+      endDate: reportYears[reportYears.length - 1]!.fiscalYear.endDate,
     });
     const reportRows = sharedRows.map(({ allocationIds: _allocationIds, ...row }) => ({
       ...row,
@@ -647,358 +658,11 @@ router.get(
         row.bucket === "committed" && row.opportunityId ? levelById.get(row.opportunityId) ?? null : null,
     }));
     return res.json({
-      fiscalYear,
+      fiscalYear: reportYears[0]!.fiscalYear,
       category,
-      totals: {
-        received: sharedMetric.received,
-        committed: sharedMetric.committed,
-        committedWeighted: sharedMetric.committedWeighted,
-        openAsk: sharedMetric.openAsk,
-        openWeighted: sharedMetric.openWeighted,
-        weightedProjection: sharedMetric.weightedProjection,
-        goal: sharedMetric.goal,
-        goalGap: sharedMetric.goalGap,
-      },
+      totals: combineForecastMetrics(reportYears.map((year) => year.totals)),
+      years: reportYears.map(({ fiscalYear, totals }) => ({ fiscalYear, totals })),
       rows: reportRows,
-    });
-
-    // Track filter, one per source table. Revenue = "anything not loan" using
-    // IS DISTINCT FROM so a null loan_or_grant still counts as revenue (mirrors
-    // the giftCategorySql / oppCategorySql / goalCategorySql CASE expressions).
-    const oppCatFilter =
-      category === "loan_capital"
-        ? sql`${opportunitiesAndPledges.loanOrGrant} = 'loan'`
-        : sql`${opportunitiesAndPledges.loanOrGrant} IS DISTINCT FROM 'loan'`;
-    const giftCatFilter =
-      category === "loan_capital"
-        ? sql`${giftsAndPayments.loanOrGrant} = 'loan'`
-        : sql`${giftsAndPayments.loanOrGrant} IS DISTINCT FROM 'loan'`;
-    const goalCatFilter =
-      category === "loan_capital"
-        ? sql`${fiscalYearEntityGoals.loanOrGrant} = 'loan'`
-        : sql`${fiscalYearEntityGoals.loanOrGrant} IS DISTINCT FROM 'loan'`;
-
-    // Per-opp pledged amount + win-prob for this FY+track (status='pledge'),
-    // and the payments already booked against those pledges this FY. The
-    // committed bucket is one row per pledge opp: remainder = pledged − paid
-    // (clamped ≥ 0), exactly like fyMetricsFor's committed rollup.
-    const pledgedPerOpp = db
-      .select({
-        oppId: sql<string>`${pledgeAllocations.pledgeOrOpportunityId}`.as("pledged_opp_id"),
-        pledged: sql<string>`SUM(${pledgeAllocations.subAmount})`.as("pledged"),
-        winProb: sql<string>`MAX(${opportunitiesAndPledges.winProbability})`.as("pledged_win_prob"),
-      })
-      .from(pledgeAllocations)
-      .innerJoin(
-        opportunitiesAndPledges,
-        eq(opportunitiesAndPledges.id, pledgeAllocations.pledgeOrOpportunityId),
-      )
-      .where(
-        and(
-          eq(opportunitiesAndPledges.status, "pledge"),
-          isNull(opportunitiesAndPledges.archivedAt),
-          eq(opportunitiesAndPledges.isWriteOff, false),
-          eq(pledgeAllocations.grantYear, fyId),
-          pledgeAllocCountsTowardGoal,
-          oppCatFilter,
-          hasEntityFilter ? inArray(pledgeAllocations.entityId, entityIds) : undefined,
-        ),
-      )
-      .groupBy(pledgeAllocations.pledgeOrOpportunityId)
-      .as("pledged_per_opp");
-
-    const paidPerOpp = db
-      .select({
-        oppId: sql<string>`${giftsAndPayments.opportunityId}`.as("paid_opp_id"),
-        paid: sql<string>`SUM(${giftAllocations.subAmount})`.as("paid"),
-      })
-      .from(giftAllocations)
-      .innerJoin(giftsAndPayments, eq(giftsAndPayments.id, giftAllocations.giftId))
-      .where(
-        and(
-          eq(giftAllocations.grantYear, fyId),
-          isNull(giftsAndPayments.archivedAt),
-          eq(giftAllocations.countsTowardGoal, true),
-          giftAllocCountsTowardGoal,
-          hasEntityFilter ? inArray(giftAllocations.entityId, entityIds) : undefined,
-        ),
-      )
-      .groupBy(giftsAndPayments.opportunityId)
-      .as("paid_per_opp");
-
-    // Drizzle renders columns from an aliased subquery unqualified when they
-    // are interpolated inside sql``. The committed-detail query also joins the
-    // opportunity header, which has its own `paid` column, so a bare `paid`
-    // becomes ambiguous in PostgreSQL. Keep every subtotal explicitly tied to
-    // its subquery alias (see the alias footgun documented in derivedStatus).
-    const pledgedOppId = sql<string>`"pledged_per_opp"."pledged_opp_id"`;
-    const pledgedAmount = sql<string>`"pledged_per_opp"."pledged"`;
-    const pledgedWinProbability = sql<string>`"pledged_per_opp"."pledged_win_prob"`;
-    const paidOppId = sql<string>`"paid_per_opp"."paid_opp_id"`;
-    const paidAmount = sql<string>`"paid_per_opp"."paid"`;
-    const committedRemainder = sql<string>`GREATEST(
-      ${pledgedAmount} - COALESCE(${paidAmount}, 0),
-      0
-    )`;
-
-    const [receivedRaw, committedRaw, openRaw, goalRow] = await Promise.all([
-      // Received = gift_allocations booked to this FY+track (cash in).
-      db
-        .select({
-          allocationId: giftAllocations.id,
-          subAmount: sql<string>`${giftAllocations.subAmount}::text`,
-          entityId: giftAllocations.entityId,
-          intendedUsage: sql<string | null>`${giftAllocations.intendedUsage}::text`,
-          displayUsage: giftAllocations.displayUsage,
-          fundableProjectId: giftAllocations.fundableProjectId,
-          giftId: giftAllocations.giftId,
-          giftType: sql<string | null>`(${deriveGiftTypeExpr()})::text`,
-          dateReceived: sql<string | null>`${giftsAndPayments.dateReceived}::text`,
-          organizationId: giftsAndPayments.organizationId,
-          organizationName: maskNameSql(organizations.name, organizations.anonymous, organizations.ownerUserId, getViewer(req)),
-          householdId: giftsAndPayments.householdId,
-          householdName: households.name,
-          individualGiverPersonId: giftsAndPayments.individualGiverPersonId,
-          individualGiverPersonName: maskNameSql(personDisplayNameSql, people.anonymous, people.ownerUserId, getViewer(req)),
-          organizationPriority: organizations.priority,
-          individualGiverPersonPriority: people.priority,
-        })
-        .from(giftAllocations)
-        .innerJoin(giftsAndPayments, eq(giftsAndPayments.id, giftAllocations.giftId))
-        .leftJoin(organizations, eq(organizations.id, giftsAndPayments.organizationId))
-        .leftJoin(households, eq(households.id, giftsAndPayments.householdId))
-        .leftJoin(people, eq(people.id, giftsAndPayments.individualGiverPersonId))
-        .where(
-          and(
-            eq(giftAllocations.grantYear, fyId),
-            isNull(giftsAndPayments.archivedAt),
-            eq(giftAllocations.countsTowardGoal, true),
-            giftAllocCountsTowardGoal,
-            giftCatFilter,
-            hasEntityFilter ? inArray(giftAllocations.entityId, entityIds) : undefined,
-          ),
-        )
-        .orderBy(desc(giftAllocations.subAmount)),
-      // Committed = per-opp unpaid remainder of written pledges. Drop fully-paid
-      // opps (remainder ≤ 0) — they contribute $0 so excluding them keeps the
-      // totals identical while removing noise rows.
-      db
-        .select({
-          opportunityId: opportunitiesAndPledges.id,
-          opportunityName: opportunitiesAndPledges.name,
-          opportunityStage: sql<string | null>`${opportunitiesAndPledges.stage}::text`,
-          winProbability: sql<string | null>`${opportunitiesAndPledges.winProbability}::text`,
-          projectedCloseDate: sql<string | null>`${effectiveCloseDateExpr}::text`,
-          projectedCloseMonthsOut: opportunitiesAndPledges.projectedCloseMonthsOut,
-          pledged: sql<string>`${pledgedAmount}::text`,
-          paid: sql<string>`COALESCE(${paidAmount}, 0)::text`,
-          remainder: sql<string>`${committedRemainder}::text`,
-          weighted: sql<string>`(${committedRemainder} * ${pledgedWinProbability})::text`,
-          organizationId: opportunitiesAndPledges.organizationId,
-          organizationName: maskNameSql(organizations.name, organizations.anonymous, organizations.ownerUserId, getViewer(req)),
-          householdId: opportunitiesAndPledges.householdId,
-          householdName: households.name,
-          individualGiverPersonId: opportunitiesAndPledges.individualGiverPersonId,
-          individualGiverPersonName: maskNameSql(personDisplayNameSql, people.anonymous, people.ownerUserId, getViewer(req)),
-          organizationPriority: organizations.priority,
-          individualGiverPersonPriority: people.priority,
-        })
-        .from(pledgedPerOpp)
-        .innerJoin(opportunitiesAndPledges, eq(opportunitiesAndPledges.id, pledgedOppId))
-        .leftJoin(paidPerOpp, eq(pledgedOppId, paidOppId))
-        .leftJoin(organizations, eq(organizations.id, opportunitiesAndPledges.organizationId))
-        .leftJoin(households, eq(households.id, opportunitiesAndPledges.householdId))
-        .leftJoin(people, eq(people.id, opportunitiesAndPledges.individualGiverPersonId))
-        .where(sql`${committedRemainder} > 0`)
-        .orderBy(desc(committedRemainder)),
-      // Open = pledge_allocations on status='open' opps for this FY+track.
-      db
-        .select({
-          allocationId: pledgeAllocations.id,
-          subAmount: sql<string>`${pledgeAllocations.subAmount}::text`,
-          weightedAmount: sql<string>`(${pledgeAllocations.subAmount} * ${opportunitiesAndPledges.winProbability})::text`,
-          entityId: pledgeAllocations.entityId,
-          intendedUsage: sql<string | null>`${pledgeAllocations.intendedUsage}::text`,
-          fundableProjectId: pledgeAllocations.fundableProjectId,
-          opportunityId: pledgeAllocations.pledgeOrOpportunityId,
-          opportunityName: opportunitiesAndPledges.name,
-          opportunityStage: sql<string | null>`${opportunitiesAndPledges.stage}::text`,
-          winProbability: sql<string | null>`${opportunitiesAndPledges.winProbability}::text`,
-          projectedCloseDate: sql<string | null>`${effectiveCloseDateExpr}::text`,
-          projectedCloseMonthsOut: opportunitiesAndPledges.projectedCloseMonthsOut,
-          organizationId: opportunitiesAndPledges.organizationId,
-          organizationName: maskNameSql(organizations.name, organizations.anonymous, organizations.ownerUserId, getViewer(req)),
-          householdId: opportunitiesAndPledges.householdId,
-          householdName: households.name,
-          individualGiverPersonId: opportunitiesAndPledges.individualGiverPersonId,
-          individualGiverPersonName: maskNameSql(personDisplayNameSql, people.anonymous, people.ownerUserId, getViewer(req)),
-          organizationPriority: organizations.priority,
-          individualGiverPersonPriority: people.priority,
-        })
-        .from(pledgeAllocations)
-        .innerJoin(
-          opportunitiesAndPledges,
-          eq(opportunitiesAndPledges.id, pledgeAllocations.pledgeOrOpportunityId),
-        )
-        .leftJoin(organizations, eq(organizations.id, opportunitiesAndPledges.organizationId))
-        .leftJoin(households, eq(households.id, opportunitiesAndPledges.householdId))
-        .leftJoin(people, eq(people.id, opportunitiesAndPledges.individualGiverPersonId))
-        .where(
-          and(
-            eq(opportunitiesAndPledges.status, "open"),
-            isNull(opportunitiesAndPledges.archivedAt),
-            eq(opportunitiesAndPledges.isWriteOff, false),
-            eq(pledgeAllocations.grantYear, fyId),
-            pledgeAllocCountsTowardGoal,
-            oppCatFilter,
-            hasEntityFilter ? inArray(pledgeAllocations.entityId, entityIds) : undefined,
-          ),
-        )
-        .orderBy(desc(pledgeAllocations.subAmount)),
-      db
-        .select({
-          goal: sql<string | null>`NULLIF(SUM(${fiscalYearEntityGoals.goalAmount}), 0)::text`,
-        })
-        .from(fiscalYearEntityGoals)
-        .where(
-          and(
-            eq(fiscalYearEntityGoals.fiscalYearId, fyId),
-            goalCatFilter,
-            hasEntityFilter ? inArray(fiscalYearEntityGoals.entityId, entityIds) : undefined,
-          ),
-        )
-        .then((r) => r[0]),
-    ]);
-
-    const donorOf = <
-      R extends {
-        organizationId: string | null;
-        organizationName: string | null;
-        householdId: string | null;
-        householdName: string | null;
-        individualGiverPersonId: string | null;
-        individualGiverPersonName: string | null;
-        organizationPriority: unknown;
-        individualGiverPersonPriority: unknown;
-      },
-    >(
-      r: R,
-    ) => ({
-      organizationId: r.organizationId,
-      organizationName: r.organizationName,
-      householdId: r.householdId,
-      householdName: r.householdName,
-      individualGiverPersonId: r.individualGiverPersonId,
-      individualGiverPersonName: r.individualGiverPersonName,
-      organizationPriority: r.organizationPriority,
-      individualGiverPersonPriority: r.individualGiverPersonPriority,
-    });
-
-    const receivedRows = receivedRaw.map((r) => ({
-      rowId: `received:${r.allocationId}`,
-      bucket: "received" as const,
-      amount: r.subAmount,
-      weightedAmount: null,
-      category,
-      entityId: r.entityId,
-      intendedUsage: r.intendedUsage,
-      displayUsage: r.displayUsage,
-      fundableProjectId: r.fundableProjectId,
-      giftId: r.giftId,
-      giftType: r.giftType,
-      dateReceived: r.dateReceived,
-      opportunityId: null,
-      opportunityName: null,
-      opportunityStage: null,
-      winProbability: null,
-      projectedCloseDate: null,
-      projectedCloseMonthsOut: null,
-      pledgedAmount: null,
-      paidAmount: null,
-      ...donorOf(r),
-    }));
-
-    const committedRows = committedRaw.map((r) => ({
-      rowId: `committed:${r.opportunityId}`,
-      bucket: "committed" as const,
-      amount: r.remainder,
-      weightedAmount: r.weighted,
-      category,
-      entityId: null,
-      intendedUsage: null,
-      displayUsage: null,
-      fundableProjectId: null,
-      giftId: null,
-      giftType: null,
-      dateReceived: null,
-      opportunityId: r.opportunityId,
-      opportunityName: r.opportunityName,
-      opportunityStage: r.opportunityStage,
-      winProbability: r.winProbability,
-      projectedCloseDate: r.projectedCloseDate,
-      projectedCloseMonthsOut: r.projectedCloseMonthsOut,
-      pledgedAmount: r.pledged,
-      paidAmount: r.paid,
-      ...donorOf(r),
-    }));
-
-    const openRows = openRaw.map((r) => ({
-      rowId: `open:${r.allocationId}`,
-      bucket: "open" as const,
-      amount: r.subAmount,
-      weightedAmount: r.weightedAmount,
-      category,
-      entityId: r.entityId,
-      intendedUsage: r.intendedUsage,
-      displayUsage: null,
-      fundableProjectId: r.fundableProjectId,
-      giftId: null,
-      giftType: null,
-      dateReceived: null,
-      opportunityId: r.opportunityId,
-      opportunityName: r.opportunityName,
-      opportunityStage: r.opportunityStage,
-      winProbability: r.winProbability,
-      projectedCloseDate: r.projectedCloseDate,
-      projectedCloseMonthsOut: r.projectedCloseMonthsOut,
-      pledgedAmount: null,
-      paidAmount: null,
-      ...donorOf(r),
-    }));
-
-    // Sum at the API edge so the header totals always agree with the visible
-    // rows. Each per-row amount/weighted is already SQL-computed, so summing
-    // them reproduces fyMetricsFor's SUM(...) and reconciles to the dashboard.
-    const sumStr = (vals: Array<string | null>) =>
-      vals.reduce((acc, v) => acc + Number(v ?? 0), 0).toFixed(2);
-    const received = sumStr(receivedRows.map((r) => r.amount));
-    const committed = sumStr(committedRows.map((r) => r.amount));
-    const committedWeighted = sumStr(committedRows.map((r) => r.weightedAmount));
-    const openAsk = sumStr(openRows.map((r) => r.amount));
-    const openWeighted = sumStr(openRows.map((r) => r.weightedAmount));
-    const weightedProjection = (
-      Number(received) +
-      Number(committedWeighted) +
-      Number(openWeighted)
-    ).toFixed(2);
-
-    res.json({
-      fiscalYear,
-      category,
-      totals: {
-        received,
-        committed,
-        committedWeighted,
-        openAsk,
-        openWeighted,
-        weightedProjection,
-        goal: goalRow?.goal ?? null,
-        goalGap:
-          goalRow?.goal == null
-            ? null
-            : Math.max(0, Number(goalRow.goal) - Number(weightedProjection)).toFixed(2),
-      },
-      rows: [...receivedRows, ...committedRows, ...openRows],
     });
   }),
 );

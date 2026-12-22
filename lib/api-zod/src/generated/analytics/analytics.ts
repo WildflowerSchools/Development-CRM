@@ -389,12 +389,36 @@ export const GetFiscalYearReportParams = zod.object({
   "fyId": zod.coerce.string().describe('fiscal_years.id (e.g. `fy2026`).')
 })
 
+export const getFiscalYearReportQueryYearsMin = 1;
+export const getFiscalYearReportQueryYearsMax = 2;
+
+
+
 export const GetFiscalYearReportQueryParams = zod.object({
   "category": zod.enum(['revenue', 'loan_capital']).optional().describe('Which track to report — `revenue` (Grants) or `loan_capital` (Loans). Defaults to revenue.'),
-  "entityIds": zod.array(zod.coerce.string()).optional().describe('Optional list of `entities.id` slugs. When provided, all three buckets\nand the goal are restricted to allocations on those entities. Omit or\npass an empty list to include all entities.\n')
+  "entityIds": zod.array(zod.coerce.string()).optional().describe('Optional list of `entities.id` slugs. When provided, all three buckets\nand the goal are restricted to allocations on those entities. Omit or\npass an empty list to include all entities.\n'),
+  "years": zod.coerce.number().int().min(getFiscalYearReportQueryYearsMin).max(getFiscalYearReportQueryYearsMax).optional().describe('How many fiscal years to report: 1 (default) for `fyId` alone, 2 for\n`fyId` plus the following year.\n')
 })
 
 export const GetFiscalYearReportResponse = zod.object({
+  "years": zod.array(zod.object({
+  "fiscalYear": zod.object({
+  "id": zod.string().describe('fy-slug (e.g. `fy2026`).'),
+  "label": zod.string().describe('Human label (e.g. `FY 2026`).'),
+  "startDate": zod.iso.date(),
+  "endDate": zod.iso.date()
+}),
+  "totals": zod.object({
+  "received": zod.string().describe('SUM of received rows\' amount.'),
+  "committed": zod.string().describe('SUM of committed rows\' amount (100% unpaid remainder).'),
+  "committedWeighted": zod.string().describe('SUM of committed rows\' weightedAmount (remainder × win_probability) — the dashboard bar\'s Committed segment.'),
+  "openAsk": zod.string().describe('SUM of open rows\' amount (ask).'),
+  "openWeighted": zod.string().describe('SUM of open rows\' weightedAmount — the dashboard bar\'s Weighted open pipeline segment.'),
+  "weightedProjection": zod.string().describe('received + committedWeighted + openWeighted — matches the dashboard bar\'s projection.'),
+  "goalGap": zod.string().nullable().describe('Non-negative goal less weightedProjection; null if no goal is set.'),
+  "goal": zod.string().nullable().describe('Fundraising goal for the FY + track; null if not set.')
+}).describe('Per-bucket reconciling totals for the FY + track. `received`,\n`committedWeighted` and `openWeighted` are the three segments of the\ndashboard progress-to-goal bar; `weightedProjection` is their sum.\n')
+}).describe('One reported fiscal year with its own totals, which reconcile to the\ndashboard bar for that FY + track + entity filter.\n')),
   "fiscalYear": zod.object({
   "id": zod.string().describe('fy-slug (e.g. `fy2026`).'),
   "label": zod.string().describe('Human label (e.g. `FY 2026`).'),
@@ -413,7 +437,8 @@ export const GetFiscalYearReportResponse = zod.object({
   "goal": zod.string().nullable().describe('Fundraising goal for the FY + track; null if not set.')
 }).describe('Per-bucket reconciling totals for the FY + track. `received`,\n`committedWeighted` and `openWeighted` are the three segments of the\ndashboard progress-to-goal bar; `weightedProjection` is their sum.\n'),
   "rows": zod.array(zod.object({
-  "rowId": zod.string().describe('Stable React key, unique across buckets (`<bucket>:<id>`).'),
+  "rowId": zod.string().describe('Stable React key, unique across the report (`<bucket>:<id>`, with `:<fiscalYearId>` appended for the following year\'s rows).'),
+  "fiscalYearId": zod.string().describe('The reported fiscal year this row counts toward.'),
   "bucket": zod.enum(['received', 'committed', 'open']).describe('Which slice of a fiscal year\'s progress-to-goal calculation a row\ncontributes to: `received` (cash-in gift allocations), `committed`\n(per-opp unpaid remainder of a written pledge), or `open` (weighted\nopen opportunity pipeline).\n'),
   "amount": zod.string().describe('received: gift_allocations.sub_amount; committed: per-opp unpaid remainder (pledged − paid-this-FY, clamped ≥ 0); open: pledge_allocations.sub_amount (ask). Numeric string.'),
   "weightedAmount": zod.string().nullish().describe('committed: remainder × win_probability; open: sub_amount × win_probability; null for received. Numeric string.'),
@@ -450,5 +475,5 @@ export const GetFiscalYearReportResponse = zod.object({
   "organizationPriority": zod.union([zod.enum(['top', 'high', 'medium', 'low']).describe('Manual overall assessment of the strongest prospects for future giving, considering capacity, connection, enthusiasm, and organizational fit. Blank means not assessed.'),zod.null()]).optional(),
   "individualGiverPersonPriority": zod.union([zod.enum(['top', 'high', 'medium', 'low']).describe('Manual overall assessment of the strongest prospects for future giving, considering capacity, connection, enthusiasm, and organizational fit. Blank means not assessed.'),zod.null()]).optional()
 }).describe('One record contributing to a fiscal year + track\'s progress-to-goal\ncalculation, denormalized with its donor (Donor-XOR: exactly one of\norganization / household / individual) and a link target (giftId for\n`received`, opportunityId for `committed`/`open`).\n'))
-}).describe('The records behind one fiscal year + track\'s progress-to-goal bar. Totals\nreconcile to the dashboard bar for the same FY + track + entity filter.\n')
+}).describe('The records behind the progress-to-goal bar for one fiscal year + track,\nor for that year and the following one when `years=2`. `fiscalYear` is\nthe requested year. `totals` cover every reported year; `years` holds\neach year\'s own totals, in date order.\n')
 

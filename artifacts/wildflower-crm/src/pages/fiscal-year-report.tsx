@@ -7,6 +7,7 @@ import {
   getGetFiscalYearReportQueryKey,
   getListFiscalYearsQueryKey,
   type FiscalYearReportRow,
+  type FiscalYearReportYear,
   type FundraisingCategory,
 } from "@workspace/api-client-react";
 import {
@@ -80,6 +81,8 @@ export default function FiscalYearReport() {
   const search = useSearch();
   const sp = new URLSearchParams(search);
   const category = parseCategory(sp.get("category"));
+  // `years=2` adds the following fiscal year, for forecasting over 24 months.
+  const twoYears = sp.get("years") === "2";
 
   // The nav links to `/fiscal-year-report/current`; resolve that alias to a
   // concrete `fy<endYear>` slug so the URL is shareable and the query has a
@@ -105,8 +108,12 @@ export default function FiscalYearReport() {
     selectedEntityIds.length > 0 ? selectedEntityIds : undefined;
 
   const reportParams = useMemo(
-    () => ({ category, ...(entityIds ? { entityIds } : {}) }),
-    [category, entityIds],
+    () => ({
+      category,
+      ...(entityIds ? { entityIds } : {}),
+      ...(twoYears ? { years: 2 } : {}),
+    }),
+    [category, entityIds, twoYears],
   );
   const reportQ = useGetFiscalYearReport(fyId, reportParams, {
     query: {
@@ -180,23 +187,31 @@ export default function FiscalYearReport() {
     });
   };
 
-  const fyLabel = data?.fiscalYear.label ?? fyId;
+  const setTwoYears = (value: boolean) => {
+    if (value === twoYears) return;
+    const next = new URLSearchParams(search);
+    next.set("category", category);
+    if (value) next.set("years", "2");
+    else next.delete("years");
+    navigate(`/fiscal-year-report/${fyId}?${next.toString()}`, {
+      replace: true,
+    });
+  };
 
-  // The API owns all rollups. Keep the server's weighted projection and goal
-  // gap intact rather than reconstructing either from row values in the UI.
-  const received = totals?.received ?? null;
-  const committedWeighted = totals?.committedWeighted ?? null;
-  const openWeighted = totals?.openWeighted ?? null;
-  const projection = totals?.weightedProjection ?? null;
-  const goalNum =
-    totals?.goal != null && Number(totals.goal) > 0
-      ? Number(totals.goal)
-      : null;
-  const hasGoal = goalNum != null;
-  const projectionNum = projection == null ? null : Number(projection);
-  const overGoal = hasGoal && projectionNum != null && projectionNum > goalNum;
-  const coverage =
-    hasGoal && projectionNum != null ? projectionNum / goalNum! : null;
+  const fyLabel = data?.fiscalYear.label ?? fyId;
+  const years = data?.years ?? [];
+  // The whole reported span, which is 24 months when two years are shown.
+  const span = useMemo(
+    () =>
+      data?.years.length
+        ? {
+            startDate: data.years[0]!.fiscalYear.startDate,
+            endDate: data.years[data.years.length - 1]!.fiscalYear.endDate,
+          }
+        : undefined,
+    [data?.years],
+  );
+  const period = twoYears ? "these fiscal years" : "this fiscal year";
 
   // A hard error with no data to fall back on: show a calm, retryable state
   // instead of a red "HTTP 500" banner layered over misleading $0 tiles.
@@ -222,10 +237,17 @@ export default function FiscalYearReport() {
           <span>FY report</span>
         </div>
         <h1 className="text-3xl font-serif font-bold text-foreground mt-1">
-          {fyLabel} · {CATEGORY_LABELS[category]}
+          {twoYears && years.length > 1
+            ? years.map((y) => y.fiscalYear.label).join(" + ")
+            : fyLabel}{" "}
+          · {CATEGORY_LABELS[category]}
         </h1>
         <p className="text-sm text-muted-foreground mt-1">
-          Every record behind this fiscal year's progress-to-goal calculation —
+          Every record behind{" "}
+          {twoYears
+            ? "the progress-to-goal calculations for these two fiscal years"
+            : "this fiscal year's progress-to-goal calculation"}{" "}
+          —
           received goal credit, unpaid pledges, and open opportunities. The
           projection is probability-weighted; face-value amounts are shown
           separately. Totals reconcile to the dashboard bar. Scoped to{" "}
@@ -294,6 +316,38 @@ export default function FiscalYearReport() {
             ) : null}
           </div>
         </div>
+
+        <div
+          className="flex items-center gap-1"
+          role="group"
+          aria-label="Years shown"
+          data-testid="report-years-toggle"
+        >
+          {[
+            { value: false, label: "1 year", testId: "report-years-1" },
+            { value: true, label: "2 years", testId: "report-years-2" },
+          ].map((o) => (
+            <button
+              key={o.testId}
+              type="button"
+              data-testid={o.testId}
+              aria-pressed={twoYears === o.value}
+              title={
+                o.value
+                  ? "The selected fiscal year plus the following one"
+                  : "The selected fiscal year only"
+              }
+              onClick={() => setTwoYears(o.value)}
+              className={`rounded-md px-3 py-1 text-xs font-medium transition-colors ${
+                twoYears === o.value
+                  ? "bg-primary text-primary-foreground"
+                  : "bg-muted text-muted-foreground hover:bg-muted/70"
+              }`}
+            >
+              {o.label}
+            </button>
+          ))}
+        </div>
       </div>
 
       {showError ? (
@@ -320,112 +374,160 @@ export default function FiscalYearReport() {
       ) : (
         <>
           {/* Reconciling header — mirrors the dashboard progress bar. */}
-          <Card data-testid="report-summary">
-            <CardHeader className="pb-3">
-              <div className="flex items-baseline justify-between gap-4">
-                <CardTitle className="text-lg">Progress to goal</CardTitle>
-                <div
-                  className="text-sm text-right"
-                  data-testid="report-summary-total"
-                >
-                  {reportQ.isLoading ? (
-                    <span className="text-muted-foreground">…</span>
-                  ) : hasGoal ? (
-                    <span>
-                      <span className="font-semibold text-foreground">
-                        {fmt(projection)}
-                      </span>
-                      <span className="text-muted-foreground">
-                        {" "}
-                        weighted projection of {formatCurrency(goalNum!)} goal
-                      </span>
-                      <span className="ml-2 font-medium text-foreground">
-                        {Math.round(coverage! * 100)}%
-                      </span>
-                      {overGoal ? (
-                        <span className="ml-1 text-emerald-600">
-                          (+{formatCurrency(projectionNum! - goalNum!)} over)
-                        </span>
-                      ) : null}
-                    </span>
-                  ) : (
-                    <span className="text-muted-foreground">
-                      <span className="font-semibold text-foreground">
-                        {fmt(projection)}
-                      </span>{" "}
-                      weighted projection · No goal set
-                    </span>
-                  )}
-                </div>
-              </div>
-            </CardHeader>
-            <CardContent>
-              <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
-                <SummaryTile
-                  label="Received goal credit"
-                  value={fmt(received)}
-                  testId="tile-received"
-                />
-                <SummaryTile
-                  label="Face-value unpaid pledges"
-                  value={fmt(totals?.committed)}
-                  testId="tile-committed-face"
-                />
-                <SummaryTile
-                  label="Probability-weighted unpaid pledges"
-                  value={fmt(committedWeighted)}
-                  testId="tile-committed"
-                />
-                <SummaryTile
-                  label="Face-value open opportunities"
-                  value={fmt(totals?.openAsk)}
-                  testId="tile-open-face"
-                />
-                <SummaryTile
-                  label="Weighted open opportunities"
-                  value={fmt(openWeighted)}
-                  testId="tile-open"
-                />
-                <SummaryTile
-                  label="Goal gap"
-                  value={fmt(totals?.goalGap)}
-                  testId="tile-goal-gap"
-                />
-                <SummaryTile
-                  label="Goal"
-                  value={fmt(totals?.goal ?? null)}
-                  testId="tile-goal"
-                />
-              </div>
-            </CardContent>
-          </Card>
+          {years.length > 1 ? (
+            years.map((y) => (
+              <ProgressCard
+                key={y.fiscalYear.id}
+                title={`${y.fiscalYear.label} progress to goal`}
+                totals={y.totals}
+                isLoading={reportQ.isLoading}
+                testId={`report-summary-${y.fiscalYear.id}`}
+              />
+            ))
+          ) : (
+            <ProgressCard
+              title="Progress to goal"
+              totals={totals}
+              isLoading={reportQ.isLoading}
+              testId="report-summary"
+            />
+          )}
 
           <ReceivedTable
             rows={receivedRows}
             total={totals?.received ?? null}
             isLoading={reportQ.isLoading}
+            showYear={twoYears}
+            period={period}
           />
           <CommittedTable
             rows={committedRows}
             totalAmount={totals?.committed ?? null}
             totalWeighted={totals?.committedWeighted ?? null}
             isLoading={reportQ.isLoading}
+            showYear={twoYears}
+            period={period}
           />
           <OpenTable
             rows={openRows}
             totalAsk={totals?.openAsk ?? null}
             totalWeighted={totals?.openWeighted ?? null}
             isLoading={reportQ.isLoading}
+            showYear={twoYears}
+            period={period}
           />
           <FunderMonthTable
             rows={rows}
-            fiscalYear={data?.fiscalYear}
-            exportName={`${fyId}-${category === "loan_capital" ? "loans" : "grants"}`}
+            fiscalYear={span}
+            period={period}
+            exportName={`${years.length > 1 ? years.map((y) => y.fiscalYear.id).join("-") : fyId}-${category === "loan_capital" ? "loans" : "grants"}`}
             isLoading={reportQ.isLoading}
           />
         </>
       )}
     </div>
+  );
+}
+
+/** One fiscal year's progress to goal, as the dashboard bar shows it. */
+function ProgressCard({
+  title,
+  totals,
+  isLoading,
+  testId,
+}: {
+  title: string;
+  totals: FiscalYearReportYear["totals"] | undefined;
+  isLoading: boolean;
+  testId: string;
+}) {
+  // The API owns all rollups. Keep the server's weighted projection and goal
+  // gap intact rather than reconstructing either from row values in the UI.
+  const projection = totals?.weightedProjection ?? null;
+  const goalNum =
+    totals?.goal != null && Number(totals.goal) > 0
+      ? Number(totals.goal)
+      : null;
+  const projectionNum = projection == null ? null : Number(projection);
+  const overGoal =
+    goalNum != null && projectionNum != null && projectionNum > goalNum;
+  return (
+    <Card data-testid={testId}>
+      <CardHeader className="pb-3">
+        <div className="flex items-baseline justify-between gap-4">
+          <CardTitle className="text-lg">{title}</CardTitle>
+          <div className="text-sm text-right" data-testid={`${testId}-total`}>
+            {isLoading ? (
+              <span className="text-muted-foreground">…</span>
+            ) : goalNum != null ? (
+              <span>
+                <span className="font-semibold text-foreground">
+                  {fmt(projection)}
+                </span>
+                <span className="text-muted-foreground">
+                  {" "}
+                  weighted projection of {formatCurrency(goalNum)} goal
+                </span>
+                <span className="ml-2 font-medium text-foreground">
+                  {Math.round(((projectionNum ?? 0) / goalNum) * 100)}%
+                </span>
+                {overGoal ? (
+                  <span className="ml-1 text-emerald-600">
+                    (+{formatCurrency(projectionNum! - goalNum)} over)
+                  </span>
+                ) : null}
+              </span>
+            ) : (
+              <span className="text-muted-foreground">
+                <span className="font-semibold text-foreground">
+                  {fmt(projection)}
+                </span>{" "}
+                weighted projection · No goal set
+              </span>
+            )}
+          </div>
+        </div>
+      </CardHeader>
+      <CardContent>
+        <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
+          <SummaryTile
+            label="Received goal credit"
+            value={fmt(totals?.received)}
+            testId="tile-received"
+          />
+          <SummaryTile
+            label="Face-value unpaid pledges"
+            value={fmt(totals?.committed)}
+            testId="tile-committed-face"
+          />
+          <SummaryTile
+            label="Probability-weighted unpaid pledges"
+            value={fmt(totals?.committedWeighted)}
+            testId="tile-committed"
+          />
+          <SummaryTile
+            label="Face-value open opportunities"
+            value={fmt(totals?.openAsk)}
+            testId="tile-open-face"
+          />
+          <SummaryTile
+            label="Weighted open opportunities"
+            value={fmt(totals?.openWeighted)}
+            testId="tile-open"
+          />
+          <SummaryTile
+            label="Goal gap"
+            value={fmt(totals?.goalGap)}
+            testId="tile-goal-gap"
+          />
+          <SummaryTile
+            label="Goal"
+            value={fmt(totals?.goal)}
+            testId="tile-goal"
+          />
+        </div>
+      </CardContent>
+    </Card>
   );
 }
 
@@ -469,12 +571,33 @@ function BucketHeading({
   );
 }
 
-/** The two scope columns every bucket table shares, in one place. */
+/** Sort keys for the columns every bucket table shares, in one place. */
 const scopeAccessors = {
+  fiscalYear: (r: FiscalYearReportRow) => r.fiscalYearId,
   intendedUse: (r: FiscalYearReportRow) => r.intendedUse?.toLowerCase() ?? null,
   restrictions: (r: FiscalYearReportRow) =>
     r.otherRestrictions.join(" ").toLowerCase() || null,
 };
+
+/** First column of each bucket table, only when two years are shown. */
+function YearHead(ts: ReturnType<typeof useTableState>) {
+  return (
+    <SortableTH colKey="fiscalYear" className="whitespace-nowrap" {...ts}>
+      Fiscal year
+    </SortableTH>
+  );
+}
+
+function YearCell({ row }: { row: FiscalYearReportRow }) {
+  return (
+    <TableCell
+      className="whitespace-nowrap"
+      data-testid={`fiscal-year-${row.rowId}`}
+    >
+      FY {row.fiscalYearId.slice(2)}
+    </TableCell>
+  );
+}
 
 function ScopeHeads(ts: ReturnType<typeof useTableState>) {
   return (
@@ -515,10 +638,14 @@ function ReceivedTable({
   rows,
   total,
   isLoading,
+  showYear,
+  period,
 }: {
   rows: FiscalYearReportRow[];
   total: string | null;
   isLoading: boolean;
+  showYear: boolean;
+  period: string;
 }) {
   const ts = useTableState("fy-report-received", {
     key: "amount",
@@ -549,12 +676,13 @@ function ReceivedTable({
     <div className="space-y-2" data-testid="report-bucket-received">
       <BucketHeading
         title="Received goal credit"
-        subtitle="Cash in — gift allocations booked to this fiscal year."
+        subtitle={`Cash in — gift allocations booked to ${period}.`}
       />
       <div className="rounded-md border bg-card overflow-x-auto">
         <Table>
           <TableHeader>
             <TableRow>
+              {showYear ? <YearHead {...ts} /> : null}
               <SortableTH colKey="dateReceived" {...ts}>
                 Date received
               </SortableTH>
@@ -569,20 +697,21 @@ function ReceivedTable({
           </TableHeader>
           <TableBody>
             {isLoading ? (
-              <SkeletonRows cols={5} />
+              <SkeletonRows cols={showYear ? 6 : 5} />
             ) : sortedRows.length === 0 ? (
               <TableRow>
                 <TableCell
-                  colSpan={5}
+                  colSpan={showYear ? 6 : 5}
                   className="text-center h-24 text-muted-foreground"
                 >
-                  No gifts received in this fiscal year + track.
+                  No gifts received in {period} + track.
                 </TableCell>
               </TableRow>
             ) : (
               <>
                 {sortedRows.map((r) => (
                   <TableRow key={r.rowId} data-testid={`row-${r.rowId}`}>
+                    {showYear ? <YearCell row={r} /> : null}
                     <TableCell className="whitespace-nowrap">
                       <Link
                         href={`/gifts/${r.giftId}`}
@@ -612,7 +741,7 @@ function ReceivedTable({
                   </TableRow>
                 ))}
                 <TableRow className="bg-muted/30 font-medium">
-                  <TableCell colSpan={4}>Total received goal credit</TableCell>
+                  <TableCell colSpan={showYear ? 5 : 4}>Total received goal credit</TableCell>
                   <TableCell
                     className="text-right tabular-nums"
                     data-testid="row-received-total"
@@ -634,11 +763,15 @@ function CommittedTable({
   totalAmount,
   totalWeighted,
   isLoading,
+  showYear,
+  period,
 }: {
   rows: FiscalYearReportRow[];
   totalAmount: string | null;
   totalWeighted: string | null;
   isLoading: boolean;
+  showYear: boolean;
+  period: string;
 }) {
   const ts = useTableState("fy-report-committed", {
     key: "amount",
@@ -680,12 +813,13 @@ function CommittedTable({
     <div className="space-y-2" data-testid="report-bucket-committed">
       <BucketHeading
         title="Unpaid pledges"
-        subtitle="Face value and probability-weighted remainder of commitments not yet fully paid (committed − paid this FY), with the evidence behind each."
+        subtitle="Face value and probability-weighted remainder of commitments not yet fully paid (committed − paid in the same FY), with the evidence behind each."
       />
       <div className="rounded-md border bg-card overflow-x-auto">
         <Table>
           <TableHeader>
             <TableRow>
+              {showYear ? <YearHead {...ts} /> : null}
               <SortableTH colKey="donor" {...ts}>
                 Donor
               </SortableTH>
@@ -715,20 +849,21 @@ function CommittedTable({
           </TableHeader>
           <TableBody>
             {isLoading ? (
-              <SkeletonRows cols={10} />
+              <SkeletonRows cols={showYear ? 11 : 10} />
             ) : sortedRows.length === 0 ? (
               <TableRow>
                 <TableCell
-                  colSpan={10}
+                  colSpan={showYear ? 11 : 10}
                   className="text-center h-24 text-muted-foreground"
                 >
-                  No committed pledges in this fiscal year + track.
+                  No committed pledges in {period} + track.
                 </TableCell>
               </TableRow>
             ) : (
               <>
                 {sortedRows.map((r) => (
                   <TableRow key={r.rowId} data-testid={`row-${r.rowId}`}>
+                    {showYear ? <YearCell row={r} /> : null}
                     <TableCell>
                       <DonorCell
                         organizationId={r.organizationId}
@@ -778,7 +913,7 @@ function CommittedTable({
                   </TableRow>
                 ))}
                 <TableRow className="bg-muted/30 font-medium">
-                  <TableCell colSpan={8}>Total unpaid pledges</TableCell>
+                  <TableCell colSpan={showYear ? 9 : 8}>Total unpaid pledges</TableCell>
                   <TableCell
                     className="text-right tabular-nums"
                     data-testid="row-committed-total"
@@ -847,11 +982,15 @@ function OpenTable({
   totalAsk,
   totalWeighted,
   isLoading,
+  showYear,
+  period,
 }: {
   rows: FiscalYearReportRow[];
   totalAsk: string | null;
   totalWeighted: string | null;
   isLoading: boolean;
+  showYear: boolean;
+  period: string;
 }) {
   const ts = useTableState("fy-report-open", { key: "amount", dir: "desc" });
   const sortedRows = useMemo(
@@ -892,6 +1031,7 @@ function OpenTable({
         <Table>
           <TableHeader>
             <TableRow>
+              {showYear ? <YearHead {...ts} /> : null}
               <SortableTH colKey="projectedClose" {...ts}>
                 Projected close
               </SortableTH>
@@ -921,20 +1061,21 @@ function OpenTable({
           </TableHeader>
           <TableBody>
             {isLoading ? (
-              <SkeletonRows cols={10} />
+              <SkeletonRows cols={showYear ? 11 : 10} />
             ) : sortedRows.length === 0 ? (
               <TableRow>
                 <TableCell
-                  colSpan={10}
+                  colSpan={showYear ? 11 : 10}
                   className="text-center h-24 text-muted-foreground"
                 >
-                  No open opportunities in this fiscal year + track.
+                  No open opportunities in {period} + track.
                 </TableCell>
               </TableRow>
             ) : (
               <>
                 {sortedRows.map((r) => (
                   <TableRow key={r.rowId} data-testid={`row-${r.rowId}`}>
+                    {showYear ? <YearCell row={r} /> : null}
                     <TableCell className="whitespace-nowrap">
                       {fmtDate(r.projectedCloseDate)}
                     </TableCell>
@@ -979,7 +1120,7 @@ function OpenTable({
                   </TableRow>
                 ))}
                 <TableRow className="bg-muted/30 font-medium">
-                  <TableCell colSpan={8}>Total open opportunities</TableCell>
+                  <TableCell colSpan={showYear ? 9 : 8}>Total open opportunities</TableCell>
                   <TableCell
                     className="text-right tabular-nums"
                     data-testid="row-open-total-ask"

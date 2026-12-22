@@ -10532,6 +10532,13 @@ paths:
           style: form
           explode: false
           schema: { type: array, items: { type: string } }
+        - name: years
+          in: query
+          required: false
+          description: |
+            How many fiscal years to report: 1 (default) for `fyId` alone, 2 for
+            `fyId` plus the following year.
+          schema: { type: integer, minimum: 1, maximum: 2 }
       responses:
         "200":
           {
@@ -17095,7 +17102,7 @@ components:
           }
     FiscalYearReportRow:
       type: object
-      required: [rowId, bucket, amount, intendedUse, otherRestrictions, monthAmounts]
+      required: [rowId, fiscalYearId, bucket, amount, intendedUse, otherRestrictions, monthAmounts]
       description: |
         One record contributing to a fiscal year + track's progress-to-goal
         calculation, denormalized with its donor (Donor-XOR: exactly one of
@@ -17105,7 +17112,12 @@ components:
         rowId:
           {
             type: string,
-            description: "Stable React key, unique across buckets (`<bucket>:<id>`).",
+            description: "Stable React key, unique across the report (`<bucket>:<id>`, with `:<fiscalYearId>` appended for the following year's rows).",
+          }
+        fiscalYearId:
+          {
+            type: string,
+            description: "The reported fiscal year this row counts toward.",
           }
         bucket: { $ref: "#/components/schemas/FiscalYearReportBucket" }
         amount:
@@ -17258,13 +17270,27 @@ components:
             nullable: true,
             description: "Fundraising goal for the FY + track; null if not set.",
           }
+    FiscalYearReportYear:
+      type: object
+      required: [fiscalYear, totals]
+      description: |
+        One reported fiscal year with its own totals, which reconcile to the
+        dashboard bar for that FY + track + entity filter.
+      properties:
+        fiscalYear: { $ref: "#/components/schemas/DashboardFiscalYear" }
+        totals: { $ref: "#/components/schemas/FiscalYearReportTotals" }
     FiscalYearReport:
       type: object
-      required: [fiscalYear, category, totals, rows]
+      required: [fiscalYear, category, totals, years, rows]
       description: |
-        The records behind one fiscal year + track's progress-to-goal bar. Totals
-        reconcile to the dashboard bar for the same FY + track + entity filter.
+        The records behind the progress-to-goal bar for one fiscal year + track,
+        or for that year and the following one when `years=2`. `fiscalYear` is
+        the requested year. `totals` cover every reported year; `years` holds
+        each year's own totals, in date order.
       properties:
+        years:
+          type: array
+          items: { $ref: "#/components/schemas/FiscalYearReportYear" }
         fiscalYear: { $ref: "#/components/schemas/DashboardFiscalYear" }
         category: { $ref: "#/components/schemas/FundraisingCategory" }
         totals: { $ref: "#/components/schemas/FiscalYearReportTotals" }
