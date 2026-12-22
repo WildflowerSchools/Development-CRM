@@ -10,7 +10,7 @@ import {
   fundableProjects,
   tasks,
 } from "@workspace/db/schema";
-import { and, arrayContains, eq, inArray } from "drizzle-orm";
+import { and, arrayContains, arrayOverlaps, eq, inArray } from "drizzle-orm";
 import { deriveGiftTypeExpr } from "./giftTypeDerived";
 import {
   deriveRevenueCoding,
@@ -86,9 +86,10 @@ async function oppHasReportingRequirement(
   return !!row;
 }
 
-async function loadGiftDonor(giftId: string): Promise<ParentDonor | null> {
-  const [row] = await db
+function giftDonorRows(giftIds: string[]) {
+  return db
     .select({
+      giftId: giftsAndPayments.id,
       organizationId: giftsAndPayments.organizationId,
       individualGiverPersonId: giftsAndPayments.individualGiverPersonId,
       householdId: giftsAndPayments.householdId,
@@ -103,16 +104,27 @@ async function loadGiftDonor(giftId: string): Promise<ParentDonor | null> {
       opportunitiesAndPledges,
       eq(opportunitiesAndPledges.id, giftsAndPayments.opportunityId),
     )
-    .where(eq(giftsAndPayments.id, giftId));
-  if (!row) return null;
+    .where(inArray(giftsAndPayments.id, giftIds));
+}
+
+function giftDonorOf(
+  row: Awaited<ReturnType<typeof giftDonorRows>>[number],
+  hasReportingRequirement: boolean,
+): ParentDonor {
   return {
     donorKind: donorKindOf(row),
     organizationId: row.organizationId ?? null,
     giftType: row.type,
     loanOrGrant: row.loanOrGrant ?? null,
     hasGrantLetter: !!(row.grantLetterUrl || row.oppGrantLetterUrl),
-    hasReportingRequirement: await oppHasReportingRequirement(row.opportunityId),
+    hasReportingRequirement,
   };
+}
+
+async function loadGiftDonor(giftId: string): Promise<ParentDonor | null> {
+  const [row] = await giftDonorRows([giftId]);
+  if (!row) return null;
+  return giftDonorOf(row, await oppHasReportingRequirement(row.opportunityId));
 }
 
 async function loadOppDonor(oppId: string): Promise<ParentDonor | null> {
@@ -179,6 +191,34 @@ async function fundableProjectLocationOf(
   return row?.locationCode ?? null;
 }
 
+function codingInput(
+  donor: ParentDonor | null,
+  fields: AllocationCodingFields,
+  resolved: {
+    entityType: string | null;
+    regionStates: (string | null)[];
+    projectLocation: string | null;
+  },
+): CodingInput {
+  return {
+    donorKind: donor?.donorKind ?? null,
+    orgEntityType: resolved.entityType,
+    regionalRestrictionType: fields.regionalRestrictionType ?? null,
+    otherRestrictionType: fields.otherRestrictionType ?? null,
+    timeRestrictionType: fields.timeRestrictionType ?? null,
+    giftType: donor?.giftType ?? null,
+    loanOrGrant: donor?.loanOrGrant ?? null,
+    entityId: fields.entityId ?? null,
+    intendedUsage: fields.intendedUsage ?? null,
+    fundableProjectId: fields.fundableProjectId ?? null,
+    fundableProjectLocation: resolved.projectLocation,
+    regionStates: resolved.regionStates,
+    purposeVerbatim: fields.purposeVerbatim ?? null,
+    hasGrantLetter: donor?.hasGrantLetter ?? false,
+    hasReportingRequirement: donor?.hasReportingRequirement ?? false,
+  };
+}
+
 async function computeFromDonor(
   donor: ParentDonor | null,
   fields: AllocationCodingFields,
@@ -191,24 +231,10 @@ async function computeFromDonor(
   const projectLocation =
     fields.fundableProjectLocation ??
     (await fundableProjectLocationOf(fields.fundableProjectId));
-  const input: CodingInput = {
-    donorKind: donor?.donorKind ?? null,
-    orgEntityType: entityType,
-    regionalRestrictionType: fields.regionalRestrictionType ?? null,
-    otherRestrictionType: fields.otherRestrictionType ?? null,
-    timeRestrictionType: fields.timeRestrictionType ?? null,
-    giftType: donor?.giftType ?? null,
-    loanOrGrant: donor?.loanOrGrant ?? null,
-    entityId: fields.entityId ?? null,
-    intendedUsage: fields.intendedUsage ?? null,
-    fundableProjectId: fields.fundableProjectId ?? null,
-    fundableProjectLocation: projectLocation,
-    regionStates: states,
-    purposeVerbatim: fields.purposeVerbatim ?? null,
-    hasGrantLetter: donor?.hasGrantLetter ?? false,
-    hasReportingRequirement: donor?.hasReportingRequirement ?? false,
-  };
-  return deriveRevenueCoding(input, rules);
+  return deriveRevenueCoding(
+    codingInput(donor, fields, { entityType, regionStates: states, projectLocation }),
+    rules,
+  );
 }
 
 /** Live coding preview for a GIFT allocation, derived from its scope. */
@@ -252,6 +278,110 @@ export async function giftAllocationCodingPreview(
     regionIds: a.regionIds,
     purposeVerbatim: a.purposeVerbatim,
   });
+}
+
+/**
+ * Coding previews for every allocation of the given gifts, keyed by allocation
+ * id. Same derivation as `giftAllocationCodingPreview`, but a fixed number of
+ * queries however many allocations there are; use it for any list.
+ */
+export async function giftAllocationCodingPreviews(
+  giftIds: string[],
+): Promise<Map<string, { giftId: string; entityId: string | null; coding: CodingResult }>> {
+  const previews = new Map<string, { giftId: string; entityId: string | null; coding: CodingResult }>();
+  if (giftIds.length === 0) return previews;
+
+  const allocations = await db
+    .select()
+    .from(giftAllocations)
+    .where(inArray(giftAllocations.giftId, giftIds));
+  if (allocations.length === 0) return previews;
+
+  const present = (values: (string | null | undefined)[]) =>
+    [...new Set(values.filter((value): value is string => !!value))];
+  const rules = await loadEntityCodingRules();
+  const donorRows = await giftDonorRows(giftIds);
+
+  const opportunityIds = present(donorRows.map((row) => row.opportunityId));
+  const reportingOpportunityIds = new Set(
+    opportunityIds.length === 0
+      ? []
+      : (
+          await db
+            .select({ opportunityIds: tasks.opportunityIds })
+            .from(tasks)
+            .where(
+              and(
+                eq(tasks.kind, "reporting_deadline"),
+                arrayOverlaps(tasks.opportunityIds, opportunityIds),
+              ),
+            )
+        ).flatMap((row) => row.opportunityIds ?? []),
+  );
+  const donors = new Map(
+    donorRows.map((row) => [
+      row.giftId,
+      giftDonorOf(row, !!row.opportunityId && reportingOpportunityIds.has(row.opportunityId)),
+    ]),
+  );
+
+  const organizationIds = present(donorRows.map((row) => row.organizationId));
+  const entityTypes = new Map(
+    organizationIds.length === 0
+      ? []
+      : (
+          await db
+            .select({ id: organizations.id, entityType: organizations.entityType })
+            .from(organizations)
+            .where(inArray(organizations.id, organizationIds))
+        ).map((row) => [row.id, row.entityType ?? null] as const),
+  );
+  const regionIds = present(allocations.flatMap((row) => row.regionIds ?? []));
+  const states = new Map(
+    regionIds.length === 0
+      ? []
+      : (
+          await db
+            .select({ id: regions.id, state: regions.stateAbbreviation })
+            .from(regions)
+            .where(inArray(regions.id, regionIds))
+        ).map((row) => [row.id, row.state ?? null] as const),
+  );
+  const projectIds = present(allocations.map((row) => row.fundableProjectId));
+  const locations = new Map(
+    projectIds.length === 0
+      ? []
+      : (
+          await db
+            .select({ id: fundableProjects.id, locationCode: fundableProjects.locationCode })
+            .from(fundableProjects)
+            .where(inArray(fundableProjects.id, projectIds))
+        ).map((row) => [row.id, row.locationCode ?? null] as const),
+  );
+
+  for (const allocation of allocations) {
+    if (!allocation.giftId) continue;
+    const donor = donors.get(allocation.giftId) ?? null;
+    previews.set(allocation.id, {
+      giftId: allocation.giftId,
+      entityId: allocation.entityId,
+      coding: deriveRevenueCoding(
+        codingInput(donor, allocation, {
+          entityType: donor?.organizationId ? entityTypes.get(donor.organizationId) ?? null : null,
+          // Database order, as in the single-allocation preview: the first
+          // state with its own Hub wins.
+          regionStates: [...states]
+            .filter(([id]) => allocation.regionIds?.includes(id))
+            .map(([, state]) => state),
+          projectLocation: allocation.fundableProjectId
+            ? locations.get(allocation.fundableProjectId) ?? null
+            : null,
+        }),
+        rules,
+      ),
+    });
+  }
+  return previews;
 }
 
 /**
