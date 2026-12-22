@@ -17102,7 +17102,7 @@ components:
           }
     FiscalYearReportRow:
       type: object
-      required: [rowId, fiscalYearId, bucket, amount, intendedUse, otherRestrictions, monthAmounts]
+      required: [rowId, fiscalYearId, bucket, amount, newExpenseAmount, intendedUse, otherRestrictions, monthAmounts]
       description: |
         One record contributing to a fiscal year + track's progress-to-goal
         calculation, denormalized with its donor (Donor-XOR: exactly one of
@@ -17131,6 +17131,12 @@ components:
             type: string,
             nullable: true,
             description: "committed: remainder × win_probability; open: sub_amount × win_probability; null for received. Numeric string.",
+          }
+        newExpenseAmount:
+          {
+            type: string,
+            nullable: true,
+            description: "How much of the row's amount must pay for new expenses that aren't in the current forecast. committed: the part not already carried by the pledge's payments. Never more than amount; null when nobody has noted it. Numeric string.",
           }
         category: { $ref: "#/components/schemas/FundraisingCategory" }
         entityId: { type: string, nullable: true }
