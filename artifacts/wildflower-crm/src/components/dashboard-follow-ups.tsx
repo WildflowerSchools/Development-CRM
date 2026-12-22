@@ -91,6 +91,7 @@ export function PastMeetingFollowUpsCard() {
     startAfter: window.startAfter,
     startBefore: window.startBefore,
     crmMatchedOnly: true,
+    skipTotal: true,
     order: "desc" as const,
     limit: 50,
   };

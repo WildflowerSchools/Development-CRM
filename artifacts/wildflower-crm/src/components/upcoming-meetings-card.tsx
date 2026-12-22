@@ -143,12 +143,14 @@ export default function UpcomingMeetingsCard() {
         startAfter,
         startBefore,
         crmMatchedOnly: true,
+        skipTotal: true,
         order: "asc" as const,
         limit: 20,
       }
     : undefined;
   const teamParams = {
     crmMatchedOnly: true,
+    skipTotal: true,
     startAfter,
     startBefore,
     order: "asc" as const,

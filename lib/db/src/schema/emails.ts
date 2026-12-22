@@ -43,6 +43,7 @@ export const emails = pgTable(
   },
   (t) => [
     index("emails_person_id_idx").on(t.personId),
+    index("emails_email_trimmed_lower_idx").on(sql`lower(btrim(${t.email}))`),
     index("emails_organization_id_idx").on(t.organizationId),
     index("emails_payment_intermediary_id_idx").on(t.paymentIntermediaryId),
     index("emails_household_id_idx").on(t.householdId),

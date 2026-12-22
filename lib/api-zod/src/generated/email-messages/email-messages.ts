@@ -25,6 +25,7 @@ export const ListEmailMessagesQueryParams = zod.object({
   "includeLinkedPeople": zod.coerce.boolean().optional().describe('With organizationId, also include email messages matched to people who hold a current role at that organization.'),
   "householdId": zod.coerce.string().optional(),
   "crmMatchedOnly": zod.coerce.boolean().optional().describe('Show only messages with at least one active CRM match. A matched person must also pass the message-date sync-suppression and staff-default rules. Used by the global activity feed; record scopes are unchanged.'),
+  "skipTotal": zod.coerce.boolean().optional().describe('Read only as many rows as the page needs. `pagination.total` is exact when the list ends on this page; otherwise it is a minimum and `totalIsMinimum` is true.'),
   "limit": zod.coerce.number().int().min(listEmailMessagesQueryLimitMin).max(listEmailMessagesQueryLimitMax).default(listEmailMessagesQueryLimitDefault),
   "page": zod.coerce.number().int().min(listEmailMessagesQueryPageMin).default(listEmailMessagesQueryPageDefault)
 })
@@ -60,7 +61,8 @@ export const ListEmailMessagesResponse = zod.object({
   "pagination": zod.object({
   "page": zod.int(),
   "limit": zod.int(),
-  "total": zod.int()
+  "total": zod.int(),
+  "totalIsMinimum": zod.boolean().optional().describe('True when skipTotal stopped counting: at least `total` rows match.')
 })
 })
 

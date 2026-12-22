@@ -41,6 +41,7 @@ import {
   isInternalEmailAddress,
   loadInternalDomains,
 } from "../lib/emailMatcher";
+import { readPageInOrder } from "../lib/newestPage";
 import { listableEmailSql } from "../lib/emailDeliveryState";
 
 /**
@@ -226,38 +227,61 @@ router.get(
       aiSummary: emailMessages.aiSummary,
       isDraft: emailMessages.isDraft,
     };
-    // Pick the page and count the matches in one pass over bare ids, then load
-    // the listed fields for that page only. The Feed's CRM-match rule is checked
-    // against every stored message, so a second query for the count doubles it.
-    const deduped = db
-      .selectDistinctOn([emailMessages.gmailMessageId], {
-        id: emailMessages.id,
-        sentAt: emailMessages.sentAt,
-      })
-      .from(emailMessages)
-      .where(where)
-      .orderBy(
-        emailMessages.gmailMessageId,
-        // Prefer sent over inbox so the outgoing perspective is canonical.
-        sql`(CASE WHEN ${emailMessages.direction} = 'sent' THEN 0 ELSE 1 END)`,
-        desc(emailMessages.sentAt),
-        emailMessages.id,
-      )
-      .as("deduped");
-    const pageRows = await db
-      .select({
-        id: deduped.id,
-        total: sql<number>`count(*) over ()`.mapWith(Number),
-      })
-      .from(deduped)
-      .orderBy(desc(deduped.sentAt), deduped.id)
-      .limit(limit)
-      .offset(offset);
-    // The window count travels on the rows, so a page past the end has none.
-    const total = pageRows[0]?.total ?? (offset
-      ? await db.select({ value: count() }).from(deduped).then((r) => Number(r[0]?.value ?? 0))
-      : 0);
-    const ids = pageRows.map((row) => row.id);
+    // Prefer sent over inbox so the outgoing perspective is canonical.
+    const canonicalOrder = [
+      emailMessages.gmailMessageId,
+      sql`(CASE WHEN ${emailMessages.direction} = 'sent' THEN 0 ELSE 1 END)`,
+      desc(emailMessages.sentAt),
+      emailMessages.id,
+    ] as const;
+    let ids: string[];
+    let total: number;
+    let totalIsMinimum: boolean | undefined;
+    if (parseBoolQuery(req, "skipTotal") === true) {
+      // The Feed: check the CRM-match rule only for the rows being shown.
+      ({ ids, total, totalIsMinimum } = await readPageInOrder({
+        offset,
+        limit,
+        candidates: (skip, take) => db
+          .select({ id: emailMessages.id, key: emailMessages.gmailMessageId })
+          .from(emailMessages)
+          .where(where)
+          .orderBy(desc(emailMessages.sentAt), emailMessages.id)
+          .limit(take)
+          .offset(skip),
+        canonicalIds: async (keys) => (await db
+          .selectDistinctOn([emailMessages.gmailMessageId], { id: emailMessages.id })
+          .from(emailMessages)
+          .where(and(inArray(emailMessages.gmailMessageId, keys), where))
+          .orderBy(...canonicalOrder)).map((row) => row.id),
+      }));
+    } else {
+      // Pick the page and count the matches in one pass over bare ids, then
+      // load the listed fields for that page only.
+      const deduped = db
+        .selectDistinctOn([emailMessages.gmailMessageId], {
+          id: emailMessages.id,
+          sentAt: emailMessages.sentAt,
+        })
+        .from(emailMessages)
+        .where(where)
+        .orderBy(...canonicalOrder)
+        .as("deduped");
+      const pageRows = await db
+        .select({
+          id: deduped.id,
+          total: sql<number>`count(*) over ()`.mapWith(Number),
+        })
+        .from(deduped)
+        .orderBy(desc(deduped.sentAt), deduped.id)
+        .limit(limit)
+        .offset(offset);
+      // The window count travels on the rows, so a page past the end has none.
+      total = pageRows[0]?.total ?? (offset
+        ? await db.select({ value: count() }).from(deduped).then((r) => Number(r[0]?.value ?? 0))
+        : 0);
+      ids = pageRows.map((row) => row.id);
+    }
     const byId = new Map((ids.length
       ? await db
           .select(selectedFields)
@@ -294,7 +318,7 @@ router.get(
             trackingLastOpenedAt: null,
           };
     });
-    res.json({ data, pagination: { page, limit, total } });
+    res.json({ data, pagination: { page, limit, total, totalIsMinimum } });
   }),
 );
 

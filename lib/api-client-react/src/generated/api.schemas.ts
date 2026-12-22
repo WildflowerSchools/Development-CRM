@@ -936,6 +936,14 @@ export interface ConferenceAttendanceSuggestionReview {
   status: ConferenceAttendanceSuggestionReviewStatus;
 }
 
+export interface LongListPagination {
+  page: number;
+  limit: number;
+  total: number;
+  /** True when skipTotal stopped counting: at least `total` rows match. */
+  totalIsMinimum?: boolean;
+}
+
 export interface EnrichmentSuggestedValue {
   regionId?: string;
   label?: string;
@@ -12597,7 +12605,7 @@ export type EmailMessageDetail = EmailMessage & ({
 
 export interface EmailMessageList {
   data: EmailMessage[];
-  pagination: Pagination;
+  pagination: LongListPagination;
 }
 
 export interface UpdateEmailMessagePrivacyBody {
@@ -12606,7 +12614,7 @@ export interface UpdateEmailMessagePrivacyBody {
 
 export interface CalendarEventList {
   data: CalendarEvent[];
-  pagination: Pagination;
+  pagination: LongListPagination;
 }
 
 export interface UpdateCalendarEventPrivacyBody {
@@ -15873,6 +15881,11 @@ export type ForbiddenResponse = ErrorResponse;
  */
 export type FinanceForbiddenResponse = ErrorResponse;
 
+/**
+ * Read only as many rows as the page needs. `pagination.total` is exact when the list ends on this page; otherwise it is a minimum and `totalIsMinimum` is true.
+ */
+export type SkipTotalParameter = boolean;
+
 export type LimitParameter = number;
 
 export type PageParameter = number;
@@ -17211,6 +17224,8 @@ export type ListEmailMessagesParams = {
   householdId?: string;
   /** Show only messages with at least one active CRM match. A matched person must also pass the message-date sync-suppression and staff-default rules. Used by the global activity feed; record scopes are unchanged. */
   crmMatchedOnly?: boolean;
+  /** Read only as many rows as the page needs. `pagination.total` is exact when the list ends on this page; otherwise it is a minimum and `totalIsMinimum` is true. */
+  skipTotal?: SkipTotalParameter;
   /**
    * @minimum 1
    * @maximum 10000
@@ -17260,6 +17275,8 @@ export type ListCalendarEventsParams = {
   startBefore?: string;
   /** Sort by startAt. Default desc (most recent first). */
   order?: ListCalendarEventsOrder;
+  /** Read only as many rows as the page needs. `pagination.total` is exact when the list ends on this page; otherwise it is a minimum and `totalIsMinimum` is true. */
+  skipTotal?: SkipTotalParameter;
   /**
    * @minimum 1
    * @maximum 10000

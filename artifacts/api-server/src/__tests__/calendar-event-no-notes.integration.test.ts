@@ -336,6 +336,23 @@ describe.skipIf(!HAS_DB)("calendar event No notes action", () => {
     expect(events.json.data.every((event: { inclusionReviewPending: boolean }) => !event.inclusionReviewPending)).toBe(true);
   });
 
+  it("lists the same meetings with skipTotal, page by page", async () => {
+    for (const filter of ["", "&crmMatchedOnly=true", "&order=asc"]) {
+      const base = `/api/calendar-events?search=${encodeURIComponent(RUN)}${filter}`;
+      const full = await request(`${base}&limit=20`);
+      const ids = full.json.data.map((event: { id: string }) => event.id);
+      expect(ids.length).toBeGreaterThan(0);
+      const paged: string[] = [];
+      for (let page = 1; page <= ids.length; page += 1) {
+        const quick = await request(`${base}&limit=1&page=${page}&skipTotal=true`);
+        expect(quick.status).toBe(200);
+        paged.push(...quick.json.data.map((event: { id: string }) => event.id));
+        expect(quick.json.pagination.totalIsMinimum).toBe(page < ids.length);
+      }
+      expect(paged).toEqual(ids);
+    }
+  });
+
   it("durably hides every synced copy from the notes queue", async () => {
     const before = await request(
       `/api/calendar-events?search=${encodeURIComponent(RUN)}&excludeNotesNotNeeded=true&limit=20`,
