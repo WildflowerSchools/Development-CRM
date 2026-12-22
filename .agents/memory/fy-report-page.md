@@ -39,6 +39,10 @@ in lockstep.
   reconciles to the page. Pledge timing reuses `getFundingArrivalsByMonth`
   (remaining dated installments); an open row without a payment plan uses its
   projected close month; anything else is "No date".
+- `newExpenseAmount` is the noted `new_expense_amount` of the row's allocations.
+  For an unpaid pledge it leaves out what its payments already carry, so the
+  received and unpaid-pledge columns don't count the same dollar twice. A row
+  in `otherYearPledges` takes the share of the part that is due.
 - The `fiscal_years` dates are nullable: fall back to the July–June year.
 - `years=2` (the "2 years" toggle) adds the following fiscal year. Each year is
   its own `getGoalForecast` call; `years[]` holds each year's totals and only the

@@ -3,12 +3,14 @@ import {
   entities,
   fundableProjects,
   giftAllocations,
+  giftsAndPayments,
   opportunitiesAndPledges,
   pledgeAllocations,
   regions,
   schools,
 } from "@workspace/db/schema";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { capNewExpenseAmount, prorateNewExpenseAmount } from "./newExpenseAmount";
 import {
   getFundingArrivalsByMonth,
   getGoalForecast,
@@ -25,6 +27,7 @@ export type MonthAmount = {
 };
 
 export type FiscalYearReportRowDetails = {
+  newExpenseAmount: string | null;
   intendedUse: string | null;
   otherRestrictions: string[];
   monthAmounts: MonthAmount[];
@@ -37,6 +40,8 @@ type ReportRow = Omit<ForecastContribution, "amount"> & {
 
 type AllocationScope = {
   id: string;
+  /** What is still noted as for new expenses; null when nobody has said. */
+  newExpenseAmount: string | null;
   entityName: string | null;
   intendedUsage: string | null;
   fundableProjectId: string | null;
@@ -269,11 +274,12 @@ async function loadAllocationScopes(
   const schoolName = sql<
     string | null
   >`COALESCE(${schools.shortName}, ${schools.name})`;
-  const [gifts, pledges] = await Promise.all([
+  const [gifts, pledges, carried] = await Promise.all([
     giftIds.length
       ? db
           .select({
             id: giftAllocations.id,
+            newExpenseAmount: giftAllocations.newExpenseAmount,
             entityName: entities.name,
             intendedUsage: giftAllocations.intendedUsage,
             fundableProjectId: giftAllocations.fundableProjectId,
@@ -302,6 +308,7 @@ async function loadAllocationScopes(
       ? db
           .select({
             id: pledgeAllocations.id,
+            newExpenseAmount: pledgeAllocations.newExpenseAmount,
             entityName: entities.name,
             intendedUsage: pledgeAllocations.intendedUsage,
             fundableProjectId: pledgeAllocations.fundableProjectId,
@@ -327,7 +334,30 @@ async function loadAllocationScopes(
           )
           .where(inArray(pledgeAllocations.id, pledgeIds))
       : [],
+    // New-expense money already on payments of these pledge allocations.
+    pledgeIds.length
+      ? db
+          .select({
+            id: giftAllocations.sourcePledgeAllocationId,
+            amount: sql<string>`COALESCE(SUM(${giftAllocations.newExpenseAmount}), 0)::text`,
+          })
+          .from(giftAllocations)
+          .innerJoin(
+            giftsAndPayments,
+            eq(giftsAndPayments.id, giftAllocations.giftId),
+          )
+          .where(
+            and(
+              inArray(giftAllocations.sourcePledgeAllocationId, pledgeIds),
+              isNull(giftsAndPayments.archivedAt),
+            ),
+          )
+          .groupBy(giftAllocations.sourcePledgeAllocationId)
+      : [],
   ]);
+  const carriedById = new Map(
+    carried.map((row) => [row.id, Number(row.amount)] as const),
+  );
   const regionIds = [
     ...new Set([...gifts, ...pledges].flatMap((row) => row.regionIds ?? [])),
   ];
@@ -357,6 +387,14 @@ async function loadAllocationScopes(
           `pledge:${row.id}`,
           {
             ...row,
+            newExpenseAmount:
+              row.newExpenseAmount == null
+                ? null
+                : Math.max(
+                    0,
+                    Number(row.newExpenseAmount) -
+                      (carriedById.get(row.id) ?? 0),
+                  ).toFixed(2),
             regionNames: namesFor(row.regionIds),
             seedFund: false,
             spendingStart: null,
@@ -372,7 +410,14 @@ function describeScope(row: ReportRow, scopes: Map<string, AllocationScope>) {
   const allocations = row.allocationIds.flatMap(
     (id) => scopes.get(`${prefix}:${id}`) ?? [],
   );
+  const noted = allocations.flatMap((a) => a.newExpenseAmount ?? []);
   return {
+    newExpenseAmount: noted.length
+      ? capNewExpenseAmount(
+          noted.reduce((sum, value) => sum + Number(value), 0).toFixed(2),
+          Number(row.amount ?? 0).toFixed(2),
+        )
+      : null,
     intendedUse:
       [...new Set(allocations.map(intendedUseLabel).filter(Boolean))]
         .sort()
@@ -574,11 +619,18 @@ export async function otherYearPledgesDue(
     .map(({ row, due }) => {
       const amount = due.reduce((sum, part) => sum + part.amount, 0);
       const probability = Number(row.winProbability ?? 0);
+      const details = describeScope(row, scopes);
       return {
         ...row,
         amount: trimDecimal(amount),
         weightedAmount: trimDecimal(amount * probability),
-        ...describeScope(row, scopes),
+        ...details,
+        // The row holds only the part due, so it takes that part's share.
+        newExpenseAmount: prorateNewExpenseAmount(
+          details.newExpenseAmount,
+          amount.toFixed(2),
+          Number(row.amount).toFixed(2),
+        ),
         monthAmounts: due.map((part) => ({
           month: part.month,
           amount: trimDecimal(part.amount),

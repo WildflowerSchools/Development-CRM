@@ -82,6 +82,8 @@ short list. Add a rule here, with its date, when the owner decides one.
   0 = none), never more than the allocation's amount, and separate from
   intended use, restrictions and goal counting. A payment booked against a
   pledge carries its share. (Dec 22, 2026)
+  The fiscal year report shows it per row; an unpaid pledge leaves out what its
+  payments already carry.
 - Recoding historical allocations is always a separate, careful step.
 - See [`crm-to-accounting-workflow.md`](crm-to-accounting-workflow.md) and
   [`funding-arrivals-current-status.md`](funding-arrivals-current-status.md).

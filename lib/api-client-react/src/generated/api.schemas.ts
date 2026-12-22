@@ -2966,6 +2966,11 @@ export interface FiscalYearReportRow {
      * @nullable
      */
   weightedAmount?: string | null;
+  /**
+     * How much of the row's amount must pay for new expenses that aren't in the current forecast. committed: the part not already carried by the pledge's payments. Never more than amount; null when nobody has noted it. Numeric string.
+     * @nullable
+     */
+  newExpenseAmount: string | null;
   category?: FundraisingCategory;
   /** @nullable */
   entityId?: string | null;

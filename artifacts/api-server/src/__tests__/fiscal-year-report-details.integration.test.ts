@@ -86,6 +86,7 @@ describe.skipIf(!HAS_DB)("FY report row details", () => {
         grantYear: FY_ID,
         entityId: id("entity"),
         intendedUsage: "growth",
+        newExpenseAmount: "25.00",
         regionIds: [id("region")],
         regionalRestrictionType: "donor_restricted",
         notes: "Example note",
@@ -108,6 +109,8 @@ describe.skipIf(!HAS_DB)("FY report row details", () => {
   afterAll(async () => {
     if (!dbm) return;
     const { db } = dbm;
+    await db.delete(dbm.giftAllocations).where(eq(dbm.giftAllocations.giftId, id("gift")));
+    await db.delete(dbm.giftsAndPayments).where(eq(dbm.giftsAndPayments.id, id("gift")));
     for (const opp of [id("pledge"), id("open")]) {
       await db.delete(dbm.pledgeExpectedPayments).where(eq(dbm.pledgeExpectedPayments.pledgeOrOpportunityId, opp));
       await db.delete(dbm.pledgeAllocations).where(eq(dbm.pledgeAllocations.pledgeOrOpportunityId, opp));
@@ -130,6 +133,7 @@ describe.skipIf(!HAS_DB)("FY report row details", () => {
       { category: "revenue", startDate: "2095-07-01", endDate: "2096-06-30" },
     );
     expect(found.get(`committed:${id("pledge")}`)).toEqual({
+      newExpenseAmount: "25.00",
       intendedUse:
         "Example Entity · General operating; Example Entity · Growth",
       otherRestrictions: [
@@ -143,10 +147,47 @@ describe.skipIf(!HAS_DB)("FY report row details", () => {
       ],
     });
     expect(found.get(`open:${id("pa3")}`)).toEqual({
+      newExpenseAmount: null,
       intendedUse: "Example Entity · School startup",
       otherRestrictions: [],
       monthAmounts: [{ month: "2096-02", amount: "80", weightedAmount: "40" }],
     });
+  });
+
+  it("moves new-expense money from the unpaid pledge to its payment", async () => {
+    const { db } = dbm;
+    await db.insert(dbm.giftsAndPayments).values({
+      id: id("gift"),
+      amount: "40.00",
+      dateReceived: "2095-10-01",
+      organizationId: id("org"),
+      opportunityId: id("pledge"),
+    });
+    await db.insert(dbm.giftAllocations).values({
+      id: id("ga1"),
+      giftId: id("gift"),
+      subAmount: "40.00",
+      newExpenseAmount: "10.00",
+      grantYear: FY_ID,
+      entityId: id("entity"),
+      sourcePledgeAllocationId: id("pa2"),
+    });
+    const report = await forecast.getGoalForecast({
+      fiscalYearId: FY_ID,
+      entityIds: [id("entity")],
+    });
+    const rows = [...report.receivedRows, ...report.committedRows];
+    const found = await details.fiscalYearReportDetails(rows, {
+      category: "revenue",
+      startDate: "2095-07-01",
+      endDate: "2096-06-30",
+    });
+    expect(rows.map((r) => [r.bucket, found.get(r.rowId)!.newExpenseAmount])).toEqual([
+      ["received", "10.00"],
+      ["committed", "15.00"],
+    ]);
+    await db.delete(dbm.giftAllocations).where(eq(dbm.giftAllocations.giftId, id("gift")));
+    await db.delete(dbm.giftsAndPayments).where(eq(dbm.giftsAndPayments.id, id("gift")));
   });
 
   it("shares one payment plan between the years of a two-year report", async () => {
@@ -213,6 +254,7 @@ describe.skipIf(!HAS_DB)("FY report row details", () => {
       rowId: `committed:${id("pledge")}:${FY_ID}`,
       fiscalYearId: FY_ID,
       amount: "100",
+      newExpenseAmount: "25.00",
       weightedAmount: "90",
       monthAmounts: [
         { month: "2095-10", amount: "30", weightedAmount: "27" },
@@ -220,5 +262,17 @@ describe.skipIf(!HAS_DB)("FY report row details", () => {
         { month: "2097-05", amount: "20", weightedAmount: "18" },
       ],
     });
+    // Only 30 of the 100 is due by March 2096, so it takes 30% of the 25.
+    const partlyDue = await details.otherYearPledgesDue([], {
+      category: "revenue",
+      startDate: "2095-07-01",
+      endDate: "2096-03-31",
+      arrivals: await forecast.getFundingArrivalsByMonth("revenue"),
+      fiscalYearIds: [NEXT_FY_ID],
+      entityIds: [id("entity")],
+      viewer: undefined,
+    });
+    expect(partlyDue).toHaveLength(1);
+    expect(partlyDue[0]).toMatchObject({ amount: "30", newExpenseAmount: "7.50" });
   });
 });

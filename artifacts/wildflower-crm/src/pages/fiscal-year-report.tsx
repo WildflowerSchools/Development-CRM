@@ -596,6 +596,8 @@ const scopeAccessors = {
   intendedUse: (r: FiscalYearReportRow) => r.intendedUse?.toLowerCase() ?? null,
   restrictions: (r: FiscalYearReportRow) =>
     r.otherRestrictions.join(" ").toLowerCase() || null,
+  newExpense: (r: FiscalYearReportRow) =>
+    r.newExpenseAmount != null ? Number(r.newExpenseAmount) : null,
 };
 
 /** First column of each bucket table, only when two years are shown. */
@@ -614,6 +616,43 @@ function YearCell({ row }: { row: FiscalYearReportRow }) {
       data-testid={`fiscal-year-${row.rowId}`}
     >
       {row.fiscalYearId ? `FY ${row.fiscalYearId.slice(2)}` : "Not set"}
+    </TableCell>
+  );
+}
+
+/** Last column of each bucket table: money for expenses not in the forecast. */
+function NewExpenseHead(ts: ReturnType<typeof useTableState>) {
+  return (
+    <SortableTH colKey="newExpense" align="right" {...ts}>
+      For new expenses
+    </SortableTH>
+  );
+}
+
+function NewExpenseCell({ row }: { row: FiscalYearReportRow }) {
+  return (
+    <TableCell
+      className="text-right tabular-nums"
+      data-testid={`new-expense-${row.rowId}`}
+    >
+      {fmt(row.newExpenseAmount)}
+    </TableCell>
+  );
+}
+
+/** Total of the noted amounts; a dash when nobody has noted any. */
+function NewExpenseTotalCell({
+  rows,
+  testId,
+}: {
+  rows: FiscalYearReportRow[];
+  testId: string;
+}) {
+  const noted = rows.flatMap((r) => r.newExpenseAmount ?? []);
+  const cents = noted.reduce((sum, v) => sum + Math.round(Number(v) * 100), 0);
+  return (
+    <TableCell className="text-right tabular-nums" data-testid={testId}>
+      {noted.length ? fmt((cents / 100).toFixed(2)) : "—"}
     </TableCell>
   );
 }
@@ -712,15 +751,16 @@ function ReceivedTable({
               <SortableTH colKey="amount" align="right" {...ts}>
                 Amount
               </SortableTH>
+              <NewExpenseHead {...ts} />
             </TableRow>
           </TableHeader>
           <TableBody>
             {isLoading ? (
-              <SkeletonRows cols={showYear ? 6 : 5} />
+              <SkeletonRows cols={showYear ? 7 : 6} />
             ) : sortedRows.length === 0 ? (
               <TableRow>
                 <TableCell
-                  colSpan={showYear ? 6 : 5}
+                  colSpan={showYear ? 7 : 6}
                   className="text-center h-24 text-muted-foreground"
                 >
                   No gifts received in {period} + track.
@@ -757,6 +797,7 @@ function ReceivedTable({
                     <TableCell className="text-right tabular-nums font-medium">
                       {fmt(r.amount)}
                     </TableCell>
+                    <NewExpenseCell row={r} />
                   </TableRow>
                 ))}
                 <TableRow className="bg-muted/30 font-medium">
@@ -767,6 +808,7 @@ function ReceivedTable({
                   >
                     {fmt(total)}
                   </TableCell>
+                  <NewExpenseTotalCell rows={rows} testId="row-received-total-new-expense" />
                 </TableRow>
               </>
             )}
@@ -886,15 +928,16 @@ function CommittedTable({
                   ? "Probability-weighted amount due"
                   : "Probability-weighted unpaid pledge"}
               </SortableTH>
+              <NewExpenseHead {...ts} />
             </TableRow>
           </TableHeader>
           <TableBody>
             {isLoading ? (
-              <SkeletonRows cols={showYear ? 11 : 10} />
+              <SkeletonRows cols={showYear ? 12 : 11} />
             ) : sortedRows.length === 0 ? (
               <TableRow>
                 <TableCell
-                  colSpan={showYear ? 11 : 10}
+                  colSpan={showYear ? 12 : 11}
                   className="text-center h-24 text-muted-foreground"
                 >
                   No committed pledges in {period} + track.
@@ -963,6 +1006,7 @@ function CommittedTable({
                     <TableCell className="text-right tabular-nums">
                       {fmt(r.weightedAmount)}
                     </TableCell>
+                    <NewExpenseCell row={r} />
                   </TableRow>
                 ))}
                 <TableRow className="bg-muted/30 font-medium">
@@ -981,6 +1025,7 @@ function CommittedTable({
                   >
                     {fmt(totalWeighted)}
                   </TableCell>
+                  <NewExpenseTotalCell rows={rows} testId={otherYears ? "row-other-year-total-new-expense" : "row-committed-total-new-expense"} />
                 </TableRow>
               </>
             )}
@@ -1112,15 +1157,16 @@ function OpenTable({
               <SortableTH colKey="weighted" align="right" {...ts}>
                 Weighted open opportunity
               </SortableTH>
+              <NewExpenseHead {...ts} />
             </TableRow>
           </TableHeader>
           <TableBody>
             {isLoading ? (
-              <SkeletonRows cols={showYear ? 11 : 10} />
+              <SkeletonRows cols={showYear ? 12 : 11} />
             ) : sortedRows.length === 0 ? (
               <TableRow>
                 <TableCell
-                  colSpan={showYear ? 11 : 10}
+                  colSpan={showYear ? 12 : 11}
                   className="text-center h-24 text-muted-foreground"
                 >
                   No open opportunities in {period} + track.
@@ -1172,6 +1218,7 @@ function OpenTable({
                     <TableCell className="text-right tabular-nums">
                       {fmt(r.weightedAmount)}
                     </TableCell>
+                    <NewExpenseCell row={r} />
                   </TableRow>
                 ))}
                 <TableRow className="bg-muted/30 font-medium">
@@ -1188,6 +1235,7 @@ function OpenTable({
                   >
                     {fmt(totalWeighted)}
                   </TableCell>
+                  <NewExpenseTotalCell rows={rows} testId="row-open-total-new-expense" />
                 </TableRow>
               </>
             )}

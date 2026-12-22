@@ -38,6 +38,7 @@ const open = (id: string, over: Record<string, unknown>) => ({
   projectedCloseDate: "2027-02-15",
   projectedCloseMonthsOut: null,
   intendedUse: "Seed Fund",
+  newExpenseAmount: null,
   otherRestrictions: ["Geography: Minnesota", "Notes: Example note"],
   monthAmounts: [{ month: "2027-02", amount: "1000", weightedAmount: "500" }],
   ...over,
@@ -96,6 +97,20 @@ describe("fiscal year report", () => {
     expect(text("restrictions-open:a")).toBe(
       "Geography: MinnesotaNotes: Example note",
     );
+  });
+
+  it("shows money for new expenses and its total", async () => {
+    expect(text("new-expense-open:a")).toBe("—");
+    expect(text("row-open-total-new-expense")).toBe("—");
+    api.data = {
+      ...(api.data as object),
+      rows: [open("a", { newExpenseAmount: "400" }), open("b", { newExpenseAmount: "0" }), open("c", {})],
+    };
+    await act(async () => root.render(<FiscalYearReport key="noted" />));
+    expect(text("new-expense-open:a")).toBe("$400");
+    expect(text("new-expense-open:b")).toBe("$0");
+    expect(text("new-expense-open:c")).toBe("—");
+    expect(text("row-open-total-new-expense")).toBe("$400");
   });
 
   it("totals one funder's opportunities in the month table", () => {
