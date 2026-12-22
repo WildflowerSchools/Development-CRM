@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   intendedUseLabel,
   monthShares,
+  placeOtherYearDue,
   restrictionLines,
   splitByShares,
 } from "../lib/fiscalYearReportDetails";
@@ -60,6 +61,50 @@ describe("FY report month placement", () => {
       parts.reduce((total, part) => total + Number(part[key]), 0);
     expect(sum("amount")).toBeCloseTo(100, 9);
     expect(sum("weightedAmount")).toBeCloseTo(33.333, 9);
+  });
+});
+
+describe("unpaid pledges credited to other years", () => {
+  const plan = {
+    installments: [
+      { month: "2026-05", amount: 100 },
+      { month: "2026-10", amount: 100 },
+      { month: "2028-10", amount: 100 },
+    ],
+    undated: 40,
+  };
+
+  it("includes overdue, in-window and earlier undated money, not later dates", () => {
+    expect(
+      placeOtherYearDue(plan, 0, ...FY, [{ amount: 500, earlierYear: true }]),
+    ).toEqual([
+      [
+        { month: "2026-05", amount: 100 },
+        { month: "2026-10", amount: 100 },
+        { month: null, amount: 40 },
+      ],
+    ]);
+  });
+
+  it("leaves the plan's in-year money to the report's own rows", () => {
+    expect(
+      placeOtherYearDue(plan, 100, ...FY, [{ amount: 100, earlierYear: true }]),
+    ).toEqual([[{ month: "2026-05", amount: 100 }]]);
+  });
+
+  it("caps each year at its unpaid amount and never repeats money", () => {
+    expect(
+      placeOtherYearDue(plan, 0, ...FY, [
+        { amount: 150, earlierYear: true },
+        { amount: 150, earlierYear: false },
+      ]),
+    ).toEqual([
+      [
+        { month: "2026-05", amount: 100 },
+        { month: "2026-10", amount: 50 },
+      ],
+      [{ month: "2026-10", amount: 50 }],
+    ]);
   });
 });
 

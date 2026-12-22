@@ -35,8 +35,8 @@ export function donorName(row: FiscalYearReportRow): string {
 
 /**
  * Pivot the report's rows into one row per funder and one column per month of
- * the fiscal year. The server decides which month money belongs to; money
- * dated outside the year, or not dated, gets its own column (only when there
+ * the reported span (one fiscal year, or two in a row). The server decides which month money belongs to; money
+ * dated outside the span, or not dated, gets its own column (only when there
  * is some) so the table still adds up to the rest of the page.
  */
 export function buildFunderMonths(

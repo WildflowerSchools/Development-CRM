@@ -389,12 +389,79 @@ export const GetFiscalYearReportParams = zod.object({
   "fyId": zod.coerce.string().describe('fiscal_years.id (e.g. `fy2026`).')
 })
 
+export const getFiscalYearReportQueryYearsMin = 1;
+export const getFiscalYearReportQueryYearsMax = 2;
+
+
+
 export const GetFiscalYearReportQueryParams = zod.object({
   "category": zod.enum(['revenue', 'loan_capital']).optional().describe('Which track to report — `revenue` (Grants) or `loan_capital` (Loans). Defaults to revenue.'),
-  "entityIds": zod.array(zod.coerce.string()).optional().describe('Optional list of `entities.id` slugs. When provided, all three buckets\nand the goal are restricted to allocations on those entities. Omit or\npass an empty list to include all entities.\n')
+  "entityIds": zod.array(zod.coerce.string()).optional().describe('Optional list of `entities.id` slugs. When provided, all three buckets\nand the goal are restricted to allocations on those entities. Omit or\npass an empty list to include all entities.\n'),
+  "years": zod.coerce.number().int().min(getFiscalYearReportQueryYearsMin).max(getFiscalYearReportQueryYearsMax).optional().describe('How many fiscal years to report: 1 (default) for `fyId` alone, 2 for\n`fyId` plus the following year.\n')
 })
 
 export const GetFiscalYearReportResponse = zod.object({
+  "years": zod.array(zod.object({
+  "fiscalYear": zod.object({
+  "id": zod.string().describe('fy-slug (e.g. `fy2026`).'),
+  "label": zod.string().describe('Human label (e.g. `FY 2026`).'),
+  "startDate": zod.iso.date(),
+  "endDate": zod.iso.date()
+}),
+  "totals": zod.object({
+  "received": zod.string().describe('SUM of received rows\' amount.'),
+  "committed": zod.string().describe('SUM of committed rows\' amount (100% unpaid remainder).'),
+  "committedWeighted": zod.string().describe('SUM of committed rows\' weightedAmount (remainder × win_probability) — the dashboard bar\'s Committed segment.'),
+  "openAsk": zod.string().describe('SUM of open rows\' amount (ask).'),
+  "openWeighted": zod.string().describe('SUM of open rows\' weightedAmount — the dashboard bar\'s Weighted open pipeline segment.'),
+  "weightedProjection": zod.string().describe('received + committedWeighted + openWeighted — matches the dashboard bar\'s projection.'),
+  "goalGap": zod.string().nullable().describe('Non-negative goal less weightedProjection; null if no goal is set.'),
+  "goal": zod.string().nullable().describe('Fundraising goal for the FY + track; null if not set.')
+}).describe('Per-bucket reconciling totals for the FY + track. `received`,\n`committedWeighted` and `openWeighted` are the three segments of the\ndashboard progress-to-goal bar; `weightedProjection` is their sum.\n')
+}).describe('One reported fiscal year with its own totals, which reconcile to the\ndashboard bar for that FY + track + entity filter.\n')),
+  "otherYearPledges": zod.array(zod.object({
+  "rowId": zod.string().describe('Stable React key, unique across the report (`<bucket>:<id>`, with `:<fiscalYearId>` appended for the following year\'s rows).'),
+  "fiscalYearId": zod.string().nullable().describe('The fiscal year this row is credited to. Always a reported year for `rows`; another year, or null when none is recorded, for `otherYearPledges`.'),
+  "bucket": zod.enum(['received', 'committed', 'open']).describe('Which slice of a fiscal year\'s progress-to-goal calculation a row\ncontributes to: `received` (cash-in gift allocations), `committed`\n(per-opp unpaid remainder of a written pledge), or `open` (weighted\nopen opportunity pipeline).\n'),
+  "amount": zod.string().describe('received: gift_allocations.sub_amount; committed: per-opp unpaid remainder (pledged − paid-this-FY, clamped ≥ 0); open: pledge_allocations.sub_amount (ask). Numeric string.'),
+  "weightedAmount": zod.string().nullish().describe('committed: remainder × win_probability; open: sub_amount × win_probability; null for received. Numeric string.'),
+  "category": zod.enum(['revenue', 'loan_capital']).optional().describe('Analytics/track TOKEN vocabulary only (revenue vs loan-capital track).\nUsed as a derived bucket label on analytics rows and as a filter token;\nevery value is derived server-side from the authoritative `loan_or_grant`\nflag (loan → `loan_capital`, grant → `revenue`). The legacy persisted\ncolumns of the same name are @deprecated and no longer written or\nreturned.\n'),
+  "entityId": zod.string().nullish(),
+  "intendedUsage": zod.string().nullish(),
+  "displayUsage": zod.string().nullish().describe('Server-computed human-readable usage label (received rows only).'),
+  "intendedUse": zod.string().nullable().describe('Server-computed label for what the money is for: the Seed Fund, or the receiving entity plus its purpose or project. Distinct labels are joined when a pledge covers several allocations.'),
+  "otherRestrictions": zod.array(zod.string()).describe('Server-computed lines describing geography, year, school and other restrictions, with the notes recorded on the allocations.'),
+  "monthAmounts": zod.array(zod.object({
+  "month": zod.string().nullable().describe('Calendar month, YYYY-MM. Null when the CRM holds no date for the money. May fall outside the fiscal year.'),
+  "amount": zod.string().describe('Face value. Numeric string.'),
+  "weightedAmount": zod.string().describe('Probability-weighted value; equals amount for received rows. Numeric string.')
+}).describe('The part of a fiscal-year report row expected (or received) in one\ncalendar month. A row\'s month amounts always add up to the row.\n')).describe('When the row\'s money arrived or is expected. Received: date received. Pledges and open opportunities: the remaining dated payment plan, otherwise (open only) the projected close date.'),
+  "fundableProjectId": zod.string().nullish(),
+  "giftId": zod.string().nullish().describe('Link target for `received` rows.'),
+  "giftType": zod.string().nullish(),
+  "dateReceived": zod.iso.date().nullish(),
+  "opportunityId": zod.string().nullish().describe('Link target for `committed` / `open` rows.'),
+  "opportunityName": zod.string().nullish(),
+  "opportunityStage": zod.string().nullish(),
+  "winProbability": zod.string().nullish().describe('Parent opp\'s win_probability (0–1, numeric string).'),
+  "commitmentEvidenceLevel": zod.union([zod.enum(['verbal', 'informal_written', 'formal_agreement']).describe('How strong the evidence of the donor\'s yes is, separate from the commitment path: verbal (said out loud; date and who heard it), informal_written (an email or message; a link to it), formal_agreement (a signed agreement or grant letter).'),zod.null()]).optional().describe('committed rows: how strong the evidence behind the commitment is (null when not recorded); null for received and open rows.'),
+  "projectedCloseDate": zod.iso.date().nullish(),
+  "projectedCloseMonthsOut": zod.int().nullish().describe('Rolling months-from-now timing for open or committed opportunity rows; null for a specific date.'),
+  "pledgedAmount": zod.string().nullish().describe('committed: total pledged to this FY before payments (numeric string).'),
+  "paidAmount": zod.string().nullish().describe('committed: payments booked this FY against the pledge (numeric string).'),
+  "organizationId": zod.string().nullish(),
+  "organizationName": zod.string().nullish(),
+  "householdId": zod.string().nullish(),
+  "householdName": zod.string().nullish(),
+  "individualGiverPersonId": zod.string().nullish(),
+  "individualGiverPersonName": zod.string().nullish(),
+  "organizationPriority": zod.union([zod.enum(['top', 'high', 'medium', 'low']).describe('Manual overall assessment of the strongest prospects for future giving, considering capacity, connection, enthusiasm, and organizational fit. Blank means not assessed.'),zod.null()]).optional(),
+  "individualGiverPersonPriority": zod.union([zod.enum(['top', 'high', 'medium', 'low']).describe('Manual overall assessment of the strongest prospects for future giving, considering capacity, connection, enthusiasm, and organizational fit. Blank means not assessed.'),zod.null()]).optional()
+}).describe('One record contributing to a fiscal year + track\'s progress-to-goal\ncalculation, denormalized with its donor (Donor-XOR: exactly one of\norganization / household / individual) and a link target (giftId for\n`received`, opportunityId for `committed`/`open`).\n')).describe('Unpaid pledge money credited to a fiscal year outside the report but\ndue by the end of it: scheduled payments, overdue ones included, and\nearlier years\' unpaid pledges with no payment date. `amount` is only\nthe part that is due. Never part of `totals`, which follow the goal.\n'),
+  "otherYearPledgesTotal": zod.object({
+  "amount": zod.string(),
+  "weightedAmount": zod.string()
+}),
   "fiscalYear": zod.object({
   "id": zod.string().describe('fy-slug (e.g. `fy2026`).'),
   "label": zod.string().describe('Human label (e.g. `FY 2026`).'),
@@ -413,7 +480,8 @@ export const GetFiscalYearReportResponse = zod.object({
   "goal": zod.string().nullable().describe('Fundraising goal for the FY + track; null if not set.')
 }).describe('Per-bucket reconciling totals for the FY + track. `received`,\n`committedWeighted` and `openWeighted` are the three segments of the\ndashboard progress-to-goal bar; `weightedProjection` is their sum.\n'),
   "rows": zod.array(zod.object({
-  "rowId": zod.string().describe('Stable React key, unique across buckets (`<bucket>:<id>`).'),
+  "rowId": zod.string().describe('Stable React key, unique across the report (`<bucket>:<id>`, with `:<fiscalYearId>` appended for the following year\'s rows).'),
+  "fiscalYearId": zod.string().nullable().describe('The fiscal year this row is credited to. Always a reported year for `rows`; another year, or null when none is recorded, for `otherYearPledges`.'),
   "bucket": zod.enum(['received', 'committed', 'open']).describe('Which slice of a fiscal year\'s progress-to-goal calculation a row\ncontributes to: `received` (cash-in gift allocations), `committed`\n(per-opp unpaid remainder of a written pledge), or `open` (weighted\nopen opportunity pipeline).\n'),
   "amount": zod.string().describe('received: gift_allocations.sub_amount; committed: per-opp unpaid remainder (pledged − paid-this-FY, clamped ≥ 0); open: pledge_allocations.sub_amount (ask). Numeric string.'),
   "weightedAmount": zod.string().nullish().describe('committed: remainder × win_probability; open: sub_amount × win_probability; null for received. Numeric string.'),
@@ -450,5 +518,5 @@ export const GetFiscalYearReportResponse = zod.object({
   "organizationPriority": zod.union([zod.enum(['top', 'high', 'medium', 'low']).describe('Manual overall assessment of the strongest prospects for future giving, considering capacity, connection, enthusiasm, and organizational fit. Blank means not assessed.'),zod.null()]).optional(),
   "individualGiverPersonPriority": zod.union([zod.enum(['top', 'high', 'medium', 'low']).describe('Manual overall assessment of the strongest prospects for future giving, considering capacity, connection, enthusiasm, and organizational fit. Blank means not assessed.'),zod.null()]).optional()
 }).describe('One record contributing to a fiscal year + track\'s progress-to-goal\ncalculation, denormalized with its donor (Donor-XOR: exactly one of\norganization / household / individual) and a link target (giftId for\n`received`, opportunityId for `committed`/`open`).\n'))
-}).describe('The records behind one fiscal year + track\'s progress-to-goal bar. Totals\nreconcile to the dashboard bar for the same FY + track + entity filter.\n')
+}).describe('The records behind the progress-to-goal bar for one fiscal year + track,\nor for that year and the following one when `years=2`. `fiscalYear` is\nthe requested year. `totals` cover every reported year; `years` holds\neach year\'s own totals, in date order.\n')
 

@@ -3,15 +3,18 @@ import {
   entities,
   fundableProjects,
   giftAllocations,
+  opportunitiesAndPledges,
   pledgeAllocations,
   regions,
   schools,
 } from "@workspace/db/schema";
-import { eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import {
   getFundingArrivalsByMonth,
+  getGoalForecast,
   type ForecastCategory,
   type ForecastContribution,
+  type FundingArrivalsByMonth,
 } from "./goalForecast";
 
 export type MonthAmount = {
@@ -175,6 +178,58 @@ export function monthShares(
     .sort((a, b) => (a.month ?? "9999").localeCompare(b.month ?? "9999"));
 }
 
+/**
+ * Split pledge money due by `endMonth` among pledge amounts credited to fiscal
+ * years outside the report. The report's own rows use the payment plan first
+ * (`reportedTotal`, placed by monthShares), so nothing is counted twice. Money
+ * with no date counts only for earlier years, where it should have been paid.
+ */
+export function placeOtherYearDue(
+  plan: { installments: DatedAmount[]; undated: number },
+  reportedTotal: number,
+  startMonth: string,
+  endMonth: string,
+  pledges: Array<{ amount: number; earlierYear: boolean }>,
+): Array<Array<{ month: string | null; amount: number }>> {
+  const cents = (value: number) => Math.round(value * 100);
+  const used = new Map<string | null, number>();
+  if (reportedTotal > 0)
+    for (const { month, share } of monthShares(
+      reportedTotal,
+      plan.installments,
+      startMonth,
+      endMonth,
+      null,
+    ))
+      used.set(month, cents(share * reportedTotal));
+  const byMonth = new Map<string, number>();
+  for (const { month, amount } of plan.installments)
+    if (month <= endMonth)
+      byMonth.set(month, (byMonth.get(month) ?? 0) + cents(amount));
+  const due = [
+    ...[...byMonth]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([month, amount]) => ({
+        month: month as string | null,
+        left: amount - (used.get(month) ?? 0),
+      })),
+    { month: null, left: cents(plan.undated) - (used.get(null) ?? 0) },
+  ];
+  return pledges.map((pledge) => {
+    let need = cents(pledge.amount);
+    const placed: Array<{ month: string | null; amount: number }> = [];
+    for (const part of due) {
+      if (part.month == null && !pledge.earlierYear) continue;
+      const take = Math.min(need, part.left);
+      if (take <= 0) continue;
+      part.left -= take;
+      need -= take;
+      placed.push({ month: part.month, amount: take / 100 });
+    }
+    return placed;
+  });
+}
+
 const trimDecimal = (value: number) =>
   value.toFixed(12).replace(/0+$/, "").replace(/\.$/, "");
 
@@ -312,6 +367,64 @@ async function loadAllocationScopes(
   ]);
 }
 
+function describeScope(row: ReportRow, scopes: Map<string, AllocationScope>) {
+  const prefix = row.bucket === "received" ? "received" : "pledge";
+  const allocations = row.allocationIds.flatMap(
+    (id) => scopes.get(`${prefix}:${id}`) ?? [],
+  );
+  return {
+    intendedUse:
+      [...new Set(allocations.map(intendedUseLabel).filter(Boolean))]
+        .sort()
+        .join("; ") || null,
+    otherRestrictions: [...new Set(allocations.flatMap(restrictionLines))],
+  };
+}
+
+type PaymentPlan = {
+  status: "pledge" | "open";
+  installments: DatedAmount[];
+  undated: number;
+};
+
+/** Each opportunity's remaining installments and unpaid money with no date. */
+function paymentPlans(arrivals: FundingArrivalsByMonth) {
+  const plans = new Map<string, PaymentPlan>();
+  for (const item of arrivals.items) {
+    if (item.amount == null) continue;
+    const plan = plans.get(item.opportunityId) ?? {
+      status: item.status,
+      installments: [],
+      undated: 0,
+    };
+    if (item.basis === "explicit_payment" && item.expectedDate != null)
+      plan.installments.push({
+        month: item.expectedDate.slice(0, 7),
+        amount: Number(item.amount),
+      });
+    else if (item.basis === "unscheduled") plan.undated += Number(item.amount);
+    else continue;
+    plans.set(item.opportunityId, plan);
+  }
+  return plans;
+}
+
+/**
+ * Installments belong to the whole opportunity, so allocation rows of one
+ * opportunity share a single split instead of each claiming the schedule.
+ */
+function totalsByOpportunity(rows: ReportRow[]) {
+  const totals = new Map<string, number>();
+  for (const row of rows) {
+    if (row.opportunityId)
+      totals.set(
+        row.opportunityId,
+        (totals.get(row.opportunityId) ?? 0) + Number(row.amount ?? 0),
+      );
+  }
+  return totals;
+}
+
 /**
  * Descriptive detail for the FY report's rows: what the money is for, its
  * restrictions, and the month it arrived or is expected. Amounts and row
@@ -320,48 +433,25 @@ async function loadAllocationScopes(
  */
 export async function fiscalYearReportDetails(
   rows: ReportRow[],
-  scope: { category: ForecastCategory; startDate: string; endDate: string },
+  scope: {
+    category: ForecastCategory;
+    startDate: string;
+    endDate: string;
+    arrivals?: FundingArrivalsByMonth;
+  },
 ): Promise<Map<string, FiscalYearReportRowDetails>> {
   const [scopes, arrivals] = await Promise.all([
     loadAllocationScopes(rows),
-    getFundingArrivalsByMonth(scope.category),
+    scope.arrivals ?? getFundingArrivalsByMonth(scope.category),
   ]);
-
-  const installments = new Map<string, DatedAmount[]>();
-  for (const item of arrivals.items) {
-    if (
-      item.basis !== "explicit_payment" ||
-      item.expectedDate == null ||
-      item.amount == null
-    )
-      continue;
-    const list = installments.get(item.opportunityId) ?? [];
-    list.push({
-      month: item.expectedDate.slice(0, 7),
-      amount: Number(item.amount),
-    });
-    installments.set(item.opportunityId, list);
-  }
-  // Installments belong to the whole opportunity, so allocation rows of one
-  // opportunity share a single split instead of each claiming the schedule.
-  const opportunityTotals = new Map<string, number>();
-  for (const row of rows) {
-    if (row.opportunityId)
-      opportunityTotals.set(
-        row.opportunityId,
-        (opportunityTotals.get(row.opportunityId) ?? 0) + Number(row.amount ?? 0),
-      );
-  }
+  const plans = paymentPlans(arrivals);
+  const opportunityTotals = totalsByOpportunity(rows);
 
   const details = new Map<string, FiscalYearReportRowDetails>();
   for (const row of rows) {
-    const prefix = row.bucket === "received" ? "received" : "pledge";
-    const allocations = row.allocationIds.flatMap(
-      (id) => scopes.get(`${prefix}:${id}`) ?? [],
-    );
     const amount = Number(row.amount ?? 0);
     const planned =
-      (row.opportunityId && installments.get(row.opportunityId)) || [];
+      (row.opportunityId && plans.get(row.opportunityId)?.installments) || [];
     // A pledge without a payment plan has no estimated receipt date. An open
     // opportunity without one is expected on its projected close date.
     const fallbackMonth =
@@ -379,11 +469,7 @@ export async function fiscalYearReportDetails(
             fallbackMonth,
           );
     details.set(row.rowId, {
-      intendedUse:
-        [...new Set(allocations.map(intendedUseLabel).filter(Boolean))]
-          .sort()
-          .join("; ") || null,
-      otherRestrictions: [...new Set(allocations.flatMap(restrictionLines))],
+      ...describeScope(row, scopes),
       monthAmounts: splitByShares(
         amount,
         row.bucket === "received" ? amount : Number(row.weightedAmount ?? 0),
@@ -392,4 +478,113 @@ export async function fiscalYearReportDetails(
     });
   }
   return details;
+}
+
+/**
+ * Unpaid pledge money the report's own rows miss because it is credited to
+ * another fiscal year, although it is due by the end of the report. How much
+ * of a pledge is unpaid per year stays with getGoalForecast and when it is due
+ * stays with getFundingArrivalsByMonth; this only matches the two.
+ */
+export async function otherYearPledgesDue(
+  reportedRows: ReportRow[],
+  scope: {
+    category: ForecastCategory;
+    startDate: string;
+    endDate: string;
+    arrivals: FundingArrivalsByMonth;
+    fiscalYearIds: string[];
+    entityIds: string[];
+    viewer: Parameters<typeof getGoalForecast>[0]["viewer"];
+  },
+) {
+  const endMonth = scope.endDate.slice(0, 7);
+  const plans = paymentPlans(scope.arrivals);
+  const dueIds = [...plans]
+    .filter(
+      ([, plan]) =>
+        plan.status === "pledge" &&
+        (plan.undated > 0 || plan.installments.some((i) => i.month <= endMonth)),
+    )
+    .map(([id]) => id);
+  if (dueIds.length === 0) return [];
+  const years = (
+    await db
+      .selectDistinct({ id: pledgeAllocations.grantYear })
+      .from(pledgeAllocations)
+      .innerJoin(
+        opportunitiesAndPledges,
+        eq(opportunitiesAndPledges.id, pledgeAllocations.pledgeOrOpportunityId),
+      )
+      .where(
+        and(
+          inArray(pledgeAllocations.pledgeOrOpportunityId, dueIds),
+          isNull(opportunitiesAndPledges.archivedAt),
+        ),
+      )
+  )
+    .map((row) => row.id)
+    .filter((id) => id == null || !scope.fiscalYearIds.includes(id))
+    .sort((a, b) => (a ?? "~").localeCompare(b ?? "~"));
+
+  const firstYear = scope.fiscalYearIds[0]!;
+  const byOpportunity = new Map<
+    string,
+    Array<ForecastContribution & { fiscalYearId: string | null }>
+  >();
+  // One year at a time: each call is several queries on a shared pool.
+  for (const fiscalYearId of years) {
+    const { committedRows } = await getGoalForecast({
+      fiscalYearId,
+      entityIds: scope.entityIds,
+      viewer: scope.viewer,
+    });
+    for (const row of committedRows) {
+      if (row.category !== scope.category || !row.opportunityId) continue;
+      const list = byOpportunity.get(row.opportunityId) ?? [];
+      list.push({
+        ...row,
+        fiscalYearId,
+        rowId: `${row.rowId}:${fiscalYearId ?? "none"}`,
+      });
+      byOpportunity.set(row.opportunityId, list);
+    }
+  }
+
+  const reported = totalsByOpportunity(reportedRows);
+  const placed = [...byOpportunity].flatMap(([opportunityId, rows]) => {
+    const plan = plans.get(opportunityId);
+    if (!plan) return [];
+    const due = placeOtherYearDue(
+      plan,
+      reported.get(opportunityId) ?? 0,
+      scope.startDate.slice(0, 7),
+      endMonth,
+      rows.map((row) => ({
+        amount: Number(row.amount),
+        earlierYear: row.fiscalYearId != null && row.fiscalYearId < firstYear,
+      })),
+    );
+    return rows.flatMap((row, index) =>
+      due[index]!.length ? [{ row, due: due[index]! }] : [],
+    );
+  });
+  const scopes = await loadAllocationScopes(placed.map(({ row }) => row));
+  return placed
+    .map(({ row, due }) => {
+      const amount = due.reduce((sum, part) => sum + part.amount, 0);
+      const probability = Number(row.winProbability ?? 0);
+      return {
+        ...row,
+        amount: trimDecimal(amount),
+        weightedAmount: trimDecimal(amount * probability),
+        ...describeScope(row, scopes),
+        monthAmounts: due.map((part) => ({
+          month: part.month,
+          amount: trimDecimal(part.amount),
+          weightedAmount: trimDecimal(part.amount * probability),
+        })),
+      };
+    })
+    .sort((a, b) => Number(b.amount) - Number(a.amount));
 }

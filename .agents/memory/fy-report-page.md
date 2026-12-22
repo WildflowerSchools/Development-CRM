@@ -40,3 +40,16 @@ in lockstep.
   (remaining dated installments); an open row without a payment plan uses its
   projected close month; anything else is "No date".
 - The `fiscal_years` dates are nullable: fall back to the July–June year.
+- `years=2` (the "2 years" toggle) adds the following fiscal year. Each year is
+  its own `getGoalForecast` call; `years[]` holds each year's totals and only the
+  combined `totals` come from `combineForecastMetrics`. Rows carry
+  `fiscalYearId`, and the second year's `rowId` ends in `:<fyId>` because one
+  pledge can be unpaid in both years. Both years' rows go through
+  `fiscalYearReportDetails` together so they share one payment plan over 24
+  months.
+- `rows` are chosen by credited fiscal year. `otherYearPledges` (owner's rule:
+  unpaid pledge money that should be paid must show) adds pledges credited to
+  other years: installments overdue or due by the report's end, plus earlier
+  years' unpaid money with no date. They get their own table and join Funders by
+  month, but never the goal totals. The report's own rows use the payment plan
+  first (`placeOtherYearDue`), so money isn't counted twice.

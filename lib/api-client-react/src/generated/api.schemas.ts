@@ -2951,8 +2951,13 @@ export const CommitmentEvidenceLevel = {
  * `received`, opportunityId for `committed`/`open`).
  */
 export interface FiscalYearReportRow {
-  /** Stable React key, unique across buckets (`<bucket>:<id>`). */
+  /** Stable React key, unique across the report (`<bucket>:<id>`, with `:<fiscalYearId>` appended for the following year's rows). */
   rowId: string;
+  /**
+     * The fiscal year this row is credited to. Always a reported year for `rows`; another year, or null when none is recorded, for `otherYearPledges`.
+     * @nullable
+     */
+  fiscalYearId: string | null;
   bucket: FiscalYearReportBucket;
   /** received: gift_allocations.sub_amount; committed: per-opp unpaid remainder (pledged − paid-this-FY, clamped ≥ 0); open: pledge_allocations.sub_amount (ask). Numeric string. */
   amount: string;
@@ -3071,10 +3076,35 @@ export interface FiscalYearReportTotals {
 }
 
 /**
- * The records behind one fiscal year + track's progress-to-goal bar. Totals
- * reconcile to the dashboard bar for the same FY + track + entity filter.
+ * One reported fiscal year with its own totals, which reconcile to the
+ * dashboard bar for that FY + track + entity filter.
+ */
+export interface FiscalYearReportYear {
+  fiscalYear: DashboardFiscalYear;
+  totals: FiscalYearReportTotals;
+}
+
+export type FiscalYearReportOtherYearPledgesTotal = {
+  amount: string;
+  weightedAmount: string;
+};
+
+/**
+ * The records behind the progress-to-goal bar for one fiscal year + track,
+ * or for that year and the following one when `years=2`. `fiscalYear` is
+ * the requested year. `totals` cover every reported year; `years` holds
+ * each year's own totals, in date order.
  */
 export interface FiscalYearReport {
+  years: FiscalYearReportYear[];
+  /**
+     * Unpaid pledge money credited to a fiscal year outside the report but
+     * due by the end of it: scheduled payments, overdue ones included, and
+     * earlier years' unpaid pledges with no payment date. `amount` is only
+     * the part that is due. Never part of `totals`, which follow the goal.
+     */
+  otherYearPledges: FiscalYearReportRow[];
+  otherYearPledgesTotal: FiscalYearReportOtherYearPledgesTotal;
   fiscalYear: DashboardFiscalYear;
   category: FundraisingCategory;
   totals: FiscalYearReportTotals;
@@ -17417,6 +17447,13 @@ export type GetFiscalYearReportParams = {
    * pass an empty list to include all entities.
    */
   entityIds?: string[];
+  /**
+   * How many fiscal years to report: 1 (default) for `fyId` alone, 2 for
+   * `fyId` plus the following year.
+   * @minimum 1
+   * @maximum 2
+   */
+  years?: number;
 };
 
 export type RequestUploadUrlBody = {

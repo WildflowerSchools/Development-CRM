@@ -85,6 +85,9 @@ short list. Add a rule here, with its date, when the owner decides one.
 - Recoding historical allocations is always a separate, careful step.
 - See [`crm-to-accounting-workflow.md`](crm-to-accounting-workflow.md) and
   [`funding-arrivals-current-status.md`](funding-arrivals-current-status.md).
+- The fiscal year report shows unpaid pledge money that should have been paid
+  or falls due in its months, even when the pledge is credited to another
+  fiscal year. That money stays out of the goal totals. (Dec 22, 2026)
 
 ## The Claude connector and skills
 
