@@ -419,7 +419,14 @@ function describeScope(row: ReportRow, scopes: Map<string, AllocationScope>) {
         )
       : null,
     intendedUse:
-      [...new Set(allocations.map(intendedUseLabel).filter(Boolean))]
+      [
+        ...new Set([
+          ...(row.bucket === "open" && !row.entityId && !row.fundableProjectId
+            ? ["Fund not decided"]
+            : []),
+          ...allocations.map(intendedUseLabel).filter(Boolean),
+        ]),
+      ]
         .sort()
         .join("; ") || null,
     otherRestrictions: [...new Set(allocations.flatMap(restrictionLines))],

@@ -11,9 +11,12 @@ import {
   pledgeAllocations,
   pledgeExpectedPayments,
 } from "@workspace/db/schema";
-import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { deriveGiftTypeExpr } from "./giftTypeDerived";
-import { effectiveProjectedCloseDateSql } from "./effectiveProjectedCloseDate";
+import {
+  effectiveProjectedCloseDateSql,
+  fiscalYearSlugSql,
+} from "./effectiveProjectedCloseDate";
 import { personDisplayNameSql as personNameSqlFor } from "./personNameSql";
 import {
   chicagoToday,
@@ -136,6 +139,13 @@ export type ForecastMetrics = {
   committedWeighted: string;
   openAsk: string;
   openWeighted: string;
+  /**
+   * Open money whose fund nobody has decided. Included in openAsk/openWeighted
+   * when no entity filter is on; left out of them, and reported only here, when
+   * one is.
+   */
+  openFundNotDecidedAsk: string;
+  openFundNotDecidedWeighted: string;
   weightedProjection: string;
   goal: string | null;
   goalGap: string | null;
@@ -188,6 +198,17 @@ const effectiveCloseDateExpr = effectiveProjectedCloseDateSql(
   opportunitiesAndPledges.projectedCloseDate,
   opportunitiesAndPledges.projectedCloseMonthsOut,
 );
+// Pipeline money before anyone knows what it is for. An open opportunity with
+// no allocation counts its whole ask, and one whose allocation has neither a
+// fund nor a fiscal year counts that amount, in the fiscal year of the expected
+// close. Every reader LEFT JOINs allocations and uses these three expressions.
+const pledgeLineExists = sql`(${pledgeAllocations.id} IS NOT NULL OR (${opportunitiesAndPledges.status} = 'open' AND ${opportunitiesAndPledges.askAmount} IS NOT NULL))`;
+const pledgeLineAmount = sql<
+  string | null
+>`(CASE WHEN ${pledgeAllocations.id} IS NULL THEN ${opportunitiesAndPledges.askAmount} ELSE ${pledgeAllocations.subAmount} END)::text`;
+const pledgeLineFiscalYear = sql<
+  string | null
+>`(CASE WHEN ${opportunitiesAndPledges.status} = 'open' AND ${pledgeAllocations.grantYear} IS NULL AND ${pledgeAllocations.entityId} IS NULL THEN ${fiscalYearSlugSql(effectiveCloseDateExpr)} ELSE ${pledgeAllocations.grantYear} END)`;
 const fyPredicate = (column: any, id: string | null) =>
   id == null ? isNull(column) : eq(column, id);
 const scopedEntityPredicate = (
@@ -224,6 +245,8 @@ export function combineForecastMetrics(
     committedWeighted: decimal(sum("committedWeighted")),
     openAsk: decimal(sum("openAsk")),
     openWeighted: decimal(sum("openWeighted")),
+    openFundNotDecidedAsk: decimal(sum("openFundNotDecidedAsk")),
+    openFundNotDecidedWeighted: decimal(sum("openFundNotDecidedWeighted")),
     weightedProjection: decimal(weightedProjection),
     goal: goal == null ? null : decimal(goal),
     goalGap:
@@ -238,6 +261,8 @@ function emptyMetrics(): ForecastMetrics {
     committedWeighted: "0.00",
     openAsk: "0.00",
     openWeighted: "0.00",
+    openFundNotDecidedAsk: "0.00",
+    openFundNotDecidedWeighted: "0.00",
     weightedProjection: "0.00",
     goal: null,
     goalGap: null,
@@ -325,14 +350,14 @@ export async function getGoalForecast(
       ),
     db
       .select({
-        id: pledgeAllocations.id,
+        allocationId: pledgeAllocations.id,
         opportunityId: opportunitiesAndPledges.id,
         opportunityName: opportunitiesAndPledges.name,
         opportunityStage: sql<
           string | null
         >`${opportunitiesAndPledges.stage}::text`,
         status: opportunitiesAndPledges.status,
-        amount: sql<string | null>`${pledgeAllocations.subAmount}::text`,
+        amount: pledgeLineAmount,
         entityId: pledgeAllocations.entityId,
         intendedUsage: sql<
           string | null
@@ -357,10 +382,10 @@ export async function getGoalForecast(
         disbursementModel: opportunitiesAndPledges.disbursementModel,
         reimbursementType: pledgeAllocations.reimbursementType,
       })
-      .from(pledgeAllocations)
-      .innerJoin(
-        opportunitiesAndPledges,
-        eq(opportunitiesAndPledges.id, pledgeAllocations.pledgeOrOpportunityId),
+      .from(opportunitiesAndPledges)
+      .leftJoin(
+        pledgeAllocations,
+        eq(pledgeAllocations.pledgeOrOpportunityId, opportunitiesAndPledges.id),
       )
       .leftJoin(
         organizations,
@@ -379,9 +404,19 @@ export async function getGoalForecast(
           isNull(opportunitiesAndPledges.archivedAt),
           inArray(opportunitiesAndPledges.status, ["open", "pledge"]),
           eq(opportunitiesAndPledges.isWriteOff, false),
-          fyPredicate(pledgeAllocations.grantYear, scope.fiscalYearId),
+          pledgeLineExists,
+          fyPredicate(pledgeLineFiscalYear, scope.fiscalYearId),
           pledgeCounts,
-          pledgeEntityFilter,
+          // Undecided open money rides along with an entity filter so it can be
+          // reported beside the filtered totals instead of vanishing.
+          pledgeEntityFilter &&
+            or(
+              pledgeEntityFilter,
+              and(
+                eq(opportunitiesAndPledges.status, "open"),
+                isNull(pledgeAllocations.entityId),
+              ),
+            ),
         ),
       ),
     db
@@ -472,12 +507,15 @@ export async function getGoalForecast(
     (typeof allocations)[number] & { total: number; allocationIds: string[] }
   >();
   const openRows: ForecastContribution[] = [];
+  const undecidedRows: ForecastContribution[] = [];
+  const entityScoped = entityIds.length > 0 && !scope.unknownEntityOnly;
   for (const row of allocations) {
+    const allocationIds = row.allocationId == null ? [] : [row.allocationId];
     if (row.status === "open") {
       const amount = row.amount ?? "0";
-      openRows.push({
-        rowId: `open:${row.id}`,
-        allocationIds: [row.id],
+      const contribution: ForecastContribution = {
+        rowId: `open:${row.allocationId ?? `unallocated:${row.opportunityId}`}`,
+        allocationIds,
         bucket: "open",
         amount,
         weightedAmount: decimal(num(amount) * num(row.winProbability)),
@@ -505,19 +543,21 @@ export async function getGoalForecast(
         individualGiverPersonName: row.individualGiverPersonName,
         organizationPriority: row.organizationPriority,
         individualGiverPersonPriority: row.individualGiverPersonPriority,
-      });
+      };
+      if (row.entityId == null) undecidedRows.push(contribution);
+      if (row.entityId != null || !entityScoped) openRows.push(contribution);
       continue;
     }
     const key = `${row.opportunityId}|${row.category}|${row.status}`;
     const prior = grouped.get(key);
     if (prior) {
       prior.total += num(row.amount);
-      prior.allocationIds.push(row.id);
+      prior.allocationIds.push(...allocationIds);
     } else {
       grouped.set(key, {
         ...row,
         total: num(row.amount),
-        allocationIds: [row.id],
+        allocationIds,
       });
     }
   }
@@ -577,6 +617,7 @@ export async function getGoalForecast(
       const openWeighted = openRows
         .filter((r) => r.category === category)
         .reduce((s, r) => s + num(r.weightedAmount), 0);
+      const undecided = undecidedRows.filter((r) => r.category === category);
       const goal =
         goals.find((g) => categoryFrom(g.category) === category)?.goal ?? null;
       const weightedProjection =
@@ -589,6 +630,12 @@ export async function getGoalForecast(
           committedWeighted: decimal(committedWeighted),
           openAsk: decimal(openTotal),
           openWeighted: decimal(openWeighted),
+          openFundNotDecidedAsk: decimal(
+            undecided.reduce((s, r) => s + num(r.amount), 0),
+          ),
+          openFundNotDecidedWeighted: decimal(
+            undecided.reduce((s, r) => s + num(r.weightedAmount), 0),
+          ),
           weightedProjection: decimal(weightedProjection),
           goal,
           goalGap:
@@ -1145,21 +1192,22 @@ export async function getForecastMatrix(
       ),
     db
       .select({
-        fiscalYearId: pledgeAllocations.grantYear,
+        fiscalYearId: pledgeLineFiscalYear,
         entityId: pledgeAllocations.entityId,
-        amount: sql<string | null>`${pledgeAllocations.subAmount}::text`,
+        amount: pledgeLineAmount,
         category: categoryOpp,
       })
-      .from(pledgeAllocations)
-      .innerJoin(
-        opportunitiesAndPledges,
-        eq(opportunitiesAndPledges.id, pledgeAllocations.pledgeOrOpportunityId),
+      .from(opportunitiesAndPledges)
+      .leftJoin(
+        pledgeAllocations,
+        eq(pledgeAllocations.pledgeOrOpportunityId, opportunitiesAndPledges.id),
       )
       .where(
         and(
           isNull(opportunitiesAndPledges.archivedAt),
           inArray(opportunitiesAndPledges.status, ["open", "pledge"]),
           eq(opportunitiesAndPledges.isWriteOff, false),
+          pledgeLineExists,
           pledgeCounts,
           pledgeEntityFilter,
         ),
@@ -1255,6 +1303,8 @@ export async function getForecastDiagnostics(
       entityId: pledgeAllocations.entityId,
       amount: pledgeAllocations.subAmount,
       reimbursementType: pledgeAllocations.reimbursementType,
+      lineAmount: pledgeLineAmount,
+      closeFiscalYear: fiscalYearSlugSql(effectiveCloseDateExpr),
     })
     .from(opportunitiesAndPledges)
     .leftJoin(
@@ -1290,7 +1340,16 @@ export async function getForecastDiagnostics(
     if (all.length > 0 && scopeRows.length === 0) continue;
     const header = all[0];
     const reasons = new Set<string>();
-    if (all.length === 0 || all[0].allocationId == null) {
+    // Already counted as "fund not decided" in the expected-close year, so
+    // nothing is missing that the forecast needs yet.
+    const undecided = (row: (typeof rows)[number]) =>
+      header.status === "open" &&
+      header.disbursementModel !== "cost_reimbursement" &&
+      row.entityId == null &&
+      num(row.lineAmount) > 0 &&
+      (row.grantYear ?? row.closeFiscalYear) != null;
+    if (scopeRows.some(undecided)) reasons.add("fund_not_decided");
+    if (!undecided(header) && (all.length === 0 || all[0].allocationId == null)) {
       reasons.add(
         header.disbursementModel === "cost_reimbursement"
           ? "unused_capacity"
@@ -1300,8 +1359,10 @@ export async function getForecastDiagnostics(
     for (const row of scopeRows) {
       if (row.allocationId == null) continue;
       if (row.amount == null) reasons.add("missing_amount");
-      if (row.grantYear == null) reasons.add("missing_fiscal_year");
-      if (row.entityId == null) reasons.add("missing_recipient");
+      if (!undecided(row)) {
+        if (row.grantYear == null) reasons.add("missing_fiscal_year");
+        if (row.entityId == null) reasons.add("missing_recipient");
+      }
       if (
         row.disbursementModel === "cost_reimbursement" &&
         row.reimbursementType == null
@@ -1335,7 +1396,9 @@ export async function getForecastDiagnostics(
       reasons: Array.from(reasons),
       message: reasons.has("unused_capacity")
         ? "Cost-reimbursement award has unused capacity; no drawdown plan is recorded."
-        : reasons.has("missing_recipient") &&
+        : reasons.has("fund_not_decided")
+          ? "Counts in the all-funds pipeline as fund not decided. Choose a fund once the purpose is known."
+          : reasons.has("missing_recipient") &&
             scopeRows.some(
               (row) => row.entityId == null && row.grantYear != null,
             )

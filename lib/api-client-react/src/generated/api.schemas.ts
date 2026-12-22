@@ -2500,10 +2500,14 @@ export interface CommittedByEvidenceLevel {
  */
 export interface FiscalYearCategoryMetrics {
   committedByEvidenceLevel?: CommittedByEvidenceLevel;
-  /** SUM(pledge_allocations.sub_amount) for status='open', NON-write-off opps (of this category) with grant_year = this FY. */
+  /** SUM(pledge_allocations.sub_amount) for status='open', NON-write-off opps (of this category) with grant_year = this FY, plus open opps with no fund and no fiscal year whose expected close falls in this FY (the whole ask when there is no allocation). */
   openPipelineAsk: string;
   /** SUM(pledge_allocations.sub_amount × parent.win_probability) for status='open', NON-write-off, unarchived opps (of this category) with grant_year = this FY. */
   openPipelineWeighted: string;
+  /** Ask total of open opportunities whose fund is not decided. Part of the open total when no entity filter is on; excluded from it, and reported only here, when one is. */
+  openFundNotDecidedAsk: string;
+  /** openFundNotDecidedAsk weighted by win probability. */
+  openFundNotDecidedWeighted: string;
   /** Per-pledge UNPAID remainder (at face value) for status='pledge', NON-write-off, unarchived opps (of this category) with grant_year = this FY. Disjoint from openPipelineWeighted (status='open' only). */
   committed: string;
   /** Per-pledge UNPAID remainder discounted by the pledge's current win_probability for status='pledge', NON-write-off, unarchived opps of this category with grant_year = this FY. The projection tile uses THIS, not the raw 100% committed. */
@@ -2612,6 +2616,7 @@ export const ProjectionForecastOmissionReason = {
   missing_amount: 'missing_amount',
   missing_fiscal_year: 'missing_fiscal_year',
   missing_recipient: 'missing_recipient',
+  fund_not_decided: 'fund_not_decided',
   missing_reimbursement_type: 'missing_reimbursement_type',
   no_allocations: 'no_allocations',
   unused_capacity: 'unused_capacity',
@@ -2816,7 +2821,7 @@ export interface FiscalYearReceivedRow {
 }
 
 /**
- * A single pledge_allocation row on an open opportunity for the FY's grant_year, denormalized with parent opp + donor info.
+ * One line of open pipeline in the FY: a pledge_allocation row, or the whole ask of an opportunity with no allocation (its allocationId is then a placeholder, not a pledge_allocations.id), denormalized with parent opp + donor info.
  */
 export interface FiscalYearOpenRow {
   allocationId: string;
@@ -2825,8 +2830,6 @@ export interface FiscalYearOpenRow {
   /** sub_amount × COALESCE(parent.win_probability, 1) (numeric string). */
   weightedAmount: string;
   category?: FundraisingCategory;
-  /** @nullable */
-  allocationStatus?: string | null;
   /** @nullable */
   entityId?: string | null;
   /** @nullable */
@@ -2870,6 +2873,9 @@ export type FiscalYearCategoryBreakdownReceived = {
 };
 
 export type FiscalYearCategoryBreakdownOpenPipeline = {
+  /** Open money whose fund is not decided; in totalAsk only when no entity filter is on. */
+  fundNotDecidedAsk: string;
+  fundNotDecidedWeighted: string;
   /** SUM(sub_amount) across the rows (numeric string). */
   totalAsk: string;
   /** SUM(weightedAmount) across the rows (numeric string). */
@@ -3066,6 +3072,10 @@ export interface FiscalYearReportTotals {
   openAsk: string;
   /** SUM of open rows' weightedAmount — the dashboard bar's Weighted open pipeline segment. */
   openWeighted: string;
+  /** Ask total of open opportunities whose fund is not decided. Part of the open total when no entity filter is on; excluded from it, and reported only here, when one is. */
+  openFundNotDecidedAsk: string;
+  /** openFundNotDecidedAsk weighted by win probability. */
+  openFundNotDecidedWeighted: string;
   /** received + committedWeighted + openWeighted — matches the dashboard bar's projection. */
   weightedProjection: string;
   /**

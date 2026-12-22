@@ -1,3 +1,4 @@
+import { FundNotDecidedNote } from "@/components/fund-not-decided-note";
 import { useMemo, useState } from "react";
 import { Link, useParams, useSearch, useLocation } from "wouter";
 import { useTableState, sortRows, SortableTH } from "@/lib/table-helpers";
@@ -272,6 +273,13 @@ export default function FiscalYearDetail() {
           onClick={() => setMetric("weighted-asks")}
         />
       </div>
+
+      <FundNotDecidedNote
+        ask={cb?.openPipeline.fundNotDecidedAsk}
+        weighted={cb?.openPipeline.fundNotDecidedWeighted}
+        filtered
+        testId="detail-fund-not-decided"
+      />
 
       {breakdownQ.isError ? (
         <div className="rounded-md border border-destructive/50 bg-destructive/5 p-4 text-sm text-destructive" data-testid="detail-error">

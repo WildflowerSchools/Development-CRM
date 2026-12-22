@@ -31,7 +31,10 @@ async function ok(name: string, args: unknown, who: ChiefViewer) {
   return out.result!.structuredContent;
 }
 
+const fundId = `${run}_fund`;
+
 beforeAll(async () => {
+  await db.insert(s.entities).values({ id: fundId, name: `${run} Fund` });
   await db.insert(s.users).values([
     { id: ids.member, clerkId: `${ids.member}_c`, email: `${ids.member}@example.test`, role: "team_member", displayName: "Member" },
     { id: ids.finance, clerkId: `${ids.finance}_c`, email: `${ids.finance}@example.test`, role: "finance", displayName: "Finance" },
@@ -67,6 +70,7 @@ afterAll(async () => {
   await db.delete(s.opportunitiesAndPledges).where(inArray(s.opportunitiesAndPledges.id, [ids.signed, ids.award]));
   await db.delete(s.people).where(inArray(s.people.id, [ids.dupA, ids.dupB]));
   await db.delete(s.organizations).where(eq(s.organizations.id, ids.org));
+  await db.delete(s.entities).where(eq(s.entities.id, fundId));
   await db.delete(s.users).where(inArray(s.users.id, actors));
 });
 
@@ -96,7 +100,7 @@ describe("pledge actions", () => {
     const pledge = await ok("record_signed_pledge", { id: ids.signed, fields: {
       grantLetterUrl: "https://drive.google.com/file/d/synthetic/view", grantLetterFilename: "Signed letter.pdf",
       pledgeAmount: "1000.00", pledgeCommittedAt: "2026-12-01",
-      allocations: [{ subAmount: "1000.00", status: "committed" }],
+      allocations: [{ subAmount: "1000.00", status: "committed", entityId: fundId }],
       expectedPayments: [{ pledgeOrOpportunityId: ids.signed, expectedDate: "2027-01-15", amount: "1000.00" }],
     } }, member);
     expect(pledge).toMatchObject({ id: ids.signed, status: "pledge", pledgeCommittedAt: "2026-12-01" });

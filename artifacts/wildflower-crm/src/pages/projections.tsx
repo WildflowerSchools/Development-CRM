@@ -150,7 +150,7 @@ export default function Projections() {
   );
 
   const entityName = (id: string) => {
-    if (id === UNKNOWN_BUCKET) return "Unknown recipient";
+    if (id === UNKNOWN_BUCKET) return "Fund not decided";
     const name = (entitiesQ.data ?? []).find((e) => e.id === id)?.name;
     return name ?? `Unknown recipient (${id})`;
   };
@@ -1059,6 +1059,7 @@ const OMISSION_REASON_LABELS: Record<string, string> = {
   missing_fiscal_year: "Fiscal year is missing",
   missing_recipient: "Recipient is missing",
   missing_reimbursement_type: "Reimbursement type is missing",
+  fund_not_decided: "Fund is not decided yet",
   no_allocations: "No forecast information is recorded",
   unused_capacity: "Cost-reimbursement unused capacity",
   direct_reimbursement_excluded:
@@ -1076,6 +1077,7 @@ const NEEDS_ATTENTION_REASONS = new Set([
 ]);
 
 const INFORMATION_REASONS = new Set([
+  "fund_not_decided",
   "unused_capacity",
   "direct_reimbursement_excluded",
   "zero_weight_early_prospect",

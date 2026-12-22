@@ -1085,9 +1085,9 @@ describe.skipIf(!HAS_DB)("allocation-grain forecasting regression", () => {
         (d: any) => d.opportunityId === missingRecipientId,
       ),
     ).toMatchObject({
-      reasons: expect.arrayContaining(["missing_recipient"]),
+      reasons: ["fund_not_decided"],
       message:
-        "A known-year amount can be included in the all-recipients forecast but is omitted from a selected-recipient forecast until a recipient is assigned.",
+        "Counts in the all-funds pipeline as fund not decided. Choose a fund once the purpose is known.",
     });
     expect(
       projections.diagnostics.find((d: any) => d.opportunityId === missingId),

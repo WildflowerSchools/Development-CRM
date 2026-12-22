@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { Check, Plus, Repeat, Trash2, X } from "lucide-react";
-import type { OpportunityOrPledgeDetail } from "@workspace/api-client-react";
+import {
+  useListEntities,
+  type OpportunityOrPledgeDetail,
+} from "@workspace/api-client-react";
 import {
   Dialog,
   DialogContent,
@@ -28,6 +31,8 @@ export interface SignedPledgeAllocationDraft {
   key: string;
   id?: string;
   amount: string;
+  /** The fund (entity) the money goes to; required before submitting. */
+  entityId?: string;
   description: string;
   conditional: boolean;
   conditionText: string;
@@ -121,6 +126,7 @@ export function SignedPledgeDialog({
   analyzing,
   serverError,
 }: SignedPledgeDialogProps) {
+  const entitiesQ = useListEntities();
   const [doc, setDoc] = useState<SignedPledgeDocument | null>(null);
   const [amount, setAmount] = useState("");
   const [signedDate, setSignedDate] = useState("");
@@ -161,6 +167,7 @@ export function SignedPledgeDialog({
             key: nextKey(),
             id: allocation.id,
             amount: allocation.subAmount ?? "",
+            entityId: allocation.entityId ?? undefined,
             description: allocation.notes ?? "",
             conditional:
               allocation.conditional != null &&
@@ -217,6 +224,7 @@ export function SignedPledgeDialog({
     const allocAmountsOk = allocations.length > 0 && allocations.every((a) => num(a.amount) > 0);
     const allocTotalOk = amountOk && allocAmountsOk && cents(allocSum) === cents(total);
     const condOk = allocations.every((a) => !a.conditional || a.conditionText.trim().length > 0);
+    const fundOk = allocations.every((a) => !!a.entityId);
     const paySum = payments.reduce((s, p) => s + (num(p.amount) || 0), 0);
     const payPositiveOk = payments.every((p) => !!p.expectedDate && num(p.amount) > 0);
     const scheduleOk = !fixed || (amountOk && payments.length > 0 && cents(paySum) === cents(total));
@@ -227,6 +235,7 @@ export function SignedPledgeDialog({
       allocSum,
       allocTotalOk,
       condOk,
+      fundOk,
       paySum,
       payPositiveOk,
       scheduleOk,
@@ -234,7 +243,7 @@ export function SignedPledgeDialog({
   }, [allocations, payments, total, doc, signedDate, fixed]);
 
   const ready =
-    v.docOk && v.amountOk && v.dateOk && v.allocTotalOk && v.condOk && v.payPositiveOk && v.scheduleOk;
+    v.docOk && v.amountOk && v.dateOk && v.allocTotalOk && v.fundOk && v.condOk && v.payPositiveOk && v.scheduleOk;
 
   const patchAlloc = (key: string, p: Partial<SignedPledgeAllocationDraft>) =>
     setAllocations((xs) => xs.map((a) => (a.key === key ? { ...a, ...p } : a)));
@@ -402,7 +411,7 @@ export function SignedPledgeDialog({
                         data-testid={`input-signed-allocation-amount-${i}`}
                       />
                       <Input
-                        placeholder="Purpose or fund (e.g. Gen ops FY26)"
+                        placeholder="Purpose (e.g. Gen ops FY26)"
                         className="h-8 flex-1 text-sm"
                         value={a.description}
                         onChange={(e) => patchAlloc(a.key, { description: e.target.value })}
@@ -425,6 +434,25 @@ export function SignedPledgeDialog({
                    Existing allocations must be removed on the opportunity first.
                  </p>
                )}
+                    <Select
+                      value={a.entityId ?? ""}
+                      onValueChange={(entityId) => patchAlloc(a.key, { entityId })}
+                    >
+                      <SelectTrigger
+                        className="h-8 text-sm"
+                        aria-label="Fund"
+                        data-testid={`select-signed-allocation-fund-${i}`}
+                      >
+                        <SelectValue placeholder="Choose a fund" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {(entitiesQ.data ?? []).map((entity) => (
+                          <SelectItem key={entity.id} value={entity.id}>
+                            {entity.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
                     <div className="flex items-center gap-2 pl-1">
                       <Checkbox
                         id={`alloc-cond-${a.key}`}
@@ -616,6 +644,7 @@ export function SignedPledgeDialog({
               <Check_ ok={v.amountOk} label="Pledge amount is positive" testId="check-amount" />
               <Check_ ok={v.dateOk} label="Signed date set" testId="check-date" />
               <Check_ ok={v.allocTotalOk} label="Allocations are positive and equal the pledge amount" testId="check-allocations" />
+              <Check_ ok={v.fundOk} label="Every allocation has a fund" testId="check-funds" />
               <Check_ ok={v.condOk} label="Every conditional allocation has condition text" testId="check-conditions" />
               <Check_ ok={v.payPositiveOk} label="Every payment has a date and positive amount" testId="check-payments" />
               {fixed && (

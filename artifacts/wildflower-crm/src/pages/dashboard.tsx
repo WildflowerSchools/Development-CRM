@@ -1,3 +1,4 @@
+import { FundNotDecidedNote } from "@/components/fund-not-decided-note";
 import { FundraisingBriefCard } from "@/components/fundraising-brief";
 import { useState } from "react";
 import { Link } from "wouter";
@@ -239,6 +240,12 @@ export default function Dashboard() {
             value={cm.openPipelineWeighted}
           />
         </div>
+        <FundNotDecidedNote
+          ask={cm.openFundNotDecidedAsk}
+          weighted={cm.openFundNotDecidedWeighted}
+          filtered={selectedEntityIds.length > 0}
+          testId={`fund-not-decided-${fySlug}`}
+        />
         {cm.committedByEvidenceLevel ? (
           <div
             className="grid grid-cols-2 gap-x-4 gap-y-1 border-t pt-2 text-xs md:grid-cols-5"

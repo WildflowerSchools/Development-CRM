@@ -1,3 +1,4 @@
+import { FundNotDecidedNote } from "@/components/fund-not-decided-note";
 import { useEffect, useMemo, useState } from "react";
 import { format, parseISO } from "date-fns";
 import { Link, useParams, useSearch, useLocation } from "wouter";
@@ -385,6 +386,7 @@ export default function FiscalYearReport() {
           {years.length > 1 ? (
             years.map((y) => (
               <ProgressCard
+                filtered={selectedEntityIds.length > 0}
                 key={y.fiscalYear.id}
                 title={`${y.fiscalYear.label} progress to goal`}
                 totals={y.totals}
@@ -394,6 +396,7 @@ export default function FiscalYearReport() {
             ))
           ) : (
             <ProgressCard
+                filtered={selectedEntityIds.length > 0}
               title="Progress to goal"
               totals={totals}
               isLoading={reportQ.isLoading}
@@ -453,9 +456,12 @@ function ProgressCard({
   title,
   totals,
   isLoading,
+  filtered,
   testId,
 }: {
   title: string;
+  /** A fund filter is on, so undecided money is outside these totals. */
+  filtered: boolean;
   totals: FiscalYearReportYear["totals"] | undefined;
   isLoading: boolean;
   testId: string;
@@ -543,6 +549,14 @@ function ProgressCard({
             label="Goal"
             value={fmt(totals?.goal)}
             testId="tile-goal"
+          />
+        </div>
+        <div className="mt-3">
+          <FundNotDecidedNote
+            ask={totals?.openFundNotDecidedAsk}
+            weighted={totals?.openFundNotDecidedWeighted}
+            filtered={filtered}
+            testId={`${testId}-fund-not-decided`}
           />
         </div>
       </CardContent>
