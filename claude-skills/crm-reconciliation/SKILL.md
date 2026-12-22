@@ -36,7 +36,7 @@ Every bank deposit, QuickBooks record, Stripe payout/charge and CRM gift belongs
 # Gifts
 
 - create_gift (a fix in propose/apply) makes a CRM gift only for money already in the group: a bank deposit or a Stripe payout/charge. It is refused when the group has no money record, or when gifts less fees would exceed the money.
-- It needs exactly one donor and the amount, plus allocations that add up to it. Or give an opportunityId / expectedPaymentId and it copies that pledge's allocations; an open opportunity also needs opportunityTransition (gift or pledge).
+- It needs exactly one donor and the amount, plus allocations that add up to it (an allocation can carry newExpenseAmount, the part for new expenses not in the forecast). Or give an opportunityId / expectedPaymentId and it copies that pledge's allocations; an open opportunity also needs opportunityTransition (gift or pledge).
 - Investigate first: most money_no_gift gaps are an existing gift in another group. Show the donor, amount, allocations and linked pledge in the preview, and apply only after the person approves.
 - Nothing creates bank, QuickBooks, Stripe or Donorbox records; those come only from their feeds. Undo archives a gift it created.
 

@@ -259,7 +259,7 @@ export async function callChiefReconciliation(name: ChiefReconciliationName, raw
       const [gift] = (await db.execute<Record<string, unknown>>(sql`
         SELECT g.id, ${giftName} AS name, ${donorName} AS donor_name, g.amount::text AS amount,
                g.date_received::text AS date_received, g.loan_or_grant::text AS loan_or_grant,
-               COALESCE((SELECT json_agg(json_build_object('id', ga.id, 'amount', ga.sub_amount, 'entityId', ga.entity_id))
+               COALESCE((SELECT json_agg(json_build_object('id', ga.id, 'amount', ga.sub_amount, 'newExpenseAmount', ga.new_expense_amount, 'entityId', ga.entity_id))
                  FROM gift_allocations ga WHERE ga.gift_id = g.id), '[]'::json) AS allocations,
                COALESCE((SELECT json_agg(json_build_object('id', pu.id, 'stripeChargeId', pu.stripe_charge_id,
                    'quickbooksRecordId', pu.source_staged_payment_id, 'donorboxDonationId', pu.donorbox_donation_id,

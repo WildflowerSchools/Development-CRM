@@ -5,6 +5,7 @@ import { sql } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import { db } from "@workspace/db";
 import { ActivityMutationError } from "./activityMutations";
+import { assertNewExpenseAmount } from "./newExpenseAmount";
 import { recordAudit } from "./audit";
 import {
   deriveGroup,
@@ -53,6 +54,7 @@ export const MONEY_SOURCES: ReadonlySet<MemberSource> = new Set(["bank_transacti
 
 const giftAllocation = z.object({
   amount: money,
+  newExpenseAmount: money.optional(),
   entityId: id.optional(),
   grantYear: id.optional(),
   intendedUsage: z.enum(intendedUsageEnum.enumValues).optional(),
@@ -253,6 +255,9 @@ async function checkCreateGift(action: CreateGiftAction, exec: Executor): Promis
     const total = action.allocations.reduce((t, a) => t + cents(Number(a.amount)), 0);
     if (total !== cents(Number(action.amount))) {
       throw new ActivityMutationError(400, `Allocations add up to ${(total / 100).toFixed(2)}, not the gift amount ${action.amount}.`);
+    }
+    for (const a of action.allocations) {
+      assertNewExpenseAmount({ subAmount: a.amount, newExpenseAmount: a.newExpenseAmount });
     }
     const ids = (key: "entityId" | "grantYear" | "fundableProjectId") =>
       [...new Set(action.allocations!.map((a) => a[key]).filter((v): v is string => !!v))];
@@ -663,7 +668,7 @@ async function applyCreateGift(tx: Tx, effect: Effect, userId: string, req: Requ
   });
   if (allocations) {
     await tx.insert(giftAllocations).values(allocations.map((a) => ({
-      id: newId(), giftId, subAmount: a.amount,
+      id: newId(), giftId, subAmount: a.amount, newExpenseAmount: a.newExpenseAmount ?? null,
       grantYear: a.grantYear ?? null, entityId: a.entityId ?? null, intendedUsage: a.intendedUsage ?? null,
       fundableProjectId: a.fundableProjectId ?? null,
       ...(a.regionalRestrictionType ? { regionalRestrictionType: a.regionalRestrictionType } : {}),

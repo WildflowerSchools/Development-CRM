@@ -286,6 +286,14 @@ analytics and pledge paid-amount derivation.
   `display_usage` is a **trigger-maintained, read-only** label — never write
   it directly.
 
+### Money for new expenses
+
+Both allocation tables carry `new_expense_amount`: how much of `sub_amount`
+must pay for new expenses that aren't in the current forecast. NULL = nobody
+has said, 0 = none, never more than `sub_amount`. The rules (validate, cap when
+a line shrinks, prorate onto payments and splits) live in the API's
+`lib/newExpenseAmount.ts`.
+
 ### Restriction taxonomy (three axes)
 
 Both allocation tables carry three independent axes —

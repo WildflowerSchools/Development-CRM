@@ -12,6 +12,8 @@ import { asyncHandler, newId, notFound, parseOrBadRequest, parsePagination, para
 import { resolveGiftAllocationFreeze, respondFrozen } from "../lib/freezeGuard";
 import { giftAllocationCodingPreview } from "../lib/revenueCoding";
 import { diffChanges, recordAudit } from "../lib/audit";
+import { activityCommandResponse } from "../lib/chiefCommand";
+import { assertNewExpenseAmount } from "../lib/newExpenseAmount";
 
 const router: IRouter = Router();
 router.use(requireAuth);
@@ -35,9 +37,10 @@ router.get(
 
 router.post(
   "/gift-allocations",
-  asyncHandler(async (req, res) => {
+  asyncHandler((req, res) => activityCommandResponse(res, async () => {
     const body = parseOrBadRequest(CreateGiftAllocationBody, req.body, res);
     if (!body) return;
+    assertNewExpenseAmount(body);
     // Freeze guard: gated by the parent gift's governing FY.
     const freeze = await resolveGiftAllocationFreeze(body.giftId);
     if (freeze.frozen) return respondFrozen(res, freeze);
@@ -60,17 +63,18 @@ router.post(
       return created;
     });
     res.status(201).json(row);
-  }),
+  })),
 );
 
 router.patch(
   "/gift-allocations/:id",
-  asyncHandler(async (req, res) => {
+  asyncHandler((req, res) => activityCommandResponse(res, async () => {
     const body = parseOrBadRequest(UpdateGiftAllocationBody, req.body, res);
     if (!body) return;
     const id = paramId(req);
     const [existing] = await db.select().from(giftAllocations).where(eq(giftAllocations.id, id));
     if (!existing) return notFound(res, "allocation");
+    assertNewExpenseAmount({ ...existing, ...body });
     // Freeze guard: block if the current OR (when re-pointed) the target gift's
     // governing FY is audit-closed.
     const freeze = await resolveGiftAllocationFreeze(existing.giftId);
@@ -101,7 +105,7 @@ router.patch(
     });
     if (!row) return notFound(res, "allocation");
     res.json(row);
-  }),
+  })),
 );
 
 // On-demand revenue-coding preview (not persisted on the allocation). The
