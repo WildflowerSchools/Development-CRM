@@ -13,9 +13,7 @@ import {
   formatCurrency,
   formatDateShort,
   formatEnum,
-  abbreviateUsStates,
   currentFiscalYearSlug,
-  formatProjectedCloseTiming,
 } from "@/lib/format";
 import { partitionFiscalYears } from "@/lib/dropdownVisibility";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -35,6 +33,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { DonorCell } from "@/components/donor-cell";
+import { FunderMonthTable } from "@/components/funder-month-table";
 import { EVIDENCE_LEVEL_LABEL, EVIDENCE_LEVELS } from "@/lib/commitment-evidence";
 import { useEntityFilter } from "@/lib/entity-filter-context";
 
@@ -418,6 +417,12 @@ export default function FiscalYearReport() {
             totalWeighted={totals?.openWeighted ?? null}
             isLoading={reportQ.isLoading}
           />
+          <FunderMonthTable
+            rows={rows}
+            fiscalYear={data?.fiscalYear}
+            exportName={`${fyId}-${category === "loan_capital" ? "loans" : "grants"}`}
+            isLoading={reportQ.isLoading}
+          />
         </>
       )}
     </div>
@@ -464,6 +469,48 @@ function BucketHeading({
   );
 }
 
+/** The two scope columns every bucket table shares, in one place. */
+const scopeAccessors = {
+  intendedUse: (r: FiscalYearReportRow) => r.intendedUse?.toLowerCase() ?? null,
+  restrictions: (r: FiscalYearReportRow) =>
+    r.otherRestrictions.join(" ").toLowerCase() || null,
+};
+
+function ScopeHeads(ts: ReturnType<typeof useTableState>) {
+  return (
+    <>
+      <SortableTH colKey="intendedUse" {...ts}>
+        Intended use
+      </SortableTH>
+      <SortableTH colKey="restrictions" {...ts}>
+        Other restrictions
+      </SortableTH>
+    </>
+  );
+}
+
+function ScopeCells({ row }: { row: FiscalYearReportRow }) {
+  return (
+    <>
+      <TableCell data-testid={`intended-use-${row.rowId}`}>
+        {row.intendedUse ?? "—"}
+      </TableCell>
+      <TableCell
+        className="min-w-56 max-w-md whitespace-normal text-xs text-muted-foreground"
+        data-testid={`restrictions-${row.rowId}`}
+      >
+        {row.otherRestrictions.length === 0
+          ? "—"
+          : row.otherRestrictions.map((line) => (
+              <div key={line} className="line-clamp-3 break-words" title={line}>
+                {line}
+              </div>
+            ))}
+      </TableCell>
+    </>
+  );
+}
+
 function ReceivedTable({
   rows,
   total,
@@ -491,7 +538,7 @@ function ReceivedTable({
               r.individualGiverPersonName ??
               ""
             ).toLowerCase(),
-          usage: (r) => r.displayUsage?.toLowerCase() ?? null,
+          ...scopeAccessors,
           amount: (r) => (r.amount != null ? Number(r.amount) : null),
         },
         ts.sort,
@@ -514,9 +561,7 @@ function ReceivedTable({
               <SortableTH colKey="donor" {...ts}>
                 Donor
               </SortableTH>
-              <SortableTH colKey="usage" {...ts}>
-                Usage
-              </SortableTH>
+              <ScopeHeads {...ts} />
               <SortableTH colKey="amount" align="right" {...ts}>
                 Amount
               </SortableTH>
@@ -524,11 +569,11 @@ function ReceivedTable({
           </TableHeader>
           <TableBody>
             {isLoading ? (
-              <SkeletonRows cols={4} />
+              <SkeletonRows cols={5} />
             ) : sortedRows.length === 0 ? (
               <TableRow>
                 <TableCell
-                  colSpan={4}
+                  colSpan={5}
                   className="text-center h-24 text-muted-foreground"
                 >
                   No gifts received in this fiscal year + track.
@@ -560,18 +605,14 @@ function ReceivedTable({
                         }
                       />
                     </TableCell>
-                    <TableCell className="text-muted-foreground">
-                      {r.displayUsage
-                        ? abbreviateUsStates(r.displayUsage)
-                        : "—"}
-                    </TableCell>
+                    <ScopeCells row={r} />
                     <TableCell className="text-right tabular-nums font-medium">
                       {fmt(r.amount)}
                     </TableCell>
                   </TableRow>
                 ))}
                 <TableRow className="bg-muted/30 font-medium">
-                  <TableCell colSpan={3}>Total received goal credit</TableCell>
+                  <TableCell colSpan={4}>Total received goal credit</TableCell>
                   <TableCell
                     className="text-right tabular-nums"
                     data-testid="row-received-total"
@@ -617,6 +658,7 @@ function CommittedTable({
             ).toLowerCase(),
           opportunity: (r) =>
             (r.opportunityName ?? r.opportunityId ?? "").toLowerCase(),
+          ...scopeAccessors,
           evidence: (r) =>
             r.commitmentEvidenceLevel
               ? EVIDENCE_LEVELS.indexOf(r.commitmentEvidenceLevel)
@@ -650,6 +692,7 @@ function CommittedTable({
               <SortableTH colKey="opportunity" {...ts}>
                 Opportunity
               </SortableTH>
+              <ScopeHeads {...ts} />
               <SortableTH colKey="evidence" {...ts}>
                 Evidence
               </SortableTH>
@@ -672,11 +715,11 @@ function CommittedTable({
           </TableHeader>
           <TableBody>
             {isLoading ? (
-              <SkeletonRows cols={8} />
+              <SkeletonRows cols={10} />
             ) : sortedRows.length === 0 ? (
               <TableRow>
                 <TableCell
-                  colSpan={8}
+                  colSpan={10}
                   className="text-center h-24 text-muted-foreground"
                 >
                   No committed pledges in this fiscal year + track.
@@ -708,6 +751,7 @@ function CommittedTable({
                         {r.opportunityName ?? r.opportunityId}
                       </Link>
                     </TableCell>
+                    <ScopeCells row={r} />
                     <TableCell
                       className="text-muted-foreground"
                       data-testid={`evidence-${r.rowId}`}
@@ -734,7 +778,7 @@ function CommittedTable({
                   </TableRow>
                 ))}
                 <TableRow className="bg-muted/30 font-medium">
-                  <TableCell colSpan={6}>Total unpaid pledges</TableCell>
+                  <TableCell colSpan={8}>Total unpaid pledges</TableCell>
                   <TableCell
                     className="text-right tabular-nums"
                     data-testid="row-committed-total"
@@ -792,6 +836,12 @@ function EvidenceLevelSummary({ rows }: { rows: FiscalYearReportRow[] }) {
   );
 }
 
+/** Rolling = a set number of months from today; fixed = one calendar date. */
+function closeType(r: FiscalYearReportRow): "Fixed" | "Rolling" | null {
+  if (r.projectedCloseMonthsOut != null) return "Rolling";
+  return r.projectedCloseDate ? "Fixed" : null;
+}
+
 function OpenTable({
   rows,
   totalAsk,
@@ -810,6 +860,7 @@ function OpenTable({
         rows,
         {
           projectedClose: (r) => r.projectedCloseDate ?? null,
+          closeType: (r) => closeType(r),
           donor: (r) =>
             (
               r.organizationName ??
@@ -819,6 +870,7 @@ function OpenTable({
             ).toLowerCase(),
           opportunity: (r) =>
             (r.opportunityName ?? r.opportunityId ?? "").toLowerCase(),
+          ...scopeAccessors,
           stage: (r) => r.opportunityStage ?? null,
           winProb: (r) =>
             r.winProbability != null ? Number(r.winProbability) : null,
@@ -843,12 +895,16 @@ function OpenTable({
               <SortableTH colKey="projectedClose" {...ts}>
                 Projected close
               </SortableTH>
+              <SortableTH colKey="closeType" {...ts}>
+                Fixed or rolling
+              </SortableTH>
               <SortableTH colKey="donor" {...ts}>
                 Donor
               </SortableTH>
               <SortableTH colKey="opportunity" {...ts}>
                 Opportunity
               </SortableTH>
+              <ScopeHeads {...ts} />
               <SortableTH colKey="stage" {...ts}>
                 Stage
               </SortableTH>
@@ -865,11 +921,11 @@ function OpenTable({
           </TableHeader>
           <TableBody>
             {isLoading ? (
-              <SkeletonRows cols={7} />
+              <SkeletonRows cols={10} />
             ) : sortedRows.length === 0 ? (
               <TableRow>
                 <TableCell
-                  colSpan={7}
+                  colSpan={10}
                   className="text-center h-24 text-muted-foreground"
                 >
                   No open opportunities in this fiscal year + track.
@@ -880,10 +936,10 @@ function OpenTable({
                 {sortedRows.map((r) => (
                   <TableRow key={r.rowId} data-testid={`row-${r.rowId}`}>
                     <TableCell className="whitespace-nowrap">
-                      {formatProjectedCloseTiming(
-                        r.projectedCloseMonthsOut,
-                        r.projectedCloseDate,
-                      )}
+                      {fmtDate(r.projectedCloseDate)}
+                    </TableCell>
+                    <TableCell data-testid={`close-type-${r.rowId}`}>
+                      {closeType(r) ?? "—"}
                     </TableCell>
                     <TableCell>
                       <DonorCell
@@ -907,6 +963,7 @@ function OpenTable({
                         {r.opportunityName ?? r.opportunityId}
                       </Link>
                     </TableCell>
+                    <ScopeCells row={r} />
                     <TableCell className="text-muted-foreground">
                       {formatEnum(r.opportunityStage)}
                     </TableCell>
@@ -922,7 +979,7 @@ function OpenTable({
                   </TableRow>
                 ))}
                 <TableRow className="bg-muted/30 font-medium">
-                  <TableCell colSpan={5}>Total open opportunities</TableCell>
+                  <TableCell colSpan={8}>Total open opportunities</TableCell>
                   <TableCell
                     className="text-right tabular-nums"
                     data-testid="row-open-total-ask"
