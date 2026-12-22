@@ -6,8 +6,9 @@ import {
   type DerivedReconciliationMatchStatus,
   type ReconciliationMatchTotals,
 } from "./reconciliationMatchStatus";
-import { giftAllocationCodingPreview } from "./revenueCoding";
+import { giftAllocationCodingPreviews } from "./revenueCoding";
 import { maskDonorNameByIdsSql, type Viewer } from "./identityVisibility";
+import type { CodingResult } from "@workspace/api-zod";
 
 /**
  * Shared read model for reconciliation match groups. The REST routes and the
@@ -301,19 +302,11 @@ export async function loadGroups(options: LoadGroupsOptions = {}): Promise<Match
   const codingGiftIds = [...new Set([...groups.values()]
     .filter((group) => group.members.some((m) => m.sourceType === "qbo_record"))
     .flatMap((group) => group.members.filter((m) => m.sourceType === "gift").map((m) => m.sourceId)))];
-  const allocationsByGift = new Map<string, Array<{
-    entityId: string | null;
-    coding: Awaited<ReturnType<typeof giftAllocationCodingPreview>>;
-  }>>();
-  if (codingGiftIds.length > 0) {
-    const allocationRows = await db.execute<{ id: string; gift_id: string; entity_id: string | null }>(sql`
-      SELECT id, gift_id, entity_id FROM gift_allocations WHERE gift_id = ANY(${textArray(codingGiftIds)})
-    `);
-    for (const allocation of allocationRows.rows) {
-      const list = allocationsByGift.get(allocation.gift_id) ?? [];
-      list.push({ entityId: allocation.entity_id, coding: await giftAllocationCodingPreview(allocation.id) });
-      allocationsByGift.set(allocation.gift_id, list);
-    }
+  const allocationsByGift = new Map<string, Array<{ entityId: string | null; coding: CodingResult }>>();
+  for (const { giftId, entityId, coding } of (await giftAllocationCodingPreviews(codingGiftIds)).values()) {
+    const list = allocationsByGift.get(giftId) ?? [];
+    list.push({ entityId, coding });
+    allocationsByGift.set(giftId, list);
   }
 
   return [...groups.values()]
@@ -325,12 +318,12 @@ export async function loadGroups(options: LoadGroupsOptions = {}): Promise<Match
     .map((group) => {
       const allocationCoding = group.members
         .filter((member) => member.sourceType === "gift")
-        .flatMap((gift) => (allocationsByGift.get(gift.sourceId) ?? []).filter((allocation) => !!allocation.coding))
+        .flatMap((gift) => allocationsByGift.get(gift.sourceId) ?? [])
         .map((allocation) => ({
           entityId: allocation.entityId,
-          objectCode: allocation.coding!.objectCode,
-          revenueLocation: allocation.coding!.location,
-          revenueClass: allocation.coding!.revenueClass,
+          objectCode: allocation.coding.objectCode,
+          revenueLocation: allocation.coding.location,
+          revenueClass: allocation.coding.revenueClass,
         }));
       const qboCoding = group.members
         .filter((member) => member.sourceType === "qbo_record")
