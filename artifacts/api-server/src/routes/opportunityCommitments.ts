@@ -24,6 +24,7 @@ import {
 } from "../lib/helpers";
 import { auditCreate, auditUpdate } from "../lib/audit";
 import { ActivityMutationError } from "../lib/activityMutations";
+import { assertNewExpenseAmount } from "../lib/newExpenseAmount";
 import {
   applyDerivedOppFields,
   evidenceLevelRank,
@@ -869,8 +870,13 @@ router.post(
           .where(eq(opportunitiesAndPledges.id, id));
 
         for (const allocation of body.allocations) {
+          assertNewExpenseAmount({
+            ...existingAllocations.find((row) => row.id === allocation.id),
+            ...allocation,
+          });
           const insertValues = {
             subAmount: allocation.subAmount ?? null,
+            newExpenseAmount: allocation.newExpenseAmount ?? null,
             grantYear: allocation.grantYear ?? null,
             entityId: allocation.entityId ?? null,
             intendedUsage: allocation.intendedUsage ?? null,
@@ -900,6 +906,9 @@ router.post(
             const values = {
               ...(hasOwn(allocation, "subAmount")
                 ? { subAmount: allocation.subAmount ?? null }
+                : {}),
+              ...(hasOwn(allocation, "newExpenseAmount")
+                ? { newExpenseAmount: allocation.newExpenseAmount ?? null }
                 : {}),
               ...(hasOwn(allocation, "grantYear")
                 ? { grantYear: allocation.grantYear ?? null }
@@ -1034,6 +1043,11 @@ router.post(
       if (error instanceof SignedPledgeAbort) {
         if ("freeze" in error.result) return respondFrozen(res, error.result.freeze);
         return res.status(error.result.status ?? 409).json(error.result.error);
+      }
+      if (error instanceof ActivityMutationError) {
+        return res
+          .status(error.status)
+          .json({ error: error.errorCode, message: error.message });
       }
       throw error;
     }

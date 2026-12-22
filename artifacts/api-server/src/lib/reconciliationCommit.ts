@@ -23,6 +23,7 @@ import {
   removePaymentApplicationsForStripeCharge,
 } from "./paymentApplications";
 import { recordAudit } from "./audit";
+import { prorateNewExpenseAmount } from "./newExpenseAmount";
 import { APPROVABLE_STAGED_STATUSES } from "./reconciliationGate";
 import { stagedStatusIn } from "./derivedStatus";
 import { donorOf, type LinkDonor } from "./quickbooksLink";
@@ -97,6 +98,8 @@ export class ReconcileAbort extends Error {
  *   3. The gift amount is spread PROPORTIONALLY across the chosen lines; the
  *      last line absorbs rounding remainder so the copy sums EXACTLY to the
  *      gift amount (header == sum invariant).
+ * The line's new_expense_amount follows the money in proportion, so a pledge's
+ * payments together carry what was noted on the pledge.
  * Every seeded row copies restriction_description (previously dropped) and is
  * stamped with source_pledge_allocation_id for plan-vs-actual reporting.
  * When the pledge has no allocations we copy nothing — never inventing scope.
@@ -121,6 +124,7 @@ export async function copyPledgeAllocationsToGift(
     .select({
       sourceId: giftAllocations.sourcePledgeAllocationId,
       drawn: sql<string>`COALESCE(SUM(${giftAllocations.subAmount}), 0)::text`,
+      drawnNewExpense: sql<string>`COALESCE(SUM(${giftAllocations.newExpenseAmount}), 0)::text`,
     })
     .from(giftAllocations)
     .innerJoin(
@@ -140,6 +144,10 @@ export async function copyPledgeAllocationsToGift(
     .groupBy(giftAllocations.sourcePledgeAllocationId);
   const drawnById = new Map(
     drawnRows.map((r) => [r.sourceId, Number(r.drawn)]),
+  );
+
+  const drawnNewExpenseById = new Map(
+    drawnRows.map((r) => [r.sourceId, Number(r.drawnNewExpense)]),
   );
 
   const remainingOf = (a: (typeof allocs)[number]) =>
@@ -192,6 +200,17 @@ export async function copyPledgeAllocationsToGift(
       id: newId(),
       giftId,
       subAmount,
+      // This payment's share of the line's still-unpaid new-expense amount.
+      newExpenseAmount: prorateNewExpenseAmount(
+        a.newExpenseAmount == null
+          ? null
+          : Math.max(
+              0,
+              Number(a.newExpenseAmount) - (drawnNewExpenseById.get(a.id) ?? 0),
+            ).toFixed(2),
+        subAmount,
+        remainingOf(a),
+      ),
       grantYear: a.grantYear,
       entityId: a.entityId,
       intendedUsage: a.intendedUsage,

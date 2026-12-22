@@ -31,6 +31,7 @@ These definitions reflect the owner's field/schema decisions of September 12,
 | Organization role currentness | A person's affiliation can be marked past directly from the Organizations card; the full relationship editor remains available for corrections and notes. This changes the role, not the organization or person record. |
 | Expected commitment date | Anticipated donor decision/commitment date, separate from payment timing and fiscal-year credit. |
 | Committed amount / award ceiling | Relevant to a pledge or verbally confirmed commitment. Initial prospect forms do not ask for it. |
+| For new expenses | How much of an allocation must pay for new expenses that aren't in the current forecast. Blank means nobody has said; 0 means none. Can't be more than the allocation's amount. |
 | Fiscal year credited | Fiscal year receiving fundraising credit on an allocation; review separately from the date money is expected. |
 
 Allocation forms expose the project picker when intended use is Project, and

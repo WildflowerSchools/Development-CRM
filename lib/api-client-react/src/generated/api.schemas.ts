@@ -4183,6 +4183,8 @@ export interface FinalizePledgeBody {
 export interface CreatePledgeAllocationBody {
   pledgeOrOpportunityId?: string;
   subAmount?: string;
+  /** How much of subAmount must pay for new expenses that aren't in the current forecast. Null = nobody has said; 0 = none. Can't be more than subAmount. */
+  newExpenseAmount?: string;
   grantYear?: string;
   entityId?: string;
   intendedUsage?: IntendedUsage;
@@ -4464,6 +4466,11 @@ export interface PledgeAllocation {
   pledgeOrOpportunityId?: string | null;
   /** @nullable */
   subAmount?: string | null;
+  /**
+     * How much of subAmount must pay for new expenses that aren't in the current forecast. Null = nobody has said; 0 = none. Can't be more than subAmount.
+     * @nullable
+     */
+  newExpenseAmount?: string | null;
   /** @nullable */
   grantYear?: string | null;
   /** @nullable */
@@ -5320,6 +5327,8 @@ export interface PledgeAllocationList {
 export interface ApplyPledgeAllocationToScheduleBody {
   pledgeOrOpportunityId: string;
   subAmount?: string;
+  /** How much of subAmount must pay for new expenses that aren't in the current forecast. Null = nobody has said; 0 = none. Can't be more than subAmount. */
+  newExpenseAmount?: string;
   entityId?: string;
   intendedUsage?: IntendedUsage;
   fundableProjectId?: string;
@@ -5350,6 +5359,11 @@ export interface UpdatePledgeAllocationBody {
   pledgeOrOpportunityId?: string | null;
   /** @nullable */
   subAmount?: string | null;
+  /**
+     * How much of subAmount must pay for new expenses that aren't in the current forecast. Null = nobody has said; 0 = none. Can't be more than subAmount.
+     * @nullable
+     */
+  newExpenseAmount?: string | null;
   /** @nullable */
   grantYear?: string | null;
   /** @nullable */
@@ -5417,6 +5431,11 @@ export interface GiftAllocation {
   giftId?: string | null;
   /** @nullable */
   subAmount?: string | null;
+  /**
+     * How much of subAmount must pay for new expenses that aren't in the current forecast. Null = nobody has said; 0 = none. Can't be more than subAmount.
+     * @nullable
+     */
+  newExpenseAmount?: string | null;
   /** @nullable */
   grantYear?: string | null;
   /** @nullable */
@@ -11871,6 +11890,8 @@ export interface GiftAllocationList {
 export interface CreateGiftAllocationBody {
   giftId?: string;
   subAmount?: string;
+  /** How much of subAmount must pay for new expenses that aren't in the current forecast. Null = nobody has said; 0 = none. Can't be more than subAmount. */
+  newExpenseAmount?: string;
   grantYear?: string;
   entityId?: string;
   regionalRestrictionType?: RestrictionAxis;
@@ -11894,6 +11915,11 @@ export interface UpdateGiftAllocationBody {
   giftId?: string | null;
   /** @nullable */
   subAmount?: string | null;
+  /**
+     * How much of subAmount must pay for new expenses that aren't in the current forecast. Null = nobody has said; 0 = none. Can't be more than subAmount.
+     * @nullable
+     */
+  newExpenseAmount?: string | null;
   /** @nullable */
   grantYear?: string | null;
   /** @nullable */

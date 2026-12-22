@@ -550,6 +550,7 @@ const PLEDGE_HEADERS = [
   { key: "actual", label: "Actual", align: "right" as const },
   { key: "remaining", label: "Remaining", align: "right" as const },
   { key: "pct", label: "%", align: "right" as const },
+  { key: "newExpense", label: "New expenses", align: "right" as const },
   { key: "fund", label: "Fund" },
   { key: "usage", label: "Usage" },
   { key: "fy", label: "FY" },
@@ -561,6 +562,7 @@ const PLEDGE_HEADERS = [
 const GIFT_HEADERS = [
   { key: "amount", label: "Amount", align: "right" as const },
   { key: "pct", label: "%", align: "right" as const },
+  { key: "newExpense", label: "New expenses", align: "right" as const },
   { key: "fund", label: "Fund" },
   { key: "usage", label: "Usage" },
   { key: "fy", label: "FY" },
@@ -605,12 +607,93 @@ function directExcludedTotal(
   return any ? sum : null;
 }
 
+// Why a "for new expenses" entry can't be saved, or null when it is fine.
+export function newExpenseError(value: string, subAmount: string): string | null {
+  if (!value.trim()) return null;
+  const amount = parseAmount(value);
+  if (amount == null) return "Enter a dollar amount of zero or more.";
+  const whole = parseAmount(subAmount);
+  if (whole != null && amount > whole) {
+    return "This can't be more than the allocation's amount.";
+  }
+  return null;
+}
+
+function NewExpenseField({
+  id,
+  value,
+  subAmount,
+  onChange,
+}: {
+  id: string;
+  value: string;
+  subAmount: string;
+  onChange: (v: string) => void;
+}) {
+  const error = newExpenseError(value, subAmount);
+  return (
+    <DialogField label="For new expenses" htmlFor={id}>
+      <Input
+        id={id}
+        className="h-8 text-sm"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder="Not noted"
+        inputMode="decimal"
+        aria-invalid={error != null}
+        aria-describedby={`${id}-hint`}
+      />
+      <p
+        id={`${id}-hint`}
+        className={`mt-1 text-xs ${error ? "text-destructive" : "text-muted-foreground"}`}
+      >
+        {error ??
+          "How much of this amount must pay for new expenses that aren't in our current forecast. Enter 0 if none; leave blank if you don't know yet."}
+      </p>
+    </DialogField>
+  );
+}
+
+// Record-level total of the noted new-expense amounts. Hidden until someone
+// has noted at least one, and says so when some lines are still blank.
+export function newExpenseSummary(
+  allocations: ReadonlyArray<{ newExpenseAmount?: string | null }>,
+): { total: number; notNoted: number } | null {
+  const noted = allocations.filter((a) => a.newExpenseAmount != null);
+  if (noted.length === 0) return null;
+  return {
+    total: noted.reduce((sum, a) => sum + (parseAmount(a.newExpenseAmount) ?? 0), 0),
+    notNoted: allocations.length - noted.length,
+  };
+}
+
+function NewExpenseSummary({
+  allocations,
+  testId,
+}: {
+  allocations: ReadonlyArray<{ newExpenseAmount?: string | null }>;
+  testId: string;
+}) {
+  const summary = newExpenseSummary(allocations);
+  if (!summary) return null;
+  return (
+    <p className="text-xs text-muted-foreground" data-testid={testId}>
+      {formatCurrency(String(summary.total))} is for new expenses not in the current forecast
+      {summary.notNoted > 0
+        ? ` (not noted on ${summary.notNoted} allocation${summary.notNoted === 1 ? "" : "s"})`
+        : ""}
+      .
+    </p>
+  );
+}
+
 /* ──────────────────────────────────────────────────────────────────────── */
 /* Pledge allocation dialog (add + edit)                                     */
 /* ──────────────────────────────────────────────────────────────────────── */
 
 type PledgeFormState = RestrictionAxisState & {
   subAmount: string;
+  newExpenseAmount: string;
   entityId: string;
   intendedUsage: string;
   grantYear: string;
@@ -636,6 +719,7 @@ export function pledgeStateFrom(a: PledgeAllocation | null, defaults?: Allocatio
   return {
     ...restrictionAxisStateFrom(a),
     subAmount: a?.subAmount ?? "",
+    newExpenseAmount: a?.newExpenseAmount ?? "",
     entityId: a?.entityId ?? "",
     intendedUsage: a?.intendedUsage ?? (isNew ? "gen_ops" : ""),
     grantYear: a?.grantYear ?? (isNew ? (defaults?.currentFiscalYearId ?? "") : ""),
@@ -716,10 +800,12 @@ function PledgeAllocationDialog({
 
   function buildBody(): CreatePledgeAllocationBody | UpdatePledgeAllocationBody {
     const amount = parseAmount(s.subAmount);
+    const newExpense = parseAmount(s.newExpenseAmount);
     const axes = restrictionAxisBody(s);
     if (mode === "edit") {
       const body: UpdatePledgeAllocationBody = {
         subAmount: amount == null ? null : String(amount),
+        newExpenseAmount: newExpense == null ? null : String(newExpense),
         entityId: noneToNull(s.entityId),
         intendedUsage: (noneToNull(s.intendedUsage) as IntendedUsage | null) ?? null,
         grantYear: noneToNull(s.grantYear),
@@ -759,6 +845,7 @@ function PledgeAllocationDialog({
       contingent: s.contingent,
     };
     if (amount != null) body.subAmount = String(amount);
+    if (newExpense != null) body.newExpenseAmount = String(newExpense);
     if (noneToNull(s.entityId)) body.entityId = s.entityId;
     if (noneToNull(s.intendedUsage)) body.intendedUsage = s.intendedUsage as IntendedUsage;
     if (noneToNull(s.grantYear)) body.grantYear = s.grantYear;
@@ -780,7 +867,7 @@ function PledgeAllocationDialog({
     setS((prev) => ({ ...prev, [k]: v }));
 
   async function handleSave() {
-    if (saving) return;
+    if (saving || newExpenseError(s.newExpenseAmount, s.subAmount)) return;
     setSaving(true);
     try {
       await onSubmit(buildBody(), {
@@ -818,6 +905,12 @@ function PledgeAllocationDialog({
               inputMode="decimal"
             />
           </DialogField>
+          <NewExpenseField
+            id="pa-new-expense"
+            value={s.newExpenseAmount}
+            subAmount={s.subAmount}
+            onChange={(v) => set("newExpenseAmount", v)}
+          />
           <DialogField label="Fund / Entity" htmlFor="pa-entity">
             <DialogSelect
               id="pa-entity"
@@ -1027,7 +1120,7 @@ function PledgeAllocationDialog({
             <Button type="button" variant="outline" onClick={onClose} disabled={saving}>
               Cancel
             </Button>
-            <Button type="button" onClick={handleSave} disabled={saving} data-testid="button-save-alloc">
+            <Button type="button" onClick={handleSave} disabled={saving || newExpenseError(s.newExpenseAmount, s.subAmount) != null} data-testid="button-save-alloc">
               {saving ? "Saving…" : "Save"}
             </Button>
           </div>
@@ -1205,6 +1298,12 @@ export function PledgeAllocationsEditor({
                 <TableCell className="text-right text-muted-foreground whitespace-nowrap">
                   {amt == null ? "—" : pctLabel(amt, total)}
                 </TableCell>
+                <TableCell
+                  className="text-right whitespace-nowrap"
+                  data-testid={`text-opp-alloc-${a.id}-new-expense`}
+                >
+                  {a.newExpenseAmount == null ? "—" : formatCurrency(a.newExpenseAmount)}
+                </TableCell>
                 <TableCell>{a.entityId ? entityNameById.get(a.entityId) ?? a.entityId : "—"}</TableCell>
                 <TableCell>{usageLabel(a)}</TableCell>
                 <TableCell className="whitespace-nowrap">{a.grantYear ?? "—"}</TableCell>
@@ -1235,6 +1334,10 @@ export function PledgeAllocationsEditor({
         <Plus className="h-4 w-4 mr-1" />
         Add allocation
       </Button>
+      <NewExpenseSummary
+        allocations={allocations}
+        testId="text-opp-new-expense-total"
+      />
       {directExcluded != null ? (
         <p className="text-xs text-muted-foreground" data-testid="text-opp-direct-excluded">
           {formatCurrency(String(directExcluded))} tagged direct — excluded from goal totals.
@@ -1260,6 +1363,7 @@ export function PledgeAllocationsEditor({
 
 type GiftFormState = RestrictionAxisState & {
   subAmount: string;
+  newExpenseAmount: string;
   entityId: string;
   intendedUsage: string;
   grantYear: string;
@@ -1278,6 +1382,7 @@ export function giftStateFrom(a: GiftAllocation | null, defaults?: AllocationDef
   return {
     ...restrictionAxisStateFrom(a),
     subAmount: a?.subAmount ?? "",
+    newExpenseAmount: a?.newExpenseAmount ?? "",
     entityId: a?.entityId ?? "",
     intendedUsage: a?.intendedUsage ?? (isNew ? "gen_ops" : ""),
     grantYear: a?.grantYear ?? (isNew ? (defaults?.currentFiscalYearId ?? "") : ""),
@@ -1342,10 +1447,12 @@ function GiftAllocationDialog({
   // NOTE: displayUsage is trigger-maintained in the DB and must never be written.
   function buildBody(): CreateGiftAllocationBody | UpdateGiftAllocationBody {
     const amount = parseAmount(s.subAmount);
+    const newExpense = parseAmount(s.newExpenseAmount);
     const axes = restrictionAxisBody(s);
     if (mode === "edit") {
       const body: UpdateGiftAllocationBody = {
         subAmount: amount == null ? null : String(amount),
+        newExpenseAmount: newExpense == null ? null : String(newExpense),
         entityId: noneToNull(s.entityId),
         intendedUsage: (noneToNull(s.intendedUsage) as IntendedUsage | null) ?? null,
         grantYear: noneToNull(s.grantYear),
@@ -1368,6 +1475,7 @@ function GiftAllocationDialog({
       countsTowardGoal: s.countsTowardGoal,
     };
     if (amount != null) body.subAmount = String(amount);
+    if (newExpense != null) body.newExpenseAmount = String(newExpense);
     if (noneToNull(s.entityId)) body.entityId = s.entityId;
     if (noneToNull(s.intendedUsage)) body.intendedUsage = s.intendedUsage as IntendedUsage;
     if (noneToNull(s.grantYear)) body.grantYear = s.grantYear;
@@ -1387,7 +1495,7 @@ function GiftAllocationDialog({
     setS((prev) => ({ ...prev, [k]: v }));
 
   async function handleSave() {
-    if (saving) return;
+    if (saving || newExpenseError(s.newExpenseAmount, s.subAmount)) return;
     setSaving(true);
     try {
       await onSubmit(buildBody());
@@ -1423,6 +1531,12 @@ function GiftAllocationDialog({
               inputMode="decimal"
             />
           </DialogField>
+          <NewExpenseField
+            id="ga-new-expense"
+            value={s.newExpenseAmount}
+            subAmount={s.subAmount}
+            onChange={(v) => set("newExpenseAmount", v)}
+          />
           <DialogField label="Fund / Entity" htmlFor="ga-entity">
             <DialogSelect
               id="ga-entity"
@@ -1578,7 +1692,7 @@ function GiftAllocationDialog({
             <Button type="button" variant="outline" onClick={onClose} disabled={saving}>
               Cancel
             </Button>
-            <Button type="button" onClick={handleSave} disabled={saving} data-testid="button-save-alloc">
+            <Button type="button" onClick={handleSave} disabled={saving || newExpenseError(s.newExpenseAmount, s.subAmount) != null} data-testid="button-save-alloc">
               {saving ? "Saving…" : "Save"}
             </Button>
           </div>
@@ -1694,6 +1808,12 @@ export function GiftAllocationsEditor({
                 <TableCell className="text-right text-muted-foreground whitespace-nowrap">
                   {amt == null ? "—" : pctLabel(amt, total)}
                 </TableCell>
+                <TableCell
+                  className="text-right whitespace-nowrap"
+                  data-testid={`text-gift-alloc-${a.id}-new-expense`}
+                >
+                  {a.newExpenseAmount == null ? "—" : formatCurrency(a.newExpenseAmount)}
+                </TableCell>
                 <TableCell>{a.entityId ? entityNameById.get(a.entityId) ?? a.entityId : "—"}</TableCell>
                 <TableCell>{usageLabel(a)}</TableCell>
                 <TableCell className="whitespace-nowrap">{a.grantYear ?? "—"}</TableCell>
@@ -1724,6 +1844,10 @@ export function GiftAllocationsEditor({
         <Plus className="h-4 w-4 mr-1" />
         Add allocation
       </Button>
+      <NewExpenseSummary
+        allocations={allocations}
+        testId="text-gift-new-expense-total"
+      />
       {directExcluded != null ? (
         <p className="text-xs text-muted-foreground" data-testid="text-gift-direct-excluded">
           {formatCurrency(String(directExcluded))} tagged direct — excluded from goal totals.

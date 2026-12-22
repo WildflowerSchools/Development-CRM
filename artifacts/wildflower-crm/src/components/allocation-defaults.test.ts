@@ -1,5 +1,10 @@
 import { describe, it, expect } from "vitest";
-import { pledgeStateFrom, giftStateFrom } from "./allocation-editors";
+import {
+  pledgeStateFrom,
+  giftStateFrom,
+  newExpenseError,
+  newExpenseSummary,
+} from "./allocation-editors";
 import type { PledgeAllocation, GiftAllocation } from "@workspace/api-client-react";
 
 const DEFAULTS = { currentFiscalYearId: "FY2025-26" };
@@ -124,5 +129,26 @@ describe("giftStateFrom — edit allocation preserves saved values", () => {
     const existing = makeGiftAlloc({ intendedUsage: "growth", grantYear: null });
     const state = giftStateFrom(existing, DEFAULTS);
     expect(state.grantYear).toBe("");
+  });
+});
+
+describe("new-expense amount", () => {
+  it("loads the saved amount and keeps 0 apart from blank", () => {
+    expect(giftStateFrom(makeGiftAlloc({ newExpenseAmount: "0.00" })).newExpenseAmount).toBe("0.00");
+    expect(pledgeStateFrom(makePledgeAlloc()).newExpenseAmount).toBe("");
+  });
+
+  it("blocks amounts above the allocation or that aren't amounts", () => {
+    expect(newExpenseError("", "100")).toBeNull();
+    expect(newExpenseError("$1,000", "1,000")).toBeNull();
+    expect(newExpenseError("101", "100")).toMatch(/more than/);
+    expect(newExpenseError("some", "100")).toMatch(/dollar amount/);
+  });
+
+  it("totals noted lines and counts the blank ones", () => {
+    expect(newExpenseSummary([{ newExpenseAmount: null }, {}])).toBeNull();
+    expect(
+      newExpenseSummary([{ newExpenseAmount: "40.00" }, { newExpenseAmount: "0.00" }, {}]),
+    ).toEqual({ total: 40, notNoted: 1 });
   });
 });

@@ -76,6 +76,12 @@ short list. Add a rule here, with its date, when the owner decides one.
   to show a donor's whole relationship.
 - "Exclude government" means excluding CSP direct reimbursements of charter
   spending, which don't count toward goals. Indirect government money counts.
+- **Money for new expenses**: on an opportunity, pledge or gift, staff can note
+  how much of the money must pay for new expenses that aren't in the current
+  forecast. It is a dollar amount on each allocation (blank = nobody has said,
+  0 = none), never more than the allocation's amount, and separate from
+  intended use, restrictions and goal counting. A payment booked against a
+  pledge carries its share. (Dec 22, 2026)
 - Recoding historical allocations is always a separate, careful step.
 - See [`crm-to-accounting-workflow.md`](crm-to-accounting-workflow.md) and
   [`funding-arrivals-current-status.md`](funding-arrivals-current-status.md).

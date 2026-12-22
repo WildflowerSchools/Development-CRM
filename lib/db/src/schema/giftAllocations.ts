@@ -30,6 +30,11 @@ export const giftAllocations = pgTable("gift_allocations", {
     onDelete: "restrict",
   }),
   subAmount: numeric("sub_amount", { precision: 14, scale: 2 }),
+  // How much of subAmount must pay for new expenses that aren't in the current
+  // forecast (cash planning). NULL = nobody has said, 0 = none. Never more than
+  // subAmount; see api-server lib/newExpenseAmount.ts. Independent of intended
+  // usage, restrictions and goal counting.
+  newExpenseAmount: numeric("new_expense_amount", { precision: 14, scale: 2 }),
   // FK to fiscal_years.id (slug, e.g. 'fy2024'). The fiscal year this
   // portion of the gift gets booked to.
   grantYear: text("grant_year").references(() => fiscalYears.id, {

@@ -28,6 +28,7 @@ import {
 } from "../lib/freezeGuard";
 import { pledgeAllocationCodingPreview } from "../lib/revenueCoding";
 import { applyDerivedOppFields } from "../lib/pledgeStage";
+import { assertNewExpenseAmount } from "../lib/newExpenseAmount";
 import { fiscalYearSlugForDate } from "../lib/giftAllocationSeed";
 import { applyActiveGrantTermsToAllocations } from "../lib/grantTerms";
 import { activityCommandResponse, type ChiefCommand } from "../lib/chiefCommand";
@@ -71,6 +72,7 @@ router.get(
 export const createPledgeAllocationCommand: ChiefCommand = async (req, res, origin) => {
     const body = parseOrBadRequest(CreatePledgeAllocationBody, req.body, res);
     if (!body) return;
+    assertNewExpenseAmount(body);
     // Freeze guard: gated by the parent pledge's governing FY.
     const freeze = await resolvePledgeAllocationFreeze(
       body.pledgeOrOpportunityId,
@@ -132,13 +134,14 @@ router.post(
 // NOTE: must be registered BEFORE the /pledge-allocations/:id routes.
 router.post(
   "/pledge-allocations/apply-to-schedule",
-  asyncHandler(async (req, res) => {
+  asyncHandler((req, res) => activityCommandResponse(res, async () => {
     const body = parseOrBadRequest(
       ApplyPledgeAllocationToScheduleBody,
       req.body,
       res,
     );
     if (!body) return;
+    assertNewExpenseAmount(body);
     const { pledgeOrOpportunityId, ...template } = body;
     // Freeze guard: gated by the parent pledge's governing FY.
     const freeze = await resolvePledgeAllocationFreeze(pledgeOrOpportunityId);
@@ -224,12 +227,13 @@ router.post(
     // rollup + win-probability for the parent opportunity/pledge.
     await applyDerivedOppFields(pledgeOrOpportunityId);
     res.status(201).json({ createdCount: created.length, data: created });
-  }),
+  })),
 );
 
 export const replacePledgeAllocationsCommand: ChiefCommand = async (req, res, origin) => {
   const body = parseOrBadRequest(ReplacePledgeAllocationsBody, req.body, res);
   if (!body) return;
+  body.allocations.forEach(assertNewExpenseAmount);
   const freeze = await resolvePledgeAllocationFreeze(body.pledgeOrOpportunityId);
   if (freeze.frozen) return respondFrozen(res, freeze);
   const rows = await db.transaction(async (tx) => {
@@ -271,6 +275,7 @@ export const updatePledgeAllocationCommand: ChiefCommand = async (req, res, orig
       .from(pledgeAllocations)
       .where(eq(pledgeAllocations.id, id));
     if (!existing) return notFound(res, "allocation");
+    assertNewExpenseAmount({ ...existing, ...body });
     // Freeze guard: block if the current OR (when re-pointed) the target pledge's
     // governing FY is audit-closed.
     const freeze = await resolvePledgeAllocationFreeze(
