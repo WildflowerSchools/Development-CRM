@@ -423,6 +423,22 @@ describe.skipIf(!HAS_DB)("calendar event No notes action", () => {
     await db.update(schema.people).set({ archivedAt: null }).where(drizzle.eq(schema.people.id, `${RUN}_matched_person`));
   });
 
+  it("pages meetings without repeats and keeps the total on every page, even past the end", async () => {
+    const path = `/api/calendar-events?search=${encodeURIComponent(RUN)}&limit=2`;
+    const all = await request(`/api/calendar-events?search=${encodeURIComponent(RUN)}&limit=20`);
+    const total = all.json.data.length;
+    expect(all.json.pagination.total).toBe(total);
+    // Every fixture starts at the same moment, so only the tie-break orders them.
+    const seen: string[] = [];
+    for (let page = 1; page <= Math.ceil(total / 2); page++) {
+      const { json } = await request(`${path}&page=${page}`);
+      expect(json.pagination.total).toBe(total);
+      seen.push(...json.data.map((event: { id: string }) => event.id));
+    }
+    expect(seen).toEqual(all.json.data.map((event: { id: string }) => event.id));
+    expect((await request(`${path}&page=99`)).json).toMatchObject({ data: [], pagination: { total } });
+  });
+
   it("cannot dismiss a private event owned by another user", async () => {
     const response = await request(
       `/api/calendar-events/${PRIVATE_EVENT_ID}/no-notes`,

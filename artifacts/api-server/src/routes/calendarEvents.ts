@@ -150,10 +150,18 @@ router.get(
     const q = parseOrBadRequest(ListCalendarEventsQueryParams, req.query, res);
     if (!q) return;
     const { limit, page, offset } = parsePagination(q);
+    const inclusionReviewOnly = parseBoolQuery(req, "inclusionReviewOnly") === true;
+    const crmMatchedOnly = !inclusionReviewOnly && parseBoolQuery(req, "crmMatchedOnly") === true;
+    // Exactly one inclusion rule per request. Each evaluates attendee
+    // eligibility per row, and the other two already imply eventIsActive() or
+    // replace it, so stacking them only repeats the most expensive check.
     const filters: SQL[] = [
       calendarEventVisibleToCaller(user.id),
-      parseBoolQuery(req, "inclusionReviewOnly") === true
-        ? sql`NOT ${meetingManuallyArchivedSql()}` : eventIsActive(),
+      inclusionReviewOnly
+        ? meetingInclusionReviewSql()
+        : crmMatchedOnly
+          ? crmMeetingVisibleSql()
+          : eventIsActive(),
     ];
     if (q.search) {
       const term = `%${q.search}%`;
@@ -203,12 +211,6 @@ router.get(
         ),
       );
     }
-    if (parseBoolQuery(req, "crmMatchedOnly") === true && parseBoolQuery(req, "inclusionReviewOnly") !== true) {
-      filters.push(crmMeetingVisibleSql());
-    }
-    if (parseBoolQuery(req, "inclusionReviewOnly") === true) {
-      filters.push(meetingInclusionReviewSql());
-    }
     if (q.startAfter) {
       filters.push(gte(calendarEvents.startAt, new Date(q.startAfter)));
     }
@@ -224,11 +226,16 @@ router.get(
     // physical key keeps one row per real Google event while preserving every
     // legacy row whose Google id is blank; calendarUserId is the tiebreak.
     const physicalKey = calendarEventPhysicalKeySql();
+    // Pick the page from bare ids first. The response projection runs a dozen
+    // subqueries per row, so it must only ever see the rows being returned.
     const deduped = db
-      .selectDistinctOn([physicalKey], calendarEventSelection(getViewer(req)))
+      .selectDistinctOn([physicalKey], {
+        id: calendarEvents.id,
+        startAt: calendarEvents.startAt,
+      })
       .from(calendarEvents)
       .where(where)
-      .orderBy(physicalKey, calendarEvents.calendarUserId)
+      .orderBy(physicalKey, calendarEvents.calendarUserId, calendarEvents.id)
       .as("deduped");
 
     // Order by the deduped subquery's column, NOT the base table: the outer
@@ -237,17 +244,28 @@ router.get(
     // 500s the endpoint.
     const outerOrderBy =
       q.order === "asc" ? asc(deduped.startAt) : desc(deduped.startAt);
-
-    const [rows, [{ value: total } = { value: 0 }]] = await Promise.all([
-      db
-        .select()
-        .from(deduped)
-        .orderBy(outerOrderBy)
-        .limit(limit)
-        .offset(offset),
-      db.select({ value: count() }).from(deduped),
-    ]);
-    res.json({ data: rows, pagination: { page, limit, total: Number(total) } });
+    const pageRows = await db
+      .select({
+        id: deduped.id,
+        total: sql<number>`count(*) over ()`.mapWith(Number),
+      })
+      .from(deduped)
+      .orderBy(outerOrderBy, asc(deduped.id))
+      .limit(limit)
+      .offset(offset);
+    // The window count travels on the rows, so a page past the end has none.
+    const total = pageRows[0]?.total ?? (offset
+      ? await db.select({ value: count() }).from(deduped).then((r) => Number(r[0]?.value ?? 0))
+      : 0);
+    const ids = pageRows.map((row) => row.id);
+    const byId = new Map((ids.length
+      ? await db
+          .select(calendarEventSelection(getViewer(req)))
+          .from(calendarEvents)
+          .where(inArray(calendarEvents.id, ids))
+      : []).map((row) => [row.id, row]));
+    const rows = ids.flatMap((id) => byId.get(id) ?? []);
+    res.json({ data: rows, pagination: { page, limit, total } });
   }),
 );
 
