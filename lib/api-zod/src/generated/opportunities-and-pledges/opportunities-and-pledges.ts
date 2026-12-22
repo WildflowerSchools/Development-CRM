@@ -325,6 +325,7 @@ export const GetOpportunityOrPledgeResponse = zod.object({
   "id": zod.string(),
   "pledgeOrOpportunityId": zod.string().nullish(),
   "subAmount": zod.string().nullish(),
+  "newExpenseAmount": zod.string().nullish().describe('How much of subAmount must pay for new expenses that aren\'t in the current forecast. Null = nobody has said; 0 = none. Can\'t be more than subAmount.'),
   "grantYear": zod.string().nullish(),
   "entityId": zod.string().nullish(),
   "intendedUsage": zod.union([zod.enum(['gen_ops', 'growth', 'school_startup', 'teacher_training', 'project']),zod.null()]).optional(),
@@ -1665,6 +1666,7 @@ export const RecordSignedPledgeBody = zod.object({
   "allocations": zod.array(zod.object({
   "pledgeOrOpportunityId": zod.string().optional(),
   "subAmount": zod.string().optional(),
+  "newExpenseAmount": zod.string().optional().describe('How much of subAmount must pay for new expenses that aren\'t in the current forecast. Null = nobody has said; 0 = none. Can\'t be more than subAmount.'),
   "grantYear": zod.string().optional(),
   "entityId": zod.string().optional(),
   "intendedUsage": zod.enum(['gen_ops', 'growth', 'school_startup', 'teacher_training', 'project']).optional(),

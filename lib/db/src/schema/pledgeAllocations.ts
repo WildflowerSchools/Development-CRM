@@ -30,6 +30,11 @@ export const pledgeAllocations = pgTable("pledge_allocations", {
     { onDelete: "restrict" },
   ),
   subAmount: numeric("sub_amount", { precision: 14, scale: 2 }),
+  // How much of subAmount must pay for new expenses that aren't in the current
+  // forecast (cash planning). NULL = nobody has said, 0 = none. Never more than
+  // subAmount; see api-server lib/newExpenseAmount.ts. Independent of intended
+  // usage, restrictions and goal counting.
+  newExpenseAmount: numeric("new_expense_amount", { precision: 14, scale: 2 }),
   // FK to fiscal_years.id (slug, e.g. 'fy2024'). Single fiscal year per
   // allocation; multi-year grants get one allocation row per year. All
   // scope (entity / year / region / intended_usage / fundable_project) is

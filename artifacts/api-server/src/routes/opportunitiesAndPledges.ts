@@ -175,6 +175,7 @@ import {
 import { requireFinance } from "../lib/financeGuard";
 import { requireAuth } from "../middlewares/requireAuth";
 import { scalePlannedAmounts } from "../lib/proportionalPlan";
+import { capNewExpenseAmount } from "../lib/newExpenseAmount";
 import { getAppUser } from "../lib/appRequest";
 import {
   asyncHandler,
@@ -1772,6 +1773,7 @@ router.post(
           .select({
             id: pledgeAllocations.id,
             amount: pledgeAllocations.subAmount,
+            newExpenseAmount: pledgeAllocations.newExpenseAmount,
           })
           .from(pledgeAllocations)
           .where(eq(pledgeAllocations.pledgeOrOpportunityId, id)),
@@ -1788,6 +1790,9 @@ router.post(
         lockedOldTarget,
         newTarget,
       );
+      const newExpenseById = new Map(
+        allocations.map((row) => [row.id, row.newExpenseAmount]),
+      );
       const scaledInstallments = scalePlannedAmounts(
         installments,
         lockedOldTarget,
@@ -1797,7 +1802,14 @@ router.post(
         if (allocation.amount == null) continue;
         await tx
           .update(pledgeAllocations)
-          .set({ subAmount: allocation.amount, updatedAt: new Date() })
+          .set({
+            subAmount: allocation.amount,
+            newExpenseAmount: capNewExpenseAmount(
+              newExpenseById.get(allocation.id) ?? null,
+              allocation.amount,
+            ),
+            updatedAt: new Date(),
+          })
           .where(eq(pledgeAllocations.id, allocation.id));
       }
       for (const installment of scaledInstallments) {

@@ -19524,6 +19524,12 @@ components:
         id: { type: string }
         pledgeOrOpportunityId: { type: string, nullable: true }
         subAmount: { type: string, nullable: true }
+        newExpenseAmount:
+          {
+            type: string,
+            nullable: true,
+            description: "How much of subAmount must pay for new expenses that aren't in the current forecast. Null = nobody has said; 0 = none. Can't be more than subAmount.",
+          }
         grantYear: { type: string, nullable: true }
         entityId: { type: string, nullable: true }
         intendedUsage:
@@ -19645,6 +19651,11 @@ components:
       properties:
         pledgeOrOpportunityId: { type: string }
         subAmount: { type: string }
+        newExpenseAmount:
+          {
+            type: string,
+            description: "How much of subAmount must pay for new expenses that aren't in the current forecast. Null = nobody has said; 0 = none. Can't be more than subAmount.",
+          }
         grantYear: { type: string }
         entityId: { type: string }
         intendedUsage: { $ref: "#/components/schemas/IntendedUsage" }
@@ -19676,6 +19687,11 @@ components:
       properties:
         pledgeOrOpportunityId: { type: string }
         subAmount: { type: string }
+        newExpenseAmount:
+          {
+            type: string,
+            description: "How much of subAmount must pay for new expenses that aren't in the current forecast. Null = nobody has said; 0 = none. Can't be more than subAmount.",
+          }
         entityId: { type: string }
         intendedUsage: { $ref: "#/components/schemas/IntendedUsage" }
         fundableProjectId: { type: string }
@@ -19711,6 +19727,12 @@ components:
       properties:
         pledgeOrOpportunityId: { type: string, nullable: true }
         subAmount: { type: string, nullable: true }
+        newExpenseAmount:
+          {
+            type: string,
+            nullable: true,
+            description: "How much of subAmount must pay for new expenses that aren't in the current forecast. Null = nobody has said; 0 = none. Can't be more than subAmount.",
+          }
         grantYear: { type: string, nullable: true }
         entityId: { type: string, nullable: true }
         intendedUsage:
@@ -26895,6 +26917,12 @@ components:
         id: { type: string }
         giftId: { type: string, nullable: true }
         subAmount: { type: string, nullable: true }
+        newExpenseAmount:
+          {
+            type: string,
+            nullable: true,
+            description: "How much of subAmount must pay for new expenses that aren't in the current forecast. Null = nobody has said; 0 = none. Can't be more than subAmount.",
+          }
         grantYear: { type: string, nullable: true }
         entityId: { type: string, nullable: true }
         intendedUsage:
@@ -26980,6 +27008,11 @@ components:
       properties:
         giftId: { type: string }
         subAmount: { type: string }
+        newExpenseAmount:
+          {
+            type: string,
+            description: "How much of subAmount must pay for new expenses that aren't in the current forecast. Null = nobody has said; 0 = none. Can't be more than subAmount.",
+          }
         grantYear: { type: string }
         entityId: { type: string }
         regionalRestrictionType:
@@ -27002,6 +27035,12 @@ components:
       properties:
         giftId: { type: string, nullable: true }
         subAmount: { type: string, nullable: true }
+        newExpenseAmount:
+          {
+            type: string,
+            nullable: true,
+            description: "How much of subAmount must pay for new expenses that aren't in the current forecast. Null = nobody has said; 0 = none. Can't be more than subAmount.",
+          }
         grantYear: { type: string, nullable: true }
         entityId: { type: string, nullable: true }
         regionalRestrictionType:

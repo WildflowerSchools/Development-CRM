@@ -19,6 +19,7 @@ import {
   applyPaymentApplication,
   CLEARED_TIE_FACTS,
 } from "../../lib/paymentApplications";
+import { prorateNewExpenseAmount } from "../../lib/newExpenseAmount";
 import { reconAudit, fmtMoney } from "../../lib/reconciliationAudit";
 import { resolveGiftFreezeById, respondFrozen } from "../../lib/freezeGuard";
 
@@ -334,6 +335,25 @@ router.post(
         const giftIds: string[] = [gift.id];
         const now = new Date();
         const firstAmount = live[0]!.grossAmount!;
+        // Share any noted new-expense amount across the charges. Prorating what
+        // is left each time makes the shares add up exactly.
+        let newExpenseLeft = template.newExpenseAmount;
+        let grossCentsLeft = grossCents;
+        const takeNewExpense = (grossAmount: string) => {
+          const share = prorateNewExpenseAmount(
+            newExpenseLeft,
+            grossAmount,
+            grossCentsLeft / 100,
+          );
+          if (newExpenseLeft != null) {
+            newExpenseLeft = (
+              (toCents(newExpenseLeft) - toCents(share)) /
+              100
+            ).toFixed(2);
+          }
+          grossCentsLeft -= toCents(grossAmount);
+          return share;
+        };
         await tx
           .update(giftsAndPayments)
           .set({
@@ -344,7 +364,11 @@ router.post(
           .where(eq(giftsAndPayments.id, gift.id));
         await tx
           .update(giftAllocations)
-          .set({ subAmount: firstAmount, updatedAt: now })
+          .set({
+            subAmount: firstAmount,
+            newExpenseAmount: takeNewExpense(firstAmount),
+            updatedAt: now,
+          })
           .where(eq(giftAllocations.id, template.id));
 
         for (const charge of live.slice(1)) {
@@ -378,6 +402,7 @@ router.post(
             id: newId(),
             giftId: newGiftId,
             subAmount: charge.grossAmount,
+            newExpenseAmount: takeNewExpense(charge.grossAmount!),
             grantYear: template.grantYear,
             entityId: template.entityId,
             intendedUsage: template.intendedUsage,

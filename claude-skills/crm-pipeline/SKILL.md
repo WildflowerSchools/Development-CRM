@@ -20,6 +20,10 @@ Load crm-basics first.
 4. **Change after finalizing:** single changes (update_pledge_allocation, update_pledge_expected_payment, create_*) must keep totals right. To restructure, use replace_pledge_allocations or replace_pledge_expected_payments with the full new set. A closed fiscal year can't change.
 5. **Undo a commitment recorded by mistake:** revert_to_opportunity is admin-only and needs a stage, projected close date and reason. If the person isn't an admin, say an admin needs to do it.
 
+## Money for new expenses
+
+When someone says part of the money must pay for new expenses that aren't in the current forecast ("$40k of this is for a new hire we haven't budgeted"), set newExpenseAmount on the allocation it belongs to (update_pledge_allocation, create_pledge_allocation, record_signed_pledge, or in the full set for replace_pledge_allocations, which clears it if left out). It is a dollar amount, never more than the allocation's amount. 0 means none; blank means nobody has said, so don't enter 0 as a guess. It doesn't change intended use, restrictions or goals. Payments booked against a pledge carry their share. On a gift already in the CRM, edit the allocation on the gift's page; the connector can't change it.
+
 ## Gifts
 
 "Convert to a gift" or "they're giving $X": record the commitment (steps 1-2). The gift itself is created in reconciliation when the money arrives. Say so.
