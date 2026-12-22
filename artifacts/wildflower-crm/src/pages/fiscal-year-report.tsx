@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { format, parseISO } from "date-fns";
 import { Link, useParams, useSearch, useLocation } from "wouter";
 import { useTableState, sortRows, SortableTH } from "@/lib/table-helpers";
 import {
@@ -138,6 +139,13 @@ export default function FiscalYearReport() {
   const data = reportQ.data;
   const rows = data?.rows ?? [];
   const totals = data?.totals;
+  // Cash due in these months on pledges credited to other fiscal years. The
+  // server keeps it out of the goal totals, so it is shown separately.
+  const otherYearRows = data?.otherYearPledges ?? [];
+  const cashRows = useMemo(
+    () => [...(data?.rows ?? []), ...(data?.otherYearPledges ?? [])],
+    [data],
+  );
 
   const receivedRows = useMemo(
     () => rows.filter((r) => r.bucket === "received"),
@@ -408,6 +416,17 @@ export default function FiscalYearReport() {
             showYear={twoYears}
             period={period}
           />
+          {otherYearRows.length > 0 ? (
+            <CommittedTable
+              rows={otherYearRows}
+              totalAmount={data?.otherYearPledgesTotal.amount ?? null}
+              totalWeighted={data?.otherYearPledgesTotal.weightedAmount ?? null}
+              isLoading={false}
+              showYear
+              period={period}
+              otherYears
+            />
+          ) : null}
           <OpenTable
             rows={openRows}
             totalAsk={totals?.openAsk ?? null}
@@ -417,7 +436,7 @@ export default function FiscalYearReport() {
             period={period}
           />
           <FunderMonthTable
-            rows={rows}
+            rows={cashRows}
             fiscalYear={span}
             period={period}
             exportName={`${years.length > 1 ? years.map((y) => y.fiscalYear.id).join("-") : fyId}-${category === "loan_capital" ? "loans" : "grants"}`}
@@ -594,7 +613,7 @@ function YearCell({ row }: { row: FiscalYearReportRow }) {
       className="whitespace-nowrap"
       data-testid={`fiscal-year-${row.rowId}`}
     >
-      FY {row.fiscalYearId.slice(2)}
+      {row.fiscalYearId ? `FY ${row.fiscalYearId.slice(2)}` : "Not set"}
     </TableCell>
   );
 }
@@ -758,6 +777,10 @@ function ReceivedTable({
   );
 }
 
+/** "2026-05" as "May 2026". */
+const monthLabel = (month: string) =>
+  format(parseISO(`${month}-01`), "MMM yyyy");
+
 function CommittedTable({
   rows,
   totalAmount,
@@ -765,6 +788,7 @@ function CommittedTable({
   isLoading,
   showYear,
   period,
+  otherYears = false,
 }: {
   rows: FiscalYearReportRow[];
   totalAmount: string | null;
@@ -772,11 +796,16 @@ function CommittedTable({
   isLoading: boolean;
   showYear: boolean;
   period: string;
+  /** The rows are due in these months but credited to other fiscal years. */
+  otherYears?: boolean;
 }) {
-  const ts = useTableState("fy-report-committed", {
-    key: "amount",
-    dir: "desc",
-  });
+  const ts = useTableState(
+    otherYears ? "fy-report-other-year-pledges" : "fy-report-committed",
+    {
+      key: "amount",
+      dir: "desc",
+    },
+  );
   const sortedRows = useMemo(
     () =>
       sortRows(
@@ -792,6 +821,7 @@ function CommittedTable({
           opportunity: (r) =>
             (r.opportunityName ?? r.opportunityId ?? "").toLowerCase(),
           ...scopeAccessors,
+          due: (r) => r.monthAmounts[0]?.month ?? null,
           evidence: (r) =>
             r.commitmentEvidenceLevel
               ? EVIDENCE_LEVELS.indexOf(r.commitmentEvidenceLevel)
@@ -810,10 +840,14 @@ function CommittedTable({
     [rows, ts.sort],
   );
   return (
-    <div className="space-y-2" data-testid="report-bucket-committed">
+    <div className="space-y-2" data-testid={otherYears ? "report-other-year-pledges" : "report-bucket-committed"}>
       <BucketHeading
-        title="Unpaid pledges"
-        subtitle="Face value and probability-weighted remainder of commitments not yet fully paid (committed − paid in the same FY), with the evidence behind each."
+        title={otherYears ? "Unpaid pledges from other fiscal years" : "Unpaid pledges"}
+        subtitle={
+          otherYears
+            ? `Payments overdue or due by the end of ${period}, and earlier years' pledges with no payment date. Included in Funders by month but not in the goal totals.`
+            : "Face value and probability-weighted remainder of commitments not yet fully paid (committed − paid in the same FY), with the evidence behind each."
+        }
       />
       <div className="rounded-md border bg-card overflow-x-auto">
         <Table>
@@ -827,6 +861,11 @@ function CommittedTable({
                 Opportunity
               </SortableTH>
               <ScopeHeads {...ts} />
+              {otherYears ? (
+                <SortableTH colKey="due" {...ts}>
+                  Due
+                </SortableTH>
+              ) : null}
               <SortableTH colKey="evidence" {...ts}>
                 Evidence
               </SortableTH>
@@ -840,10 +879,12 @@ function CommittedTable({
                 Win prob
               </SortableTH>
               <SortableTH colKey="amount" align="right" {...ts}>
-                Face-value unpaid pledge
+                {otherYears ? "Amount due" : "Face-value unpaid pledge"}
               </SortableTH>
               <SortableTH colKey="weighted" align="right" {...ts}>
-                Probability-weighted unpaid pledge
+                {otherYears
+                  ? "Probability-weighted amount due"
+                  : "Probability-weighted unpaid pledge"}
               </SortableTH>
             </TableRow>
           </TableHeader>
@@ -887,6 +928,18 @@ function CommittedTable({
                       </Link>
                     </TableCell>
                     <ScopeCells row={r} />
+                    {otherYears ? (
+                      <TableCell
+                        className="whitespace-nowrap"
+                        data-testid={`due-${r.rowId}`}
+                      >
+                        {r.monthAmounts.map((part) => (
+                          <div key={part.month ?? "undated"}>
+                            {part.month ? monthLabel(part.month) : "No date"}
+                          </div>
+                        ))}
+                      </TableCell>
+                    ) : null}
                     <TableCell
                       className="text-muted-foreground"
                       data-testid={`evidence-${r.rowId}`}
@@ -913,16 +966,18 @@ function CommittedTable({
                   </TableRow>
                 ))}
                 <TableRow className="bg-muted/30 font-medium">
-                  <TableCell colSpan={showYear ? 9 : 8}>Total unpaid pledges</TableCell>
+                  <TableCell colSpan={(showYear ? 9 : 8) + (otherYears ? 1 : 0)}>
+                    {otherYears ? "Total due" : "Total unpaid pledges"}
+                  </TableCell>
                   <TableCell
                     className="text-right tabular-nums"
-                    data-testid="row-committed-total"
+                    data-testid={otherYears ? "row-other-year-total" : "row-committed-total"}
                   >
                     {fmt(totalAmount)}
                   </TableCell>
                   <TableCell
                     className="text-right tabular-nums"
-                    data-testid="row-committed-total-weighted"
+                    data-testid={otherYears ? "row-other-year-total-weighted" : "row-committed-total-weighted"}
                   >
                     {fmt(totalWeighted)}
                   </TableCell>
@@ -932,7 +987,7 @@ function CommittedTable({
           </TableBody>
         </Table>
       </div>
-      {!isLoading && sortedRows.length > 0 ? (
+      {!isLoading && !otherYears && sortedRows.length > 0 ? (
         <EvidenceLevelSummary rows={rows} />
       ) : null}
     </div>

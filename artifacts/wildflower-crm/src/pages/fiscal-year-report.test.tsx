@@ -71,6 +71,8 @@ describe("fiscal year report", () => {
       years: [{ fiscalYear: fy2027, totals: {} }],
       category: "revenue",
       totals: {},
+      otherYearPledges: [],
+      otherYearPledgesTotal: { amount: "0.00", weightedAmount: "0.00" },
       rows: [open("a", {}), open("b", { projectedCloseMonthsOut: 2 })],
     };
     container = document.createElement("div");
@@ -145,5 +147,32 @@ describe("fiscal year report", () => {
     expect(months.length).toBe(26); // funder, 24 months, total
     expect(months[24]!.textContent).toContain("Jun 2028");
     expect(text("row-funder-months-total")).toMatch(/\$1,000$/);
+  });
+
+  it("shows pledges due from other years apart from the goal totals", async () => {
+    expect(text("report-other-year-pledges")).toBeUndefined();
+    api.data = {
+      ...(api.data as object),
+      otherYearPledges: [
+        open("d", {
+          rowId: "committed:d:fy2026",
+          bucket: "committed",
+          fiscalYearId: "fy2026",
+          monthAmounts: [
+            { month: "2026-05", amount: "600", weightedAmount: "600" },
+            { month: null, amount: "400", weightedAmount: "400" },
+          ],
+        }),
+      ],
+      otherYearPledgesTotal: { amount: "1000.00", weightedAmount: "1000.00" },
+    };
+    await act(async () => root.render(<FiscalYearReport key="again" />));
+    expect(text("fiscal-year-committed:d:fy2026")).toBe("FY 2026");
+    expect(text("due-committed:d:fy2026")).toBe("May 2026No date");
+    expect(text("row-other-year-total")).toBe("$1,000");
+    expect(text("report-bucket-committed")).not.toContain("Example d");
+    // Two open rows at $500 weighted, plus the $1,000 due.
+    expect(text("row-funder-months-total")).toMatch(/\$2,000$/);
+    expect(text("report-funder-months")).toContain("Before Jul 2026");
   });
 });

@@ -884,7 +884,13 @@ describe.skipIf(!HAS_DB)("allocation-grain forecasting regression", () => {
         both.totals[key],
         both.years.reduce((sum: number, y: any) => sum + Number(y.totals[key]), 0),
       );
-    const bothIds = both.rows.map((row: any) => row.rowId);
+    const bothIds = [...both.rows, ...both.otherYearPledges].map(
+      (row: any) => row.rowId,
+    );
+    expectMoney(
+      both.otherYearPledgesTotal.amount,
+      both.otherYearPledges.reduce((sum: number, row: any) => sum + Number(row.amount), 0),
+    );
     expect(new Set(bothIds).size).toBe(bothIds.length);
     expect(
       both.rows.filter((row: any) => row.fiscalYearId === FY_ID).map((row: any) => row.rowId),

@@ -2953,8 +2953,11 @@ export const CommitmentEvidenceLevel = {
 export interface FiscalYearReportRow {
   /** Stable React key, unique across the report (`<bucket>:<id>`, with `:<fiscalYearId>` appended for the following year's rows). */
   rowId: string;
-  /** The reported fiscal year this row counts toward. */
-  fiscalYearId: string;
+  /**
+     * The fiscal year this row is credited to. Always a reported year for `rows`; another year, or null when none is recorded, for `otherYearPledges`.
+     * @nullable
+     */
+  fiscalYearId: string | null;
   bucket: FiscalYearReportBucket;
   /** received: gift_allocations.sub_amount; committed: per-opp unpaid remainder (pledged − paid-this-FY, clamped ≥ 0); open: pledge_allocations.sub_amount (ask). Numeric string. */
   amount: string;
@@ -3081,6 +3084,11 @@ export interface FiscalYearReportYear {
   totals: FiscalYearReportTotals;
 }
 
+export type FiscalYearReportOtherYearPledgesTotal = {
+  amount: string;
+  weightedAmount: string;
+};
+
 /**
  * The records behind the progress-to-goal bar for one fiscal year + track,
  * or for that year and the following one when `years=2`. `fiscalYear` is
@@ -3089,6 +3097,14 @@ export interface FiscalYearReportYear {
  */
 export interface FiscalYearReport {
   years: FiscalYearReportYear[];
+  /**
+     * Unpaid pledge money credited to a fiscal year outside the report but
+     * due by the end of it: scheduled payments, overdue ones included, and
+     * earlier years' unpaid pledges with no payment date. `amount` is only
+     * the part that is due. Never part of `totals`, which follow the goal.
+     */
+  otherYearPledges: FiscalYearReportRow[];
+  otherYearPledgesTotal: FiscalYearReportOtherYearPledgesTotal;
   fiscalYear: DashboardFiscalYear;
   category: FundraisingCategory;
   totals: FiscalYearReportTotals;

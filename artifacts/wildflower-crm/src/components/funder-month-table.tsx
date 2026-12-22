@@ -85,7 +85,9 @@ export function FunderMonthTable({
           <p className="max-w-3xl text-xs text-muted-foreground">
             Received money by date received, unpaid pledges by expected payment
             date, and open opportunities by expected payment date or, without
-            one, projected close.
+            one, projected close. Includes payments due or overdue on pledges
+            credited to other fiscal years, so it can exceed the goal
+            projection.
           </p>
         </div>
         <div className="flex items-center gap-2">

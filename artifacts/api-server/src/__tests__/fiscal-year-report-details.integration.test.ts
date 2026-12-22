@@ -192,4 +192,33 @@ describe.skipIf(!HAS_DB)("FY report row details", () => {
           (byMonth[String(part.month)] ?? 0) + Number(part.amount);
     expect(byMonth).toEqual({ "2095-10": 30, "2096-04": 50, "2097-05": 120 });
   });
+
+  it("finds money due on a pledge credited to an earlier year", async () => {
+    // Runs after the two-year test: FY 2096 and FY 2097 are each owed 100.
+    const { committedRows } = await forecast.getGoalForecast({
+      fiscalYearId: NEXT_FY_ID,
+      entityIds: [id("entity")],
+    });
+    const due = await details.otherYearPledgesDue(committedRows, {
+      category: "revenue",
+      startDate: "2096-07-01",
+      endDate: "2097-06-30",
+      arrivals: await forecast.getFundingArrivalsByMonth("revenue"),
+      fiscalYearIds: [NEXT_FY_ID],
+      entityIds: [id("entity")],
+      viewer: undefined,
+    });
+    expect(due).toHaveLength(1);
+    expect(due[0]).toMatchObject({
+      rowId: `committed:${id("pledge")}:${FY_ID}`,
+      fiscalYearId: FY_ID,
+      amount: "100",
+      weightedAmount: "90",
+      monthAmounts: [
+        { month: "2095-10", amount: "30", weightedAmount: "27" },
+        { month: "2096-04", amount: "50", weightedAmount: "45" },
+        { month: "2097-05", amount: "20", weightedAmount: "18" },
+      ],
+    });
+  });
 });

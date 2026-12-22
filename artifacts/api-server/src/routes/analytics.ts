@@ -32,7 +32,7 @@ import {
   getGoalForecast,
   getFundingArrivalsByMonth,
 } from "../lib/goalForecast";
-import { fiscalYearReportDetails } from "../lib/fiscalYearReportDetails";
+import { fiscalYearReportDetails, otherYearPledgesDue } from "../lib/fiscalYearReportDetails";
 
 // Person display name — the canonical chain shared with the rest of the
 // API (see lib/personNameSql.ts).
@@ -132,6 +132,9 @@ function isFundraisingCategory(v: unknown): v is FundraisingCategory {
 
 // Preserve the public FY-report currency scale without converting/rounding the
 // shared model's arbitrary-precision decimal strings.
+const sumMoney = (values: string[]) =>
+  values.reduce((sum, value) => sum + Number(value), 0).toFixed(2);
+
 function currencyScale(value: string | null): string | null {
   if (value == null) return null;
   const dot = value.indexOf(".");
@@ -634,9 +637,23 @@ router.get(
       };
     }));
     const sharedRows = reportYears.flatMap((year) => year.rows);
+    const span = {
+      category,
+      startDate: reportYears[0]!.fiscalYear.startDate,
+      endDate: reportYears[reportYears.length - 1]!.fiscalYear.endDate,
+      arrivals: await getFundingArrivalsByMonth(category),
+    };
+    // Cash due in the report's months on pledges credited to other years. It
+    // stays out of `rows` and `totals`, which reconcile to the goal.
+    const otherYearRows = await otherYearPledgesDue(sharedRows, {
+      ...span,
+      fiscalYearIds: reportYears.map((year) => year.fiscalYear.id),
+      entityIds,
+      viewer: getViewer(req),
+    });
     // Committed rows carry the evidence level behind each commitment, so the
     // report can show how strong the evidence is for each unpaid commitment.
-    const committedIds = [...new Set(sharedRows.flatMap((row) =>
+    const committedIds = [...new Set([...sharedRows, ...otherYearRows].flatMap((row) =>
       row.bucket === "committed" && row.opportunityId ? [row.opportunityId] : []))];
     const levelById = new Map<string, string | null>();
     if (committedIds.length) {
@@ -646,11 +663,7 @@ router.get(
         .where(inArray(opportunitiesAndPledges.id, committedIds));
       for (const row of found) levelById.set(row.id, row.level);
     }
-    const details = await fiscalYearReportDetails(sharedRows, {
-      category,
-      startDate: reportYears[0]!.fiscalYear.startDate,
-      endDate: reportYears[reportYears.length - 1]!.fiscalYear.endDate,
-    });
+    const details = await fiscalYearReportDetails(sharedRows, span);
     const reportRows = sharedRows.map(({ allocationIds: _allocationIds, ...row }) => ({
       ...row,
       ...details.get(row.rowId),
@@ -663,6 +676,14 @@ router.get(
       totals: combineForecastMetrics(reportYears.map((year) => year.totals)),
       years: reportYears.map(({ fiscalYear, totals }) => ({ fiscalYear, totals })),
       rows: reportRows,
+      otherYearPledges: otherYearRows.map(({ allocationIds: _allocationIds, ...row }) => ({
+        ...row,
+        commitmentEvidenceLevel: levelById.get(row.opportunityId ?? "") ?? null,
+      })),
+      otherYearPledgesTotal: {
+        amount: sumMoney(otherYearRows.map((row) => row.amount)),
+        weightedAmount: sumMoney(otherYearRows.map((row) => row.weightedAmount)),
+      },
     });
   }),
 );

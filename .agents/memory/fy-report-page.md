@@ -46,5 +46,10 @@ in lockstep.
   `fiscalYearId`, and the second year's `rowId` ends in `:<fyId>` because one
   pledge can be unpaid in both years. Both years' rows go through
   `fiscalYearReportDetails` together so they share one payment plan over 24
-  months. Rows are chosen by the fiscal year they are credited to, not by
-  payment date.
+  months.
+- `rows` are chosen by credited fiscal year. `otherYearPledges` (owner's rule:
+  unpaid pledge money that should be paid must show) adds pledges credited to
+  other years: installments overdue or due by the report's end, plus earlier
+  years' unpaid money with no date. They get their own table and join Funders by
+  month, but never the goal totals. The report's own rows use the payment plan
+  first (`placeOtherYearDue`), so money isn't counted twice.

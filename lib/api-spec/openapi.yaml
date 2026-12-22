@@ -17117,7 +17117,8 @@ components:
         fiscalYearId:
           {
             type: string,
-            description: "The reported fiscal year this row counts toward.",
+            nullable: true,
+            description: "The fiscal year this row is credited to. Always a reported year for `rows`; another year, or null when none is recorded, for `otherYearPledges`.",
           }
         bucket: { $ref: "#/components/schemas/FiscalYearReportBucket" }
         amount:
@@ -17281,7 +17282,7 @@ components:
         totals: { $ref: "#/components/schemas/FiscalYearReportTotals" }
     FiscalYearReport:
       type: object
-      required: [fiscalYear, category, totals, years, rows]
+      required: [fiscalYear, category, totals, years, rows, otherYearPledges, otherYearPledgesTotal]
       description: |
         The records behind the progress-to-goal bar for one fiscal year + track,
         or for that year and the following one when `years=2`. `fiscalYear` is
@@ -17291,6 +17292,20 @@ components:
         years:
           type: array
           items: { $ref: "#/components/schemas/FiscalYearReportYear" }
+        otherYearPledges:
+          type: array
+          items: { $ref: "#/components/schemas/FiscalYearReportRow" }
+          description: |
+            Unpaid pledge money credited to a fiscal year outside the report but
+            due by the end of it: scheduled payments, overdue ones included, and
+            earlier years' unpaid pledges with no payment date. `amount` is only
+            the part that is due. Never part of `totals`, which follow the goal.
+        otherYearPledgesTotal:
+          type: object
+          required: [amount, weightedAmount]
+          properties:
+            amount: { type: string }
+            weightedAmount: { type: string }
         fiscalYear: { $ref: "#/components/schemas/DashboardFiscalYear" }
         category: { $ref: "#/components/schemas/FundraisingCategory" }
         totals: { $ref: "#/components/schemas/FiscalYearReportTotals" }
