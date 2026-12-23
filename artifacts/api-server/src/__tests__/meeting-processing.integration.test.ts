@@ -24,6 +24,11 @@ vi.mock("@workspace/integrations-anthropic-ai", () => ({
   }) } },
   withRateLimitRetry: (fn: () => unknown) => fn(),
 }));
+// The real deadline is minutes long; the stalled case only needs it to fire.
+vi.mock("../lib/meetingAI", async (original) => ({
+  ...(await original<typeof import("../lib/meetingAI")>()),
+  PROCESS_NOTES_TIMEOUT_MS: 5_000,
+}));
 const prefix = `meeting-process-${process.pid}`;
 const ownerId = `${prefix}-owner`, otherId = `${prefix}-other`, personId = `${prefix}-person`, noteId = `${prefix}-note`, eventId = `${prefix}-event`;
 let base = "", server: Server;
@@ -141,7 +146,7 @@ describe("meeting proposal application and ownership", () => {
         expect(response.status).toBe(scenario === "malformed-then-success" ? 200 : 503);
         if (response.status === 503) expect(response.body.error).toBe("Meeting processing is unavailable. Your unsaved notes are unchanged; try again.");
         expect(calls).toBe(scenario === "auth-401" || scenario === "stalled" ? 1 : 2);
-        if (scenario === "stalled") expect(Date.now() - startedAt).toBeLessThan(29_000);
+        if (scenario === "stalled") expect(Date.now() - startedAt).toBeLessThan(9_000);
         expect((await db.select().from(meetingNotes).where(eq(meetingNotes.id, noteId)))[0].manualNotes).toBe("Original notes");
         expect((await fetch(`${base}/probe`, { signal: AbortSignal.timeout(2_000) })).status).toBe(200);
       } finally {

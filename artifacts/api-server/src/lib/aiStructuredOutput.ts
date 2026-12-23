@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { logger } from "./logger";
-import { withMeetingAI } from "./meetingAI";
+import { MEETING_AI_TIMEOUT_MS, withMeetingAI } from "./meetingAI";
 import { AIOutputError, aiFailureFields, type AIStage } from "./aiDiagnostics";
 
 export function parseAIJSON<T>(text: string, schema: z.ZodType<T>): T {
@@ -17,13 +17,14 @@ export function parseAIJSON<T>(text: string, schema: z.ZodType<T>): T {
 
 type AIReply = { content: Array<{ type: string; text?: string }>; stop_reason?: string | null };
 
-/** Both attempts, provider retries and queueing share ONE 25s budget. No DB work
+/** Both attempts, provider retries and queueing share ONE budget (25s by default). No DB work
  * may run in request/parse. Auth failures aren't retried; invalid output is. */
 export function validatedAIReply<T>(
   operation: string,
   request: (signal: AbortSignal, attempt: number) => Promise<AIReply>,
   parse: (text: string) => T,
   requestId?: string | number,
+  timeoutMs = MEETING_AI_TIMEOUT_MS,
 ): Promise<T> {
   const diagnostics = { requestId, attempt: 1 };
   return withMeetingAI(operation, async signal => {
@@ -53,5 +54,5 @@ export function validatedAIReply<T>(
       }
     }
     throw new AIOutputError("response_parse");
-  }, diagnostics);
+  }, diagnostics, timeoutMs);
 }
