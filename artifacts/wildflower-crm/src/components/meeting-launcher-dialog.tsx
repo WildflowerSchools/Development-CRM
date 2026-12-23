@@ -52,6 +52,7 @@ export function MeetingLauncherDialog() {
   const params = {
     search: search.trim() || undefined,
     order: "desc" as const,
+    skipTotal: true,
     limit: 100,
   };
   const meetings = useListCalendarEvents(params, {

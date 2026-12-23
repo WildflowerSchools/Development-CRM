@@ -31,6 +31,7 @@ export const ListCalendarEventsQueryParams = zod.object({
   "startAfter": zod.iso.datetime({"offset":true}).optional().describe('Only events with startAt >= this timestamp.'),
   "startBefore": zod.iso.datetime({"offset":true}).optional().describe('Only events with startAt < this timestamp.'),
   "order": zod.enum(['asc', 'desc']).default(listCalendarEventsQueryOrderDefault).describe('Sort by startAt. Default desc (most recent first).'),
+  "skipTotal": zod.coerce.boolean().optional().describe('Read only as many rows as the page needs. `pagination.total` is exact when the list ends on this page; otherwise it is a minimum and `totalIsMinimum` is true.'),
   "limit": zod.coerce.number().int().min(listCalendarEventsQueryLimitMin).max(listCalendarEventsQueryLimitMax).default(listCalendarEventsQueryLimitDefault),
   "page": zod.coerce.number().int().min(listCalendarEventsQueryPageMin).default(listCalendarEventsQueryPageDefault)
 })
@@ -83,7 +84,8 @@ export const ListCalendarEventsResponse = zod.object({
   "pagination": zod.object({
   "page": zod.int(),
   "limit": zod.int(),
-  "total": zod.int()
+  "total": zod.int(),
+  "totalIsMinimum": zod.boolean().optional().describe('True when skipTotal stopped counting: at least `total` rows match.')
 })
 })
 

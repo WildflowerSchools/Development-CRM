@@ -82,6 +82,8 @@ export const calendarEvents = pgTable(
       t.gcalEventId,
     ),
     index("calendar_events_user_start_idx").on(t.calendarUserId, t.startAt),
+    index("calendar_events_start_at_id_idx").on(t.startAt, t.id),
+    index("calendar_events_gcal_event_id_trimmed_idx").on(sql`btrim(${t.gcalEventId})`),
     index("calendar_events_matched_person_ids_idx")
       .using("gin", t.matchedPersonIds)
       .where(sql`${t.matchedPersonIds} is not null`),

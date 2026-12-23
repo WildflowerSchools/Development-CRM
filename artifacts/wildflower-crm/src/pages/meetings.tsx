@@ -318,6 +318,7 @@ export default function MeetingsPage() {
     calendarUserId: ownerId === "all" ? undefined : ownerId,
     excludeNotesNotNeeded: true,
     crmMatchedOnly: true,
+    skipTotal: true,
     limit: 500,
   };
   const future = useListCalendarEvents(

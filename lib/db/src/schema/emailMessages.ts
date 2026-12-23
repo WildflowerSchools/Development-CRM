@@ -95,6 +95,8 @@ export const emailMessages = pgTable(
     ),
     index("email_messages_thread_idx").on(t.gmailThreadId),
     index("email_messages_mailbox_sent_at_idx").on(t.mailboxUserId, t.sentAt),
+    index("email_messages_sent_at_id_idx").on(t.sentAt.desc().nullsFirst(), t.id),
+    index("email_messages_gmail_message_id_idx").on(t.gmailMessageId),
     index("email_messages_matched_person_ids_idx")
       .using("gin", t.matchedPersonIds)
       .where(sql`${t.matchedPersonIds} is not null`),

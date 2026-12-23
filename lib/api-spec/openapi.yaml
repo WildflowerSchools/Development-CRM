@@ -7555,6 +7555,7 @@ paths:
             schema: { type: boolean },
             description: "Show only messages with at least one active CRM match. A matched person must also pass the message-date sync-suppression and staff-default rules. Used by the global activity feed; record scopes are unchanged.",
           }
+        - { $ref: "#/components/parameters/SkipTotal" }
         - { $ref: "#/components/parameters/Limit" }
         - { $ref: "#/components/parameters/Page" }
       responses:
@@ -7870,6 +7871,7 @@ paths:
             schema: { type: string, enum: [asc, desc], default: desc },
             description: "Sort by startAt. Default desc (most recent first).",
           }
+        - { $ref: "#/components/parameters/SkipTotal" }
         - { $ref: "#/components/parameters/Limit" }
         - { $ref: "#/components/parameters/Page" }
       responses:
@@ -14257,6 +14259,11 @@ paths:
           description: Admin role required.
 components:
   parameters:
+    SkipTotal:
+      name: skipTotal
+      in: query
+      schema: { type: boolean }
+      description: "Read only as many rows as the page needs. `pagination.total` is exact when the list ends on this page; otherwise it is a minimum and `totalIsMinimum` is true."
     Limit:
       {
         name: limit,
@@ -14940,6 +14947,16 @@ components:
         page: { type: integer }
         limit: { type: integer }
         total: { type: integer }
+    LongListPagination:
+      type: object
+      required: [page, limit, total]
+      properties:
+        page: { type: integer }
+        limit: { type: integer }
+        total: { type: integer }
+        totalIsMinimum:
+          type: boolean
+          description: "True when skipTotal stopped counting: at least `total` rows match."
 
     EnrichmentSuggestedValue:
       type: object
@@ -27604,7 +27621,7 @@ components:
       properties:
         data:
           { type: array, items: { $ref: "#/components/schemas/EmailMessage" } }
-        pagination: { $ref: "#/components/schemas/Pagination" }
+        pagination: { $ref: "#/components/schemas/LongListPagination" }
     UpdateEmailMessagePrivacyBody:
       type: object
       required: [isPrivate]
@@ -27746,7 +27763,7 @@ components:
       properties:
         data:
           { type: array, items: { $ref: "#/components/schemas/CalendarEvent" } }
-        pagination: { $ref: "#/components/schemas/Pagination" }
+        pagination: { $ref: "#/components/schemas/LongListPagination" }
     UpdateCalendarEventPrivacyBody:
       type: object
       required: [isPrivate]

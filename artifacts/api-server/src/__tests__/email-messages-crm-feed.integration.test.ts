@@ -205,6 +205,13 @@ describe("GET /email-messages crmMatchedOnly", () => {
         const result = await list(`${scope}&page=${page}`);
         expect(result.data.map((row) => row.id)).toEqual(ids);
         expect(result.pagination.total).toBe(2);
+        // skipTotal returns the same rows, and stops counting after the page.
+        const quick = await list(`${scope}&page=${page}&skipTotal=true`);
+        expect(quick.data.map((row) => row.id)).toEqual(ids);
+        expect(quick.pagination).toMatchObject({
+          total: 2,
+          totalIsMinimum: page === 1,
+        });
       }
     } finally {
       await db.delete(emailMessages).where(inArray(emailMessages.id, [older.id, copy.id]));

@@ -388,16 +388,20 @@ export function UnifiedActivityFeed({
       queryKey: getListInteractionsQueryKey(relParams),
     },
   });
-  const emails = useListEmailMessages(relParams, {
+  // The global email and calendar lists are too long to count on every load.
+  const longListParams = global
+    ? { ...relParams, skipTotal: true }
+    : relParams;
+  const emails = useListEmailMessages(longListParams, {
     query: {
       enabled: relationScoped,
-      queryKey: getListEmailMessagesQueryKey(relParams),
+      queryKey: getListEmailMessagesQueryKey(longListParams),
     },
   });
-  const cals = useListCalendarEvents(relParams, {
+  const cals = useListCalendarEvents(longListParams, {
     query: {
       enabled: relationScoped,
-      queryKey: getListCalendarEventsQueryKey(relParams),
+      queryKey: getListCalendarEventsQueryKey(longListParams),
     },
   });
   const meetings = useListMeetingNotes(relParams, {
@@ -746,6 +750,14 @@ export function UnifiedActivityFeed({
     return (Object.keys(counts) as Source[]).some((k) => overCap(counts[k]));
   })();
 
+  // Long lists stop counting one past the page, so show those as "50+".
+  const uncounted = new Set<Source | "all">();
+  if (relationScoped && emails.data?.pagination.totalIsMinimum) uncounted.add("email");
+  if (relationScoped && cals.data?.pagination.totalIsMinimum) uncounted.add("calendar");
+  if (uncounted.size) uncounted.add("all");
+  const countLabel = (chip: { key: Source | "all"; count: number }) =>
+    uncounted.has(chip.key) ? `${chip.count - 1}+` : String(chip.count);
+
   const chips: { key: Source | "all"; label: string; count: number }[] = [
     { key: "all", label: "All", count: totalAll },
     { key: "note", label: SOURCE_LABEL.note, count: counts.note },
@@ -913,7 +925,7 @@ export function UnifiedActivityFeed({
                 >
                   <span>{c.label}</span>
                   <span className="rounded-full bg-muted px-1.5 text-[10px] tabular-nums">
-                    {c.count}
+                    {countLabel(c)}
                   </span>
                 </Link>
               );
@@ -941,7 +953,7 @@ export function UnifiedActivityFeed({
                     isActive ? "bg-primary-foreground/20" : "bg-muted",
                   )}
                 >
-                  {c.count}
+                  {countLabel(c)}
                 </span>
               </button>
             );

@@ -244,6 +244,12 @@ connections turn Postgres JIT off: compiling the calendar-event list queries too
 `GET /calendar-events` picks the page's event ids first and only then loads the full
 projection for those rows, on one connection at a time. Apply exactly one meeting
 inclusion rule per request; each one checks attendees for every candidate row.
+With `skipTotal`, it and `GET /email-messages` read rows in date order only until the
+page is full (`lib/newestPage.ts`), so the rule runs for the rows shown rather than
+the whole table; the total is then a minimum. Use it for any list that does not
+need an exact count. The rule looks up a meeting's other calendar copies by
+`btrim(gcal_event_id)`; without that index one unfiltered list took over three
+minutes in production.
 
 The workspace keeps server error text below the notes after the pending button
 resets. Unsaved sources and existing proposals remain intact. Optional dictation

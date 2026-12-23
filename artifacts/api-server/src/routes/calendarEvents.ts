@@ -44,6 +44,7 @@ import {
   parseOrBadRequest,
   parsePagination,
 } from "../lib/helpers";
+import { readPageInOrder } from "../lib/newestPage";
 import { recordAudit } from "../lib/audit";
 import { organizationActivityArrayScope } from "../lib/organizationActivityScope";
 import { matchTranscriptAttendance, transcriptSpeakers } from "../lib/meetingAttendance";
@@ -228,36 +229,59 @@ router.get(
     const physicalKey = calendarEventPhysicalKeySql();
     // Pick the page from bare ids first. The response projection runs a dozen
     // subqueries per row, so it must only ever see the rows being returned.
-    const deduped = db
-      .selectDistinctOn([physicalKey], {
-        id: calendarEvents.id,
-        startAt: calendarEvents.startAt,
-      })
-      .from(calendarEvents)
-      .where(where)
-      .orderBy(physicalKey, calendarEvents.calendarUserId, calendarEvents.id)
-      .as("deduped");
+    let ids: string[];
+    let total: number;
+    let totalIsMinimum: boolean | undefined;
+    if (parseBoolQuery(req, "skipTotal") === true) {
+      const inOrder = q.order === "asc" ? asc : desc;
+      ({ ids, total, totalIsMinimum } = await readPageInOrder({
+        offset,
+        limit,
+        candidates: (skip, take) => db
+          .select({ id: calendarEvents.id, key: physicalKey })
+          .from(calendarEvents)
+          .where(where)
+          .orderBy(inOrder(calendarEvents.startAt), asc(calendarEvents.id))
+          .limit(take)
+          .offset(skip),
+        canonicalIds: async (keys) => (await db
+          .selectDistinctOn([physicalKey], { id: calendarEvents.id })
+          .from(calendarEvents)
+          .where(and(inArray(physicalKey, keys), where))
+          .orderBy(physicalKey, calendarEvents.calendarUserId, calendarEvents.id)).map((row) => row.id),
+      }));
+    } else {
+      const deduped = db
+        .selectDistinctOn([physicalKey], {
+          id: calendarEvents.id,
+          startAt: calendarEvents.startAt,
+        })
+        .from(calendarEvents)
+        .where(where)
+        .orderBy(physicalKey, calendarEvents.calendarUserId, calendarEvents.id)
+        .as("deduped");
 
-    // Order by the deduped subquery's column, NOT the base table: the outer
-    // query's FROM clause is `deduped`, so referencing `calendar_events.*`
-    // here raises "missing FROM-clause entry for table calendar_events" and
-    // 500s the endpoint.
-    const outerOrderBy =
-      q.order === "asc" ? asc(deduped.startAt) : desc(deduped.startAt);
-    const pageRows = await db
-      .select({
-        id: deduped.id,
-        total: sql<number>`count(*) over ()`.mapWith(Number),
-      })
-      .from(deduped)
-      .orderBy(outerOrderBy, asc(deduped.id))
-      .limit(limit)
-      .offset(offset);
-    // The window count travels on the rows, so a page past the end has none.
-    const total = pageRows[0]?.total ?? (offset
-      ? await db.select({ value: count() }).from(deduped).then((r) => Number(r[0]?.value ?? 0))
-      : 0);
-    const ids = pageRows.map((row) => row.id);
+      // Order by the deduped subquery's column, NOT the base table: the outer
+      // query's FROM clause is `deduped`, so referencing `calendar_events.*`
+      // here raises "missing FROM-clause entry for table calendar_events" and
+      // 500s the endpoint.
+      const outerOrderBy =
+        q.order === "asc" ? asc(deduped.startAt) : desc(deduped.startAt);
+      const pageRows = await db
+        .select({
+          id: deduped.id,
+          total: sql<number>`count(*) over ()`.mapWith(Number),
+        })
+        .from(deduped)
+        .orderBy(outerOrderBy, asc(deduped.id))
+        .limit(limit)
+        .offset(offset);
+      // The window count travels on the rows, so a page past the end has none.
+      total = pageRows[0]?.total ?? (offset
+        ? await db.select({ value: count() }).from(deduped).then((r) => Number(r[0]?.value ?? 0))
+        : 0);
+      ids = pageRows.map((row) => row.id);
+    }
     const byId = new Map((ids.length
       ? await db
           .select(calendarEventSelection(getViewer(req)))
@@ -265,7 +289,7 @@ router.get(
           .where(inArray(calendarEvents.id, ids))
       : []).map((row) => [row.id, row]));
     const rows = ids.flatMap((id) => byId.get(id) ?? []);
-    res.json({ data: rows, pagination: { page, limit, total } });
+    res.json({ data: rows, pagination: { page, limit, total, totalIsMinimum } });
   }),
 );
 
