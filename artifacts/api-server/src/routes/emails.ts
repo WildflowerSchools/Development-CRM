@@ -20,7 +20,7 @@ import {
   paramId,
 } from "../lib/helpers";
 import { invalidateStaffDefaultSuppressionCache } from "../lib/emailMatcher";
-import { queueContactHistoryBackfill } from "../lib/contactHistoryBackfill";
+import { enqueueContactHistoryImports, wakeContactHistoryImports } from "../lib/contactHistoryBackfill";
 
 const router: IRouter = Router();
 router.use(requireAuth);
@@ -175,6 +175,7 @@ export async function createEmailCommand(req:Request,res:Response,origin:Mutatio
           )) {
             await tx.execute(query);
           }
+          await enqueueContactHistoryImports(tx, created.email);
         }
         await auditActivityMutation(tx,req,origin,"email",undefined,created);
         return created;
@@ -183,12 +184,7 @@ export async function createEmailCommand(req:Request,res:Response,origin:Mutatio
       // suppression set (an internal-domain address makes them staff). Bust
       // the cache only after the transaction commits.
       invalidateStaffDefaultSuppressionCache();
-      if (row.personId && row.email) {
-        queueContactHistoryBackfill({
-          personId: row.personId,
-          emailAddress: row.email,
-        });
-      }
+      wakeContactHistoryImports();
       res.status(201).json(row);
     } catch (err) {
       if (isUniqueViolation(err)) {
@@ -238,6 +234,7 @@ export async function updateEmailCommand(req:Request,res:Response,origin:Mutatio
             )) {
               await tx.execute(query);
             }
+            await enqueueContactHistoryImports(tx, updated.email);
           }
         }
         await auditActivityMutation(tx,req,origin,"email",previous,updated);
@@ -245,17 +242,7 @@ export async function updateEmailCommand(req:Request,res:Response,origin:Mutatio
       });
       if (!row) return notFound(res, "email");
       invalidateStaffDefaultSuppressionCache();
-      const historyChanged =
-        !!row.personId &&
-        (previous?.personId !== row.personId ||
-          previous?.email.trim().toLowerCase() !==
-            row.email.trim().toLowerCase());
-      if (historyChanged && row.personId) {
-        queueContactHistoryBackfill({
-          personId: row.personId,
-          emailAddress: row.email,
-        });
-      }
+      wakeContactHistoryImports();
       res.json(row);
     } catch (err) {
       if (isUniqueViolation(err)) {

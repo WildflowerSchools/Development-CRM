@@ -24,7 +24,7 @@ import {
   invalidateStaffDefaultSuppressionCache,
   loadInternalDomains,
 } from "../lib/emailMatcher";
-import { queueContactHistoryBackfill } from "../lib/contactHistoryBackfill";
+import { enqueueContactHistoryImports, wakeContactHistoryImports } from "../lib/contactHistoryBackfill";
 
 /**
  * "People you've been emailing who aren't in the CRM yet" dashboard
@@ -448,6 +448,8 @@ router.post(
             )
         `);
 
+        await enqueueContactHistoryImports(tx, emailAddress);
+
         if (body.proposalId) {
           await tx
             .update(emailProposals)
@@ -467,10 +469,7 @@ router.post(
         return { personId, emailId, proposalId: body.proposalId ?? null };
       });
       invalidateStaffDefaultSuppressionCache();
-      queueContactHistoryBackfill({
-        personId: result.personId,
-        emailAddress,
-      });
+      wakeContactHistoryImports();
       res.json(result);
     } catch (error) {
       const status = (error as { statusCode?: number }).statusCode;

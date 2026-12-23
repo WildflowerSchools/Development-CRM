@@ -223,11 +223,12 @@ uses the same per-user source locks as normal sync, so it waits behind an active
 sync instead of racing it.
 
 Rebuilds run one at a time, in the order the addresses were added: one connected
-account after another, Gmail then Calendar. Adding many addresses in a row
-therefore builds a queue instead of overloading the app, and the last person's
-older history can take a while to appear. If one mailbox or calendar fails, the
-rest still run. The queue lives in the API process's memory, so a restart or a
-publish drops the rebuilds that have not finished.
+account after another, Gmail and Calendar in turn. Adding many addresses in a
+row therefore builds a queue instead of overloading the app, and the last
+person's older history can take a while to appear. The queue is the
+`contact_history_imports` table, written together with the address, so a restart
+or a publish does not lose it: the next API instance carries on. A failed import
+is retried with growing delays, up to eight attempts, while the others run.
 
 The inbox sync and the Email Tracking action queue intentionally have
 different thresholds. Gmail excludes Spam and Trash before sync. Other
