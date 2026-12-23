@@ -15,6 +15,7 @@ import {
   extractMessageParts,
   getHeader,
   parseAddressHeader,
+  GmailNotFoundError,
   type GmailMessage,
 } from "./gmail";
 import {
@@ -359,6 +360,9 @@ export async function backfillEmailAddressForUser(
             });
             report.bounceMessages++;
           } catch (err) {
+            // Deleted from Gmail since it was skipped. Retrying can't bring it
+            // back, so it must not fail the import.
+            if (err instanceof GmailNotFoundError) continue;
             report.errors++;
             logger.warn(
               {
