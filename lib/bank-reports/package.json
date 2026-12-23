@@ -8,7 +8,7 @@
   },
   "dependencies": {
     "@workspace/coding-forms": "workspace:*",
-    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.2/xlsx-0.20.2.tgz"
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
   },
   "devDependencies": {
     "@types/node": "catalog:"

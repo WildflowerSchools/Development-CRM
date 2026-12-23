@@ -21,7 +21,7 @@
     "@workspace/bank-reports": "workspace:*",
     "@workspace/coding-forms": "workspace:*",
     "@workspace/db": "workspace:*",
-    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.2/xlsx-0.20.2.tgz"
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
   },
   "devDependencies": {
     "@types/node": "catalog:",
