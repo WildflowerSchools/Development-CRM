@@ -159,7 +159,7 @@ router.get(
     const visibleWhere = includeHidden ? relevanceWhere : qualityWhere;
     const [
       rows,
-      [{ value: total } = { value: 0 }],
+      [{ value: relevanceTotal } = { value: 0 }],
       [{ value: baseTotal } = { value: 0 }],
       [{ value: qualityTotal } = { value: 0 }],
     ] = await Promise.all([
@@ -170,10 +170,14 @@ router.get(
         .orderBy(desc(mediaMentions.publicationDate), desc(mediaMentions.createdAt))
         .limit(limit)
         .offset(offset),
-      db.select({ value: count() }).from(mediaMentions).where(visibleWhere),
+      // The duplicate check runs per stored mention, so count it only once.
+      includeHidden
+        ? db.select({ value: count() }).from(mediaMentions).where(relevanceWhere)
+        : [],
       db.select({ value: count() }).from(mediaMentions).where(baseWhere),
       db.select({ value: count() }).from(mediaMentions).where(qualityWhere),
     ]);
+    const total = includeHidden ? relevanceTotal : qualityTotal;
     res.json({
       data: rows.map(mediaMentionResponse),
       pagination: { page, limit, total: Number(total) },
