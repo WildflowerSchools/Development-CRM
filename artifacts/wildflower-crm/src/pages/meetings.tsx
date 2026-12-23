@@ -297,11 +297,16 @@ function MeetingRow({
   );
 }
 
+const FUTURE_PAGE = 50;
+const FUTURE_MAX = 500;
+
 export default function MeetingsPage() {
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const [tab, setTab] = useState("history");
   const [reviewPage, setReviewPage] = useState(1);
+  // Weekly series run years ahead, so load the nearest meetings first.
+  const [futureLimit, setFutureLimit] = useState(FUTURE_PAGE);
   const [search, setSearch] = useState("");
   const { data: viewer } = useGetCurrentUser();
   const [ownerId, setOwnerId] = useBrowserPreference(
@@ -321,18 +326,21 @@ export default function MeetingsPage() {
     skipTotal: true,
     limit: 500,
   };
-  const future = useListCalendarEvents(
-    { ...shared, startAfter: nowIso, order: "asc" },
-    {
-      query: {
-        queryKey: getListCalendarEventsQueryKey({
-          ...shared,
-          startAfter: nowIso,
-          order: "asc",
-        }),
-      },
+  const futureParams = {
+    ...shared,
+    limit: futureLimit,
+    startAfter: nowIso,
+    order: "asc" as const,
+  };
+  const future = useListCalendarEvents(futureParams, {
+    query: {
+      queryKey: getListCalendarEventsQueryKey(futureParams),
+      // Keep the list on screen while "Show more" loads.
+      placeholderData: (previous) =>
+        futureLimit > FUTURE_PAGE ? previous : undefined,
     },
-  );
+  });
+  const moreFuture = future.data?.pagination.totalIsMinimum === true;
   const history = useListCalendarEvents(
     {
       ...shared,
@@ -423,7 +431,7 @@ export default function MeetingsPage() {
               Upcoming
             </div>
             <div className="mt-1 text-2xl font-semibold">
-              {future.data ? futureRows.length : "—"}
+              {future.data ? `${futureRows.length}${moreFuture ? "+" : ""}` : "—"}
             </div>
           </CardContent>
         </Card>
@@ -452,11 +460,17 @@ export default function MeetingsPage() {
       <div className="flex flex-wrap gap-2">
         <Input
           value={search}
-          onChange={(event) => setSearch(event.target.value)}
+          onChange={(event) => {
+            setSearch(event.target.value);
+            setFutureLimit(FUTURE_PAGE);
+          }}
           placeholder="Search meeting title, description, or location…"
           className="min-w-[280px] flex-1"
         />
-        <Select value={ownerId} onValueChange={setOwnerId}>
+        <Select value={ownerId} onValueChange={(value) => {
+            setOwnerId(value);
+            setFutureLimit(FUTURE_PAGE);
+          }}>
           <SelectTrigger
             className="w-[220px]"
             data-testid="filter-meetings-owner"
@@ -526,6 +540,19 @@ export default function MeetingsPage() {
                 )}
               </CardContent>
             </Card>
+            {value === "future" && moreFuture && futureLimit < FUTURE_MAX ? (
+              <div className="mt-3 flex justify-center">
+                <Button
+                  variant="outline"
+                  disabled={future.isFetching}
+                  onClick={() =>
+                    setFutureLimit((limit) => Math.min(limit + 100, FUTURE_MAX))
+                  }
+                >
+                  {future.isFetching ? "Loading…" : "Show more"}
+                </Button>
+              </div>
+            ) : null}
             {value === "review" ? <div className="mt-3 flex items-center gap-3">
               <Button variant="outline" disabled={reviewPage <= 1} onClick={() => setReviewPage((page) => page - 1)}>Previous</Button>
               <span className="text-sm">Page {reviewPage} · {review.data?.pagination.total ?? 0} meetings</span>
