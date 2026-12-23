@@ -70,9 +70,12 @@ description: Grouped index of email/calendar-sync lessons — Gmail/Calendar syn
   locks: promote `email_sync_skip`, rerun matched intelligence, reparse bounce
   bodies whose failed address is not in headers, and query all Calendar history
   by exact attendee/organizer address without resetting sync tokens.
-  Queue these backfills through `queueContactHistoryBackfill`, which runs one at
-  a time. Each waits for its sync lock on a held pool connection, so overlapping
-  backfills exhaust the pool (default 10) and fail unrelated requests.
+  Queue these backfills with `enqueueContactHistoryImports` in the linking
+  transaction. One worker drains the `contact_history_imports` table under a
+  global advisory lock: each import waits for its sync lock on a held pool
+  connection, so overlapping ones exhaust the pool (default 10) and fail
+  unrelated requests. Never keep such a queue in memory: Autoscale replaces the
+  API instance without warning.
 
 - [AI proposal call resilience](wildflower-ai-proposal-resilience.md) — per-proposal Anthropic call must use withRateLimitRetry + shared aiProposalLimit; SDK maxRetries:0; sweep retry phase drains error backlog w/o 24h cooldown.
 - [email-intel AI failure recovery](email-intel-failure-recovery.md) — errored-pending self-heal via analyzePendingForUser retry (cooldown-gated under per-user gmail lock; manual retry resets actionsError+actionsAnalyzedAt); BUT pending+analyzed_at NULL+no-error has NO auto path — only manual owner /retry unsticks ([stuck-analyzing](email-intel-stuck-analyzing.md)).

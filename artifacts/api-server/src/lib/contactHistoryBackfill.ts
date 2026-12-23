@@ -1,85 +1,193 @@
-import { db } from "@workspace/db";
-import { googleOauthTokens } from "@workspace/db/schema";
-import { isNull } from "drizzle-orm";
+import { db, pool } from "@workspace/db";
+import { contactHistoryImports, googleOauthTokens } from "@workspace/db/schema";
+import { and, asc, eq, isNull, lt, lte, sql } from "drizzle-orm";
 import { backfillEmailAddressForUser } from "./gmailBackfill";
 import { backfillCalendarAddressForUser } from "./calendarSync";
 import { logger } from "./logger";
 
-interface ContactHistoryBackfillArgs {
-  personId: string;
-  emailAddress: string;
-}
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
-/** Addresses waiting for or running an import, so a repeat link is a no-op. */
-const pending = new Set<string>();
+const CHECK_INTERVAL_MS = 60_000;
+/** Stops retrying an import that keeps failing or keeps dying with the API. */
+export const MAX_ATTEMPTS = 8;
+const RETRY_DELAY_MINUTES = 10;
 
-/** Settles when the last queued import has finished. Never rejects. */
-let tail: Promise<void> = Promise.resolve();
+/** Global advisory lock: one import at a time across every API instance. */
+const LOCK_KEY1 = 9_005;
+const LOCK_KEY2 = 1;
+
+let timer: NodeJS.Timeout | null = null;
+let draining = false;
 
 /**
- * Backfill every connected staff mailbox and primary calendar after a contact
- * address is linked. The API response does not wait for Google history, while
- * the retained CRM rows were already attributed transactionally by the route.
- *
- * Imports run one at a time in this process, in the order they were queued.
- * Both sources wait for the mailbox's sync lock on a pooled connection they
- * hold throughout, so overlapping imports each park two connections behind the
- * same lock. A handful of addresses linked close together was enough to exhaust
- * the pool and fail unrelated requests.
- * The queue is in memory: an API restart drops whatever has not finished.
+ * Put a newly linked contact address on the import work list, for the Gmail
+ * and Calendar history of every connected staff account. Call it in the
+ * transaction that links the address, then `wakeContactHistoryImports` once
+ * that commits. The list is stored because the API can be restarted, or its
+ * instance replaced, at any moment while imports take minutes each.
  */
-export function queueContactHistoryBackfill(
-  args: ContactHistoryBackfillArgs,
-): void {
-  const emailAddress = args.emailAddress.trim().toLowerCase();
-  const key = `${args.personId}:${emailAddress}`;
-  if (!emailAddress || pending.has(key)) return;
-  pending.add(key);
-  tail = tail.then(async () => {
-    try {
-      await runContactHistoryBackfill({
-        personId: args.personId,
-        emailAddress,
-      });
-    } catch (err) {
-      logger.error(
-        { err, personId: args.personId, emailAddress },
-        "Contact history backfill failed",
-      );
-    } finally {
-      pending.delete(key);
-    }
-  });
-}
-
-async function runContactHistoryBackfill({
-  personId,
-  emailAddress,
-}: ContactHistoryBackfillArgs): Promise<void> {
-  const connectedUsers = await db
+export async function enqueueContactHistoryImports(
+  tx: Tx,
+  rawEmailAddress: string,
+): Promise<void> {
+  const emailAddress = rawEmailAddress.trim().toLowerCase();
+  if (!emailAddress) return;
+  const connectedUsers = await tx
     .select({ userId: googleOauthTokens.userId })
     .from(googleOauthTokens)
     .where(isNull(googleOauthTokens.revokedAt));
-  const sources = [
-    ["gmail", backfillEmailAddressForUser],
-    ["calendar", backfillCalendarAddressForUser],
-  ] as const;
-  for (const { userId } of connectedUsers) {
-    // One source at a time, and a failure in one mailbox or calendar must not
-    // cost the contact the history held in the others.
-    for (const [source, backfill] of sources) {
+  if (connectedUsers.length === 0) return;
+  await tx
+    .insert(contactHistoryImports)
+    .values(
+      connectedUsers.flatMap(({ userId }) =>
+        (["gmail", "calendar"] as const).map((source) => ({
+          emailAddress,
+          mailboxUserId: userId,
+          source,
+        })),
+      ),
+    )
+    .onConflictDoUpdate({
+      target: [
+        contactHistoryImports.emailAddress,
+        contactHistoryImports.mailboxUserId,
+        contactHistoryImports.source,
+      ],
+      set: {
+        requestedAt: sql`now()`,
+        attempts: 0,
+        nextAttemptAt: sql`now()`,
+        completedAt: null,
+        lastError: null,
+      },
+    });
+}
+
+/** Start working the list now instead of at the next minute's check. */
+export function wakeContactHistoryImports(): void {
+  // Without the scheduler (tests, or syncing switched off) nothing drains.
+  if (!timer) return;
+  void drainContactHistoryImports().catch((err) =>
+    logger.error({ err }, "Contact history imports failed"),
+  );
+}
+
+/**
+ * Run every due import, oldest first and one at a time. Each one holds a
+ * pooled connection for its mailbox lock on top of those its queries use, so
+ * overlapping imports exhaust the pool and fail unrelated requests. Returns
+ * null when a drain is already running here or in another API instance.
+ */
+export async function drainContactHistoryImports(): Promise<number | null> {
+  if (draining) return null;
+  draining = true;
+  try {
+    const client = await pool.connect();
+    try {
+      const got = await client.query<{ acquired: boolean }>(
+        "SELECT pg_try_advisory_lock($1::int4, $2::int4) AS acquired",
+        [LOCK_KEY1, LOCK_KEY2],
+      );
+      if (got.rows[0]?.acquired !== true) return null;
       try {
-        const outcome = await backfill(userId, emailAddress);
-        logger.info(
-          { personId, emailAddress, userId, source, outcome },
-          "Contact history backfill completed for connected Google account",
-        );
-      } catch (err) {
-        logger.error(
-          { err, personId, emailAddress, userId, source },
-          "Contact history backfill failed for connected Google account",
-        );
+        let ran = 0;
+        while (await runNextImport()) ran++;
+        return ran;
+      } finally {
+        await client
+          .query("SELECT pg_advisory_unlock($1::int4, $2::int4)", [
+            LOCK_KEY1,
+            LOCK_KEY2,
+          ])
+          .catch((err: unknown) =>
+            logger.warn({ err }, "Contact history import unlock failed"),
+          );
       }
+    } finally {
+      client.release();
     }
+  } finally {
+    draining = false;
   }
+}
+
+/** Runs the oldest due import. Returns false when there is none. */
+async function runNextImport(): Promise<boolean> {
+  const [due] = await db
+    .select()
+    .from(contactHistoryImports)
+    .where(
+      and(
+        isNull(contactHistoryImports.completedAt),
+        lt(contactHistoryImports.attempts, MAX_ATTEMPTS),
+        lte(contactHistoryImports.nextAttemptAt, sql`now()`),
+      ),
+    )
+    .orderBy(
+      asc(contactHistoryImports.requestedAt),
+      asc(contactHistoryImports.emailAddress),
+      asc(contactHistoryImports.mailboxUserId),
+      asc(contactHistoryImports.source),
+    )
+    .limit(1);
+  if (!due) return false;
+
+  const { emailAddress, mailboxUserId, source } = due;
+  // Linking the address again mid-run resets the row with a newer request
+  // time; matching on the attempt keeps this run from closing that request.
+  const attempt = due.attempts + 1;
+  const thisRow = and(
+    eq(contactHistoryImports.emailAddress, emailAddress),
+    eq(contactHistoryImports.mailboxUserId, mailboxUserId),
+    eq(contactHistoryImports.source, source),
+  );
+  await db
+    .update(contactHistoryImports)
+    .set({
+      attempts: attempt,
+      nextAttemptAt: sql`now() + make_interval(mins => ${RETRY_DELAY_MINUTES * attempt})`,
+    })
+    .where(thisRow);
+  const thisAttempt = and(thisRow, eq(contactHistoryImports.attempts, attempt));
+
+  let error: string | null = null;
+  try {
+    const backfill =
+      source === "gmail"
+        ? backfillEmailAddressForUser
+        : backfillCalendarAddressForUser;
+    const outcome = await backfill(mailboxUserId, emailAddress);
+    // An account disconnected since then has nothing left to import.
+    if (!outcome.ok && !outcome.notConnected) {
+      error = `${outcome.errors} item(s) could not be imported`;
+    }
+    logger.info(
+      { emailAddress, userId: mailboxUserId, source, attempt, outcome },
+      "Contact history import finished",
+    );
+  } catch (err) {
+    error = err instanceof Error ? err.message : String(err);
+    logger.error(
+      { err, emailAddress, userId: mailboxUserId, source, attempt },
+      "Contact history import failed",
+    );
+  }
+  await db
+    .update(contactHistoryImports)
+    .set(
+      error === null
+        ? { completedAt: sql`now()`, lastError: null }
+        : { lastError: error.slice(0, 500) },
+    )
+    .where(thisAttempt);
+  return true;
+}
+
+export function startContactHistoryImportScheduler(): void {
+  if (process.env["NODE_ENV"] === "test") return;
+  if (process.env["DISABLE_SYNC_SCHEDULER"] === "1") return;
+  if (timer) return;
+  timer = setInterval(wakeContactHistoryImports, CHECK_INTERVAL_MS);
+  timer.unref?.();
 }

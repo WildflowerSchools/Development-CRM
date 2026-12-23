@@ -12,6 +12,7 @@ import { startFlodeskSyncScheduler } from "./lib/flodeskSyncScheduler";
 import { startSchoolSyncScheduler } from "./lib/schoolSyncScheduler";
 import { startTaskSuggestionScheduler } from "./lib/taskSuggestionScheduler";
 import { startEmailIntelRecoveryScheduler } from "./lib/emailIntelRecoveryScheduler";
+import { startContactHistoryImportScheduler } from "./lib/contactHistoryBackfill";
 import { startDerivationHealthScheduler } from "./lib/derivationHealthScheduler";
 import { runTaskSuggestionBackfillIfDue } from "./lib/taskSuggestionBackfill";
 import { backfillIntelForUser } from "./lib/gmailBackfill";
@@ -55,6 +56,7 @@ async function start(): Promise<void> {
   startSchoolSyncScheduler();
   startTaskSuggestionScheduler();
   startEmailIntelRecoveryScheduler();
+  startContactHistoryImportScheduler();
   startDerivationHealthScheduler();
   startGrantLeadSummaryScheduler();
   if (shouldStartConferenceResearchScheduler()) startConferenceResearchScheduler();

@@ -477,6 +477,9 @@ a GIN index. Query with array operators (`@>`, `&&`, `<@`), **never**
   unsent draft headers out of correspondent discovery. Drafts synced before
   0290 are corrected by the admin "Re-check draft status" action (Admin →
   Email), which is audited as `email_draft_recheck`.
+- `contact_history_imports` — work list for the Gmail and Calendar history
+  imports that run after an address is linked to a person, one row per address,
+  connected account and source (migration 0311).
 - `email_tracking_resolutions` — idempotent per-mailbox resolution state for
   active outbound and inbound email follow-up queues, with acting-reviewer
   provenance.
