@@ -222,6 +222,13 @@ organizer address without resetting its incremental sync token. The rebuild
 uses the same per-user source locks as normal sync, so it waits behind an active
 sync instead of racing it.
 
+Rebuilds run one at a time, in the order the addresses were added: one connected
+account after another, Gmail then Calendar. Adding many addresses in a row
+therefore builds a queue instead of overloading the app, and the last person's
+older history can take a while to appear. If one mailbox or calendar fails, the
+rest still run. The queue lives in the API process's memory, so a restart or a
+publish drops the rebuilds that have not finished.
+
 The inbox sync and the Email Tracking action queue intentionally have
 different thresholds. Gmail excludes Spam and Trash before sync. Other
 unmatched messages keep only lightweight header metadata in the skip table,
