@@ -24,6 +24,14 @@ describe("bounded meeting AI requests", () => {
     expect(aiProposalLimit.activeCount).toBe(0);
   });
 
+  it("honors a longer deadline for one operation", async () => {
+    vi.useFakeTimers();
+    const slow = withMeetingAI("test-slow", () => new Promise(resolve =>
+      setTimeout(() => resolve("proposals"), MEETING_AI_TIMEOUT_MS * 2)), {}, MEETING_AI_TIMEOUT_MS * 3);
+    await vi.advanceTimersByTimeAsync(MEETING_AI_TIMEOUT_MS * 2);
+    await expect(slow).resolves.toBe("proposals");
+  });
+
   it("includes queue waiting in the deadline and never starts expired queued work", async () => {
     vi.useFakeTimers();
     let release!: () => void;

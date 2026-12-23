@@ -22,7 +22,7 @@ describe("meeting processing failure UI", () => {
     const button = host.querySelector<HTMLButtonElement>("button")!;
     await act(async () => button.click());
     expect(button.disabled).toBe(true);
-    expect(button.textContent).toBe("Processing notes…");
+    expect(button.textContent).toBe("Processing notes (up to 2 minutes)…");
     await act(async () => fail({ data: { error: message } }));
     expect(button.disabled).toBe(false);
     expect(button.textContent).toBe("Process notes");

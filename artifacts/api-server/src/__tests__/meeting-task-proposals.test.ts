@@ -64,6 +64,13 @@ describe("explicit meeting task proposals", () => {
     ).toHaveLength(1);
     expect(create.mock.calls[0][1]).toMatchObject({ timeout: 25_000, maxRetries: 0, signal: expect.any(AbortSignal) });
   });
+  it("gives Process notes a longer deadline than the short task list", async () => {
+    create.mockResolvedValue({ content: [{ type: "text", text: '{"proposals":[]}' }] });
+    await generateMeetingNextSteps("I need to send the budget.", "", {
+      profiles: [], team: [], meetingOwnerId: "host", recipients: [], afterMeeting: false,
+    });
+    expect(create.mock.calls[0][1]).toMatchObject({ timeout: 120_000, maxRetries: 0 });
+  });
   it("retries truncated JSON once and then returns the clear failure", async () => {
     create.mockResolvedValue({ stop_reason: "max_tokens", content: [{ type: "text", text: '{"proposals":[' }] });
     await expect(generateMeetingNextSteps("I need to send the budget.")).rejects.toThrow("Meeting processing is unavailable");

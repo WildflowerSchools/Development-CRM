@@ -208,7 +208,8 @@ CRM-grounded answers and post-meeting follow-up proposals.
 
 Meeting processing, next-step generation, summaries, voice-note cleanup,
 transcription/OCR and follow-up drafts share `withMeetingAI`: a **25-second**
-deadline includes the shared AI concurrency queue, at most one short rate-limit
+deadline (**120 seconds** for Process notes, whose reply can hold 40 proposals)
+includes the shared AI concurrency queue, at most one short rate-limit
 retry and response-body reading. Anthropic SDK retries are disabled for these
 calls (the shared retry boundary owns retries). The deadline aborts the provider
 request; an expired queued job never starts a later generation. Malformed or
@@ -222,8 +223,8 @@ resolution**. Unsupported fields, wrong types, invalid dates and incomplete
 profile/email/answer proposals fail validation rather than being silently
 dropped. Grounding still rejects invented evidence and stale profile values.
 Malformed JSON, SDK JSON-decoding failures and schema-invalid output get one
-fresh generation attempt inside the **same** 25-second deadline (not 25 seconds
-per attempt). Authentication failures are not retried. Exhaustion returns
+fresh generation attempt inside the **same** deadline (not a new one per
+attempt). Authentication failures are not retried. Exhaustion returns
 `Meeting processing is unavailable. Your unsaved notes are unchanged; try again.`
 Meeting summaries, relationship summaries and opportunity follow-up assessments
 use this same safe JSON boundary, retaining their existing no-write/placeholder

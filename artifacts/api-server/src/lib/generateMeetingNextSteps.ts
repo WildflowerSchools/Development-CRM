@@ -1,5 +1,5 @@
 import { anthropic } from "@workspace/integrations-anthropic-ai";
-import { MEETING_AI_TIMEOUT_MS } from "./meetingAI";
+import { MEETING_AI_TIMEOUT_MS, PROCESS_NOTES_TIMEOUT_MS } from "./meetingAI";
 import { parseAIJSON, validatedAIReply } from "./aiStructuredOutput";
 import { z } from "zod";
 import { boundMeetingSource, FOLLOW_UP_RULES } from "./meetingAnalysis";
@@ -188,6 +188,7 @@ export async function generateMeetingNextSteps(
 ): Promise<MeetingNextStep[]> {
   if (!noteText.trim()) return [];
   const source = boundMeetingSource(noteText);
+  const timeoutMs = processing ? PROCESS_NOTES_TIMEOUT_MS : MEETING_AI_TIMEOUT_MS;
     const parsed = await validatedAIReply("meeting-proposals", (signal, attempt) =>
         anthropic.messages.create({
           model: "claude-sonnet-4-6",
@@ -201,8 +202,8 @@ export async function generateMeetingNextSteps(
               content: JSON.stringify({ meetingSources: source, sharedRelationshipHistory: relationship || undefined, processingContext: processing }),
             },
           ],
-        }, { signal, timeout: MEETING_AI_TIMEOUT_MS, maxRetries: 0 }),
+        }, { signal, timeout: timeoutMs, maxRetries: 0 }),
       text => processing ? parseAIJSON(text, processingOutput) : parseAIJSON(text, taskOutput),
-      requestId);
+      requestId, timeoutMs);
     return processing ? groundedProcessedMeetingProposals(parsed, source, relationship, processing) : groundedMeetingProposals(parsed, source);
 }

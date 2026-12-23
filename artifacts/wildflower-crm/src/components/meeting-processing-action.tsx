@@ -31,6 +31,6 @@ export function MeetingProcessingAction({ disabled, process, onError }: {
   }
   return <Button type="button" size="sm" disabled={disabled || pending}
     onClick={() => void run()} data-testid="button-process-notes">
-    {pending ? "Processing notes…" : "Process notes"}
+    {pending ? "Processing notes (up to 2 minutes)…" : "Process notes"}
   </Button>;
 }
