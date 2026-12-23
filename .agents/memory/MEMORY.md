@@ -24,6 +24,7 @@ code/docs and update or archive the stale memory.
 - [CRM domain notes](crm-domain-notes.md) — gifts/pledges, donors/orgs/people, lists/dashboards, tasks/ingestion/admin feature lessons.
 - [Chief-of-staff write policy](chief-connector-write-policy.md) — existing reversible archives are allowed; never delete or bypass canonical app rules and atomic history.
 - [Platform and delivery notes](platform-and-delivery-notes.md) — build/env, API plumbing, prod-migration and data-operation gotchas.
+- [SheetJS CDN audit false positives](sheetjs-cdn-audit.md) — OSV can retain SheetJS findings after a CDN-only patched release; verify advisory fixed-version text.
 - [Scheduled conference research safety](conference-scheduled-run-safety.md) — a one-shot worker must own its advisory lock; a supervising process cannot safely hold it on the worker's behalf.
 
 ## Core data-model invariants
