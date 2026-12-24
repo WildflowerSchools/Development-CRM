@@ -71,6 +71,25 @@ describe("explicit meeting task proposals", () => {
     });
     expect(create.mock.calls[0][1]).toMatchObject({ timeout: 120_000, maxRetries: 0 });
   });
+  it("accepts null for fields that do not apply without a second generation", async () => {
+    create.mockResolvedValue({ content: [{ type: "text", text: JSON.stringify({ proposals: [{
+      kind: "task", title: "Send budget", evidence: "I need to send the budget", assigneeUserId: null, dueDate: null,
+      description: null, targetId: null, field: null, newValue: null, answer: null, subject: null, body: null, requiresInformation: null,
+    }] }) }] });
+    expect(await generateMeetingNextSteps("I need to send the budget.", "", {
+      profiles: [], team: [], meetingOwnerId: "host", recipients: [], afterMeeting: false,
+    })).toMatchObject([{ kind: "task", title: "Send budget" }]);
+    expect(create).toHaveBeenCalledOnce();
+  });
+  it("still rejects a proposal that is missing a required field", async () => {
+    create.mockResolvedValue({ content: [{ type: "text", text: JSON.stringify({ proposals: [{
+      kind: "answer", title: "Answer", evidence: "I need to send the budget", answer: null, answerEvidence: null,
+    }] }) }] });
+    await expect(generateMeetingNextSteps("I need to send the budget.", "", {
+      profiles: [], team: [], meetingOwnerId: "host", recipients: [], afterMeeting: false,
+    })).rejects.toThrow("Meeting processing is unavailable");
+    expect(create).toHaveBeenCalledTimes(2);
+  });
   it("retries truncated JSON once and then returns the clear failure", async () => {
     create.mockResolvedValue({ stop_reason: "max_tokens", content: [{ type: "text", text: '{"proposals":[' }] });
     await expect(generateMeetingNextSteps("I need to send the budget.")).rejects.toThrow("Meeting processing is unavailable");
