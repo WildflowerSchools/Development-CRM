@@ -18,11 +18,15 @@ short list. Add a rule here, with its date, when the owner decides one.
   the CRM can appear in a meeting's names but never qualify a meeting on their
   own. Never decide by the meeting title. (Dec 1, 2026)
 - People who are effectively internal don't qualify a meeting: anyone with a
-  current Foundation role, a current school role, a network-school email
+  current Foundation role, a current role at a Wildflower school, a network-school email
   domain, or an active sync suppression window (an admin can add one to the
   person's record; blank dates mean always). People with a Wildflower staff
   email are suppressed automatically. Field Guide uses different rules; don't
   copy them. (Dec 1, 2026)
+- The **organizer counts as an attendee**, even when Google leaves them off the
+  invitee list. (Dec 23, 2026)
+- Only **Wildflower** schools are effectively internal. People at any other
+  school qualify a meeting like anyone else. (Dec 23, 2026)
 - The single authority is `artifacts/api-server/src/lib/crmMeeting.ts`. Typed
   or chat meeting notes need a link to a qualifying CRM record. (Dec 15, 2026)
 - Meetings that fail the rule are **archived automatically** (reversible), not

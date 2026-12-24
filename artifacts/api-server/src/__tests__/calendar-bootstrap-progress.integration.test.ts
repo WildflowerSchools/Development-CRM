@@ -113,7 +113,8 @@ describe("calendar bootstrap progress", () => {
     }).from(schema.calendarEvents).where(eq(schema.calendarEvents.calendarUserId, RUN));
     expect(rows.find((row) => row.googleId === `${RUN}_matched`)).toMatchObject({ eligible: true, private: false, admitted: expect.any(Date) });
     expect(rows.find((row) => row.googleId === `${RUN}_lost`)).toMatchObject({ eligible: false, pending: true, private: false, admitted: expect.any(Date) });
-    for (const id of ["flight", "domain", "organizer_only"]) {
+    expect(rows.find((row) => row.googleId === `${RUN}_organizer_only`)).toMatchObject({ eligible: true, private: false, admitted: expect.any(Date) });
+    for (const id of ["flight", "domain"]) {
       expect(rows.find((row) => row.googleId === `${RUN}_${id}`)).toMatchObject({ eligible: false, pending: false, admitted: null, private: true });
     }
     await schema.db.delete(schema.tripPlans).where(eq(schema.tripPlans.id, RUN));

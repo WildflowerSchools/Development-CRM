@@ -9,7 +9,7 @@ import {
 } from "@workspace/db/schema";
 import { and, eq, gte, inArray, isNull, lte } from "drizzle-orm";
 import { matchEmails } from "./emailMatcher";
-import { listEvents, type GCalEvent } from "./gcal";
+import { listEvents, meetingParticipantEmails, type GCalEvent } from "./gcal";
 import { getValidGoogleAccessTokenForUser } from "./googleTokenStore";
 import { isCrmMeeting } from "./crmMeeting";
 import {
@@ -147,7 +147,10 @@ export async function findZoomCalendarEvents(
       .map((event) => ({
         event,
         shareable: isShareable(event, undefined),
-        attendeeEmails: event.attendeeEmails ?? [],
+        attendeeEmails: meetingParticipantEmails(
+          event.attendeeEmails ?? [],
+          event.organizerEmail,
+        ),
       }));
   }
   // Check the latest invitation and conference entry point. In particular,
@@ -180,12 +183,19 @@ export async function findZoomCalendarEvents(
     return {
       event,
       shareable: isShareable(event, latest),
-      attendeeEmails: (latest.attendees ?? []).flatMap((attendee) =>
-        attendee.email &&
-        !attendee.resource &&
-        attendee.responseStatus !== "declined"
-          ? [attendee.email]
-          : [],
+      attendeeEmails: meetingParticipantEmails(
+        (latest.attendees ?? []).flatMap((attendee) =>
+          attendee.email &&
+          !attendee.resource &&
+          attendee.responseStatus !== "declined"
+            ? [attendee.email]
+            : [],
+        ),
+        latest.attendees?.some(
+          (attendee) => attendee.organizer && attendee.responseStatus === "declined",
+        )
+          ? null
+          : latest.organizer?.email,
       ),
     };
   });

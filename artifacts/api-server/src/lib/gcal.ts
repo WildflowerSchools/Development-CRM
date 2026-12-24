@@ -170,6 +170,21 @@ export function extractAttendeeEmails(event: GCalEvent): string[] {
 }
 
 /**
+ * Who took part, for the CRM meeting rule: human invitees plus the organizer,
+ * whom Google sometimes leaves off the invitee list. Rooms, and a shared
+ * calendar acting as organizer, are not people.
+ */
+export function meetingParticipantEmails(
+  attendeeEmails: string[],
+  organizerEmail: string | null | undefined,
+): string[] {
+  const organizer = organizerEmail?.trim().toLowerCase();
+  return organizer && !organizer.endsWith("calendar.google.com")
+    ? [...new Set([...attendeeEmails, organizer])]
+    : attendeeEmails;
+}
+
+/**
  * Resolve start/end of an event into Date objects. Calendar
  * returns either a dateTime (instant) or a date (all-day). For
  * all-day events we treat the date as midnight UTC — good enough

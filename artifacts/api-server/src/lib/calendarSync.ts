@@ -12,6 +12,7 @@ import { enqueueMatchedSignal } from "./taskSuggestionQueue";
 import {
   listEvents,
   extractAttendeeEmails,
+  meetingParticipantEmails,
   eventTimes,
   CalendarSyncTokenGoneError,
   CalendarPageTokenInvalidError,
@@ -771,11 +772,12 @@ async function processOneEvent(
   }
   const inTripWindow = eventOverlapsTripWindows(startAt, endAt, tripWindows);
 
-  // CRM inclusion depends on actual invitees, never titles or group size.
+  // CRM inclusion depends on actual participants, never titles or group size.
   const attendeeEmails = [...new Set((event.attendees ?? [])
     .filter((attendee) => !attendee.resource)
     .flatMap((attendee) => attendee.email?.trim() ? [attendee.email.trim().toLowerCase()] : []))];
-  const qualifies = await isCrmMeeting(attendeeEmails, grant.googleEmail, startAt);
+  const participants = meetingParticipantEmails(attendeeEmails, event.organizer?.email);
+  const qualifies = await isCrmMeeting(participants, grant.googleEmail, startAt);
   if (!qualifies && !inTripWindow) {
     const [existing] = await db.select({ id: calendarEvents.id }).from(calendarEvents).where(and(
       eq(calendarEvents.calendarUserId, grant.userId),
@@ -792,7 +794,7 @@ async function processOneEvent(
 
   let match;
   try {
-    match = await matchEmails(attendeeEmails, grant.googleEmail, startAt);
+    match = await matchEmails(participants, grant.googleEmail, startAt);
   } catch (e) {
     logger.warn(
       { err: e, userId: grant.userId, eventId: event.id },
