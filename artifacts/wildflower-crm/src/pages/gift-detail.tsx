@@ -98,7 +98,10 @@ import { ChevronDown } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { NeedsResearchBadge } from "@/components/needs-research-badge";
-import { accountingPostingLabel } from "@/lib/payment-evidence";
+import {
+  ACCOUNTING_NOT_POSTED_TOOLTIP,
+  accountingPostingLabel,
+} from "@/lib/payment-evidence";
 
 const PAYMENT_METHOD_OPTIONS = [
   { value: "ach", label: "ACH" },
@@ -1321,9 +1324,22 @@ const QB_LINK_TYPE_LABELS: Record<
   GiftAuditReconciliationRecord["linkType"],
   string
 > = {
-  matched: "Matched",
-  created: "Created",
-  split: "Split",
+  matched: "Matched to this gift",
+  created: "Gift created from this payment",
+  split: "Split across gifts",
+};
+
+// Hover text for the link-type badge. These describe how the payment is tied
+// to THIS gift — not whether it is matched to a bank deposit.
+const QB_LINK_TYPE_TOOLTIPS: Record<
+  GiftAuditReconciliationRecord["linkType"],
+  string
+> = {
+  matched:
+    "This payment was linked to this existing gift (it did not create the gift and is not split).",
+  created: "This gift was created from this payment.",
+  split:
+    "This payment is divided into parts linked to more than one gift; the amount shown is this gift's part.",
 };
 
 // One consolidated "Payments & reconciliation" card: over-payment / audit-close
@@ -1517,7 +1533,10 @@ function QbRecordRow({
     >
       <div className="flex items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1.5">
-          <Badge variant="secondary">
+          <Badge
+            variant="secondary"
+            title={QB_LINK_TYPE_TOOLTIPS[record.linkType]}
+          >
             {QB_LINK_TYPE_LABELS[record.linkType]}
           </Badge>
           {postingLabel ? (
@@ -1525,6 +1544,7 @@ function QbRecordRow({
               variant="outline"
               className="border-amber-500 text-amber-700 dark:text-amber-300"
               data-testid="payment-evidence-posting-status"
+              title={ACCOUNTING_NOT_POSTED_TOOLTIP}
             >
               {postingLabel}
             </Badge>
