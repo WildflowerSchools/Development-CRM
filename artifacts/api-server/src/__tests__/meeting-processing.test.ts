@@ -22,6 +22,15 @@ describe("review-only meeting processing", () => {
     expect(proposals[0].promotedTaskId).toBeUndefined();
     expect(proposals[0].appliedAt).toBeUndefined();
   });
+  it("fills the current profile value from the CRM, never from the model", () => {
+    const change = { kind: "person_update", title: "Add office", targetId: "person", field: "details",
+      newValue: "Existing fact\nOffice: Boston", evidence: "Our new office is in Boston" };
+    for (const currentValue of [undefined, "Something the model made up"]) {
+      expect(groundedProcessedMeetingProposals({ proposals: [{ ...change, currentValue }] }, source, "", context)[0])
+        .toMatchObject({ currentValue: "Existing fact", newValue: "Existing fact\nOffice: Boston" });
+    }
+    expect(groundedProcessedMeetingProposals({ proposals: [{ ...change, newValue: "Existing fact" }] }, source, "", context)).toEqual([]);
+  });
   it("accepts only answers with actual CRM evidence", () => {
     const proposals = groundedProcessedMeetingProposals({ proposals: [
       { kind: "answer", title: "School answer", evidence: "What do we know about the school", answer: "Shared CRM answer", answerEvidence: "The school opened in 2020." },

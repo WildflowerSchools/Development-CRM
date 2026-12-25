@@ -1265,7 +1265,7 @@ export function MeetingNextStepsProposalDialog({
                 value={proposal.description ?? ""}
                 rows={2}
                 maxLength={1000}
-                className="min-w-0 sm:col-span-4 break-words"
+                className="min-w-0 sm:col-span-4 break-words field-sizing-content"
                 placeholder="Task context (optional)"
                 aria-label={`Context for proposed task ${index + 1}`}
                 onChange={(event) => setDraft((items) => items.map((item, i) => i === index ? { ...item, description: event.target.value || null } : item))}
@@ -1273,7 +1273,7 @@ export function MeetingNextStepsProposalDialog({
               {proposal.evidence && <p className="text-xs text-muted-foreground sm:col-span-4">Evidence: “{proposal.evidence}”</p>}
               {(proposal.kind === "person_update" || proposal.kind === "organization_update") && <div className="sm:col-span-4 space-y-1 text-sm">
                 <p>{proposal.field}: {proposal.currentValue || "(not recorded)"} →</p>
-                <Textarea aria-label={`New profile value ${index + 1}`} value={proposal.newValue ?? ""}
+                <Textarea className="field-sizing-content" aria-label={`New profile value ${index + 1}`} value={proposal.newValue ?? ""}
                   onChange={e => setDraft(items => items.map((p, i) => i === index ? { ...p, newValue: e.target.value } : p))} />
               </div>}
               {proposal.kind === "answer" && <div className="sm:col-span-4 text-sm"><p>{proposal.answer}</p><p className="text-xs text-muted-foreground">CRM evidence: {proposal.answerEvidence}</p></div>}

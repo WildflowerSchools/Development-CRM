@@ -233,7 +233,8 @@ Anthropic JSON replies pass through the shared `validatedAIReply` /
 and validate the entire proposal array with Zod **before grounding or owner
 resolution**. Unsupported fields, wrong types, invalid dates and incomplete
 profile/email/answer proposals fail validation rather than being silently
-dropped. Grounding still rejects invented evidence and stale profile values.
+dropped. In Process notes, `null` for a field that does not apply counts as
+omitted, and the server, not the model, supplies a profile change's current value. Grounding still rejects invented evidence and stale profile values.
 Malformed JSON, SDK JSON-decoding failures and schema-invalid output get one
 fresh generation attempt inside the **same** deadline (not a new one per
 attempt). Authentication failures are not retried. Exhaustion returns
