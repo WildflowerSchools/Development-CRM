@@ -304,6 +304,8 @@ processing does not silently save those notes, create tasks, update profiles,
 create email drafts in Gmail or send mail. The existing proposal review renders
 inline with checkboxes; staff can uncheck proposals, edit them, add missing tasks
 and select actual team-user IDs (not free-text assignee names).
+Each proposal's title sits on its own full-width row, and its text boxes grow to
+show everything they hold.
 
 On automatic Zoom transcript arrival for an eligible, shareable CRM meeting,
 the same processor saves **pending review-only proposals** in
