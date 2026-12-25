@@ -9,15 +9,20 @@ last_verified: 2026-12-01
 
 The shared `crmMeeting` service owns eligibility for calendar ingestion, meeting
 lists, dashboard meeting cards and donor-meeting transcript imports. A meeting
-needs at least one actual external invitee whose exact email address belongs to
-an active CRM person with neither a current school affiliation nor any email
-on the admin-managed **Network school email domains** list. A current affiliation
-is `people_entity_roles.current = 'current'`; a school organization is identified
-by `organizations.entity_type = 'school'`. This schema has no direct
-organization-to-Wildflower-school link. School affiliation is determined only
-from these structured CRM fields, never names, titles or email text. Any current
-school affiliation disqualifies that person as a qualifying attendee, even if
-they also have another affiliation; past school affiliations do not.
+needs at least one actual external participant (an invitee, or the organizer even
+when Google leaves them off the invitee list) whose exact email address belongs to
+an active CRM person with neither a current Wildflower-school affiliation nor any
+email on the admin-managed **Network school email domains** list. A shared
+calendar's own address is not a participant. A current affiliation is
+`people_entity_roles.current = 'current'`. Only Wildflower schools count; other
+schools are ordinary outside organizations. This schema has no direct
+organization-to-Wildflower-school link, so an organization with
+`entity_type = 'school'` is Wildflower's when its `email_domain` is on that
+network list, its name equals the name, long name or short name of a row in the
+synced `schools` table, or its name contains the word "Wildflower" (the charter
+bodies). Never decide from meeting titles or email text. Any current
+Wildflower-school affiliation disqualifies that person as a qualifying attendee,
+even if they also have another affiliation; past affiliations do not.
 The independent school-domain signal checks **all emails on that person**, not
 just the invited address: exact domain after `@`, case-insensitive, without
 subdomain or suffix matching. Either signal disqualifies the person; another
@@ -93,7 +98,8 @@ without the reviewed default/initial population, stop for a separately reviewed
 recovery instead of guessing which NULLs are historical.
 Adding a correct person email association
 can make a rule-archived meeting qualify without resync. Historical rows may contain an organizer
-in their old attendee array; new ingestion stores actual human invitees only.
+in their old attendee array; new ingestion stores human invitees there and the
+organizer in `organizer_email`, and the shared rule reads both.
 Legacy title/count configuration remains stored for compatibility but no
 longer controls calendar ingestion.
 
@@ -130,6 +136,12 @@ schema: no migration or human-run data backfill is required. The same derived
 archive applies immediately after Publish, while existing staff restores remain
 visible. Preview the impact before publishing; counts can change with current
 affiliations, invitees and restore decisions. Do not use a bulk archive script.
+
+The Dec 23, 2026 change (organizers count; only Wildflower schools are internal)
+takes effect on stored meetings as soon as it is published. Past meetings that
+calendar sync skipped were never stored: after publishing, run
+`0313_reread_calendars_for_meeting_rule.sql` from Data conversions so each
+connected calendar is read once more from the start.
 
 #### Network school domains: admin control and release
 

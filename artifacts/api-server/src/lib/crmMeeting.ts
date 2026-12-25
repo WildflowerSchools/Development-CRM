@@ -14,6 +14,31 @@ function textArray(values: string[]): SQL {
 }
 
 /**
+ * A Wildflower school, whose people are effectively internal; any other school
+ * is an ordinary outside organization. A school organization is Wildflower's
+ * when its email domain is on the admin-managed network list, it has the name
+ * of a school in the synced `schools` table, or "Wildflower" is in its name
+ * (the charter bodies, which that table does not hold).
+ */
+function wildflowerSchoolSql(alias: "school_org" | "o"): SQL {
+  const org = sql.raw(alias);
+  return sql`(${org}.entity_type = 'school' AND (
+    ${org}.name ~* '\\mwildflower\\M'
+    OR lower(btrim(${org}.email_domain)) = ANY(coalesce(
+      (SELECT domains FROM network_school_email_domains WHERE id = 'singleton'), '{}'::text[]
+    ))
+    OR EXISTS (
+      SELECT 1 FROM schools wildflower_school
+      WHERE lower(btrim(${org}.name)) IN (
+        lower(btrim(wildflower_school.name)),
+        lower(btrim(wildflower_school.long_name)),
+        lower(btrim(wildflower_school.short_name))
+      )
+    )
+  ))`;
+}
+
+/**
  * The manual meeting-note equivalent of the attendee-based meeting rule.
  * Typed/chat notes need a live external CRM link; calendar/Zoom ingestion keeps
  * its existing attendee-driven inclusion/auto-archive path.
@@ -47,7 +72,7 @@ export function crmMeetingLinkedRecordEligibleSql(
         JOIN organizations school_org ON school_org.id = school_role.organization_id
         WHERE school_role.person_id = p.id
           AND school_role.current = 'current'
-          AND school_org.entity_type = 'school'
+          AND ${wildflowerSchoolSql("school_org")}
       )
       AND NOT EXISTS (
         SELECT 1 FROM emails school_email
@@ -62,7 +87,7 @@ export function crmMeetingLinkedRecordEligibleSql(
     WHERE o.id = ANY(${organizationIds})
       AND o.archived_at IS NULL
       AND o.id <> ${FOUNDATION_ORG_ID}
-      AND o.entity_type IS DISTINCT FROM 'school'
+      AND (${wildflowerSchoolSql("o")}) IS NOT TRUE
     UNION ALL
     SELECT 1
     FROM households h
@@ -73,12 +98,24 @@ export function crmMeetingLinkedRecordEligibleSql(
 }
 
 /**
+ * Invitees plus the organizer, who counts as an attendee even when Google does
+ * not list them. `calendar` is the calendar_events table name or alias. A
+ * shared calendar's own address (…@group.calendar.google.com) is not a person.
+ */
+function participantEmailsSql(calendar: string): SQL {
+  const organizer = sql.raw(`"${calendar}"."organizer_email"`);
+  return sql`(coalesce(${sql.raw(`"${calendar}"."attendee_emails"`)}, '{}'::text[])
+    || CASE WHEN ${organizer} LIKE '%calendar.google.com' THEN '{}'::text[]
+       ELSE array_remove(ARRAY[${organizer}], NULL) END)`;
+}
+
+/**
  * The single authority for CRM meeting inclusion and the external attendee line.
  * Never use titles, organization-domain matches or stored match arrays here.
  * Raw Calendar rows retained for trip availability are a separate concern.
  */
 export function meetingAttendeesSql(
-  addresses: SQL = sql`${calendarEvents.attendeeEmails}`,
+  addresses: SQL = participantEmailsSql("calendar_events"),
   owner: SQL = sql`(SELECT email FROM users WHERE id = ${calendarEvents.calendarUserId})`,
   date: SQL = sql`${calendarEvents.startAt}`,
   viewer: Viewer = { id: "", role: "" },
@@ -129,8 +166,9 @@ export function meetingAttendeesSql(
 }
 
 export function crmMeetingEligibleSql(attendees?: SQL): SQL<boolean> {
-  // Keep school contacts linked in the attendee line. Either a current school
-  // affiliation or ANY email on the separate network-school list prevents that
+  // Keep school contacts linked in the attendee line. Either a current
+  // Wildflower-school affiliation or ANY email on the separate network-school list
+  // prevents that
   // person qualifying. This is CRM-only, never staff/mailbox suppression.
   if (attendees) return sql<boolean>`EXISTS (
     SELECT 1 FROM jsonb_array_elements(${attendees}) qualifying_attendee
@@ -140,7 +178,7 @@ export function crmMeetingEligibleSql(attendees?: SQL): SQL<boolean> {
         JOIN organizations school_org ON school_org.id=school_role.organization_id
         WHERE school_role.person_id=qualifying_attendee->>'personId'
           AND school_role.current='current'
-          AND school_org.entity_type='school'
+          AND ${wildflowerSchoolSql("school_org")}
       )
       AND NOT EXISTS (
         SELECT 1 FROM emails school_email
@@ -152,7 +190,7 @@ export function crmMeetingEligibleSql(attendees?: SQL): SQL<boolean> {
   )`;
   // A physical meeting may have several staff-calendar copies, including an
   // older copy with incomplete invitees. One qualifying copy qualifies it.
-  const copyAttendees = meetingAttendeesSql(sql`eligibility_copy.attendee_emails`,
+  const copyAttendees = meetingAttendeesSql(participantEmailsSql("eligibility_copy"),
     sql`(SELECT email FROM users WHERE id=eligibility_copy.calendar_user_id)`, sql`eligibility_copy.start_at`);
   return sql<boolean>`(${crmMeetingEligibleSql(meetingAttendeesSql())} OR EXISTS (
     SELECT 1 FROM calendar_events eligibility_copy
