@@ -25,6 +25,7 @@ import { isMatchEmpty } from "./emailMatcher";
 import { chicagoToday } from "./effectiveProjectedCloseDate";
 import { createDevelopmentMeeting } from "./developmentMeetings";
 import { newId } from "./helpers";
+import { scheduleBackgroundJob } from "./backgroundJobs";
 import { logger } from "./logger";
 import { meetingRelationshipContext, savedMeetingSource } from "./meetingAnalysis";
 import {
@@ -526,5 +527,9 @@ export async function runZoomTranscriptJobs() {
 
 export function startZoomTranscriptScheduler() {
   if (!zoomCaptureAccount()) return;
-  setInterval(() => void runZoomTranscriptJobs(), TICK_MS).unref();
+  scheduleBackgroundJob({
+    name: "zoom_transcripts",
+    everyMs: TICK_MS,
+    run: runZoomTranscriptJobs,
+  });
 }

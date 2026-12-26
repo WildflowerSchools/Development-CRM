@@ -25,6 +25,7 @@ import {
 } from "./funderPublicResearch";
 import { upsertArticleWithId } from "./mediaIngest";
 import { newId } from "./helpers";
+import { scheduleBackgroundJob } from "./backgroundJobs";
 import { logger } from "./logger";
 import type { Tx } from "./reconciliationCommit";
 
@@ -299,11 +300,10 @@ export function startFunderScanScheduler() {
     process.env.DISABLE_FUNDER_SCAN === "1"
   )
     return;
-  const tick = () => {
-    void runDueFunderScans().catch((err) =>
-      logger.error({ err }, "Funder scan scheduler failed"),
-    );
-  };
-  setTimeout(tick, 60_000).unref();
-  setInterval(tick, 15 * 60_000).unref();
+  scheduleBackgroundJob({
+    name: "funder_scan",
+    everyMs: 15 * 60_000,
+    firstRunAfterMs: 60_000,
+    run: () => runDueFunderScans(),
+  });
 }

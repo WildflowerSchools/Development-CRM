@@ -1,4 +1,5 @@
 import { pool } from "@workspace/db";
+import { scheduleBackgroundJob } from "./backgroundJobs";
 import { logger } from "./logger";
 import { runDerivationHealthCheck } from "./derivationHealth";
 
@@ -28,7 +29,6 @@ const RUN_HOUR_END = 5;
 const LOCK_KEY1 = 9_002;
 const LOCK_KEY2 = 1;
 
-let timer: NodeJS.Timeout | null = null;
 // In-memory only — see the module comment for why this isn't persisted.
 let lastFinishedAtMs: number | null = null;
 
@@ -108,22 +108,9 @@ async function tick(): Promise<void> {
 export function startDerivationHealthScheduler(): void {
   if (process.env["NODE_ENV"] === "test") return;
   if (process.env["DISABLE_SYNC_SCHEDULER"] === "1") return;
-  if (timer) return;
-  logger.info(
-    { checkIntervalMs: CHECK_INTERVAL_MS, runWindowCt: `${RUN_HOUR_START}-${RUN_HOUR_END}` },
-    "Starting derivation health scheduler (nightly, report-only)",
-  );
-  timer = setInterval(() => {
-    tick().catch((err) =>
-      logger.error({ err }, "Derivation health tick failed"),
-    );
-  }, CHECK_INTERVAL_MS);
-  timer.unref?.();
-}
-
-export function stopDerivationHealthScheduler(): void {
-  if (timer) {
-    clearInterval(timer);
-    timer = null;
-  }
+  scheduleBackgroundJob({
+    name: "derivation_health",
+    everyMs: CHECK_INTERVAL_MS,
+    run: tick,
+  });
 }

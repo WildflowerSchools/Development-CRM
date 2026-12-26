@@ -1,6 +1,7 @@
 import { db } from "@workspace/db";
 import { grantLeads } from "@workspace/db/schema";
 import { and, asc, inArray, isNotNull, isNull, lt, ne, or } from "drizzle-orm";
+import { scheduleBackgroundJob } from "./backgroundJobs";
 import { logger } from "./logger";
 import {
   GRANT_LEAD_SUMMARY_PROVENANCE,
@@ -54,12 +55,10 @@ async function summarizePendingGrantLeads(): Promise<void> {
 }
 
 export function startGrantLeadSummaryScheduler(): void {
-  const run = () => {
-    void summarizePendingGrantLeads().catch((err) =>
-      logger.error({ err }, "Grant-lead AI headline sweep failed"),
-    );
-  };
-  setTimeout(run, 5_000);
-  setInterval(run, INTERVAL_MS);
-  logger.info("Grant-lead AI headline scheduler started");
+  scheduleBackgroundJob({
+    name: "grant_lead_headlines",
+    everyMs: INTERVAL_MS,
+    firstRunAfterMs: 5_000,
+    run: summarizePendingGrantLeads,
+  });
 }

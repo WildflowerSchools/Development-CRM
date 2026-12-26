@@ -13,6 +13,7 @@ import type {
 } from "@tanstack/react-query";
 
 import type {
+  BackgroundJobsWakeResult,
   CheckEmailGatewayEligibility200,
   CheckEmailGatewayEligibilityBody,
   ConferenceResearchIntegrationTickResult,
@@ -345,6 +346,87 @@ export const useRunConferenceResearchIntegrationTick = <
   return useMutation(
     getRunConferenceResearchIntegrationTickMutationOptions(options),
   );
+};
+export const getWakeBackgroundJobsUrl = () => {
+  return `/api/integrations/background-jobs/wake`;
+};
+
+/**
+ * @summary Runs every background job that is due and stays open while they work, so the Autoscale deployment gives them CPU. Called on a schedule by the "Wake background jobs" GitHub workflow, authenticated by the token GitHub signs for that run rather than a user session. Returns job names only.
+ */
+export const wakeBackgroundJobs = async (
+  options?: Parameters<typeof customFetch>[1],
+): Promise<BackgroundJobsWakeResult> => {
+  return customFetch<BackgroundJobsWakeResult>(getWakeBackgroundJobsUrl(), {
+    ...options,
+    method: "POST",
+  });
+};
+
+export const getWakeBackgroundJobsMutationKey = () =>
+  ["wakeBackgroundJobs"] as const;
+
+export const getWakeBackgroundJobsMutationOptions = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof wakeBackgroundJobs>>,
+    TError,
+    void,
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof wakeBackgroundJobs>>,
+  TError,
+  void,
+  TContext
+> => {
+  const mutationKey = getWakeBackgroundJobsMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof wakeBackgroundJobs>>,
+    void
+  > = () => {
+    return wakeBackgroundJobs(requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type WakeBackgroundJobsMutationResult = NonNullable<
+  Awaited<ReturnType<typeof wakeBackgroundJobs>>
+>;
+
+export type WakeBackgroundJobsMutationError = ErrorType<void>;
+
+/** @summary Runs every background job that is due and stays open while they work, so the Autoscale deployment gives them CPU. Called on a schedule by the "Wake background jobs" GitHub workflow, authenticated by the token GitHub signs for that run rather than a user session. Returns job names only. */
+export const useWakeBackgroundJobs = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof wakeBackgroundJobs>>,
+    TError,
+    void,
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof wakeBackgroundJobs>>,
+  TError,
+  void,
+  TContext
+> => {
+  return useMutation(getWakeBackgroundJobsMutationOptions(options));
 };
 export const getReceiveZoomWebhookUrl = () => {
   return `/api/integrations/zoom/webhook`;

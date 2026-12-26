@@ -1,0 +1,51 @@
+# Wakes the live CRM so its background jobs (Gmail and Calendar sync, Stripe,
+# QuickBooks, Donorbox and the rest) get to run. Production only has CPU while it
+# is answering a request, so each call stays open while the due jobs work. See
+# docs/background-jobs.md.
+# There is no secret to manage: the CRM checks the token GitHub signs for this
+# run. This log is public, so the CRM answers with job names only.
+name: Wake background jobs
+
+on:
+  schedule:
+    # UTC, and off the busy top of the hour, when GitHub delays runs most.
+    - cron: "4,14,24,34,44,54 11-23 * * 1-5" # weekdays, 5-6 AM to 6-7 PM Central
+    - cron: "7,37 11-23 * * 0,6"
+    - cron: "7,37 0-10 * * *"
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+
+concurrency:
+  group: wake-background-jobs
+
+jobs:
+  wake:
+    name: Wake the CRM
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Run the background jobs that are due
+        env:
+          WAKE_URL: https://wfcrm.replit.app/api/integrations/background-jobs/wake
+        run: |
+          set -euo pipefail
+          # A long job keeps going across a few calls; the next scheduled run
+          # picks up whatever is left.
+          for call in 1 2 3 4 5; do
+            token=$(curl -sSf --retry 3 -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+              "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=wfcrm-background-jobs" | jq -r .value)
+            status=$(curl -sS -o reply.json -w '%{http_code}' --max-time 150 \
+              -X POST -H "Authorization: Bearer $token" "$WAKE_URL")
+            if [ "$status" = 404 ]; then
+              echo "::warning::The live CRM doesn't have the wake-up call yet; it needs a publish."
+              exit 0
+            fi
+            if [ "$status" != 200 ]; then
+              echo "::error::The CRM answered $status"
+              exit 1
+            fi
+            jq -c '{succeeded, failed, unfinished}' reply.json
+            if [ "$(jq '.unfinished | length' reply.json)" = 0 ]; then break; fi
+          done

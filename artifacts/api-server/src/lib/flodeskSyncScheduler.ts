@@ -1,6 +1,7 @@
 import { db, pool } from "@workspace/db";
 import { flodeskSyncState, FLODESK_SYNC_STATE_ID } from "@workspace/db/schema";
 import { eq } from "drizzle-orm";
+import { scheduleBackgroundJob } from "./backgroundJobs";
 import { logger } from "./logger";
 import {
   reconcileFlodeskUnsubscribes,
@@ -38,8 +39,6 @@ const RUN_HOUR_END = 5;
 // distinguishes it from media ingest (9001, 1).
 const LOCK_KEY1 = 9_001;
 const LOCK_KEY2 = 2;
-
-let timer: NodeJS.Timeout | null = null;
 
 function chicagoHour(now: number): number {
   const parts = new Intl.DateTimeFormat("en-US", {
@@ -198,9 +197,7 @@ async function tick(): Promise<void> {
   const hour = chicagoHour(Date.now());
   if (hour < RUN_HOUR_START || hour >= RUN_HOUR_END) return;
   if (!isFlodeskConfigured() && !isFlodeskMcpConfigured()) return;
-  void runFlodeskSyncIfDue().catch((err) => {
-    logger.error({ err }, "Flodesk reconcile tick failed");
-  });
+  await runFlodeskSyncIfDue();
 }
 
 export function startFlodeskSyncScheduler(): void {
@@ -210,25 +207,9 @@ export function startFlodeskSyncScheduler(): void {
     logger.info("Flodesk sync scheduler disabled via DISABLE_FLODESK_SYNC=1");
     return;
   }
-  if (timer) return;
-  logger.info(
-    {
-      checkIntervalMs: CHECK_INTERVAL_MS,
-      runWindowCt: `${RUN_HOUR_START}-${RUN_HOUR_END}`,
-    },
-    "Starting Flodesk sync scheduler",
-  );
-  timer = setInterval(() => {
-    tick().catch((err) =>
-      logger.error({ err }, "Unhandled Flodesk reconcile tick error"),
-    );
-  }, CHECK_INTERVAL_MS);
-  timer.unref?.();
-}
-
-export function stopFlodeskSyncScheduler(): void {
-  if (timer) {
-    clearInterval(timer);
-    timer = null;
-  }
+  scheduleBackgroundJob({
+    name: "flodesk_sync",
+    everyMs: CHECK_INTERVAL_MS,
+    run: tick,
+  });
 }

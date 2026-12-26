@@ -3,6 +3,7 @@ import {
   type ConferenceResearchIntegrationTickResult,
 } from "./conferenceResearchN8n";
 import { ConferenceResearchSchemaNotReadyError } from "./conferenceResearchWorker";
+import { registerBackgroundJob } from "./backgroundJobs";
 import { logger } from "./logger";
 
 const STARTUP_DELAY_MS = 7 * 60_000;
@@ -235,6 +236,13 @@ export function startConferenceResearchProductionScheduler(
   if (schedulerStarted) return;
   schedulerStarted = true;
   clearNextDrainTimer = dependencies.clearTimeout;
+  // Its own timer keeps the jittered six-hour chain; this lets a wake-up drain
+  // the queue as well. Overlapping drains return at once.
+  registerBackgroundJob({
+    name: "conference_research",
+    everyMs: DRAIN_INTERVAL_MS,
+    run: dependencies.runDrain,
+  });
   const startupDelayMs = scheduleProductionDrain(
     dependencies,
     STARTUP_DELAY_MS,

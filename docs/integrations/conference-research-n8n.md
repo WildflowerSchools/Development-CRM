@@ -1,6 +1,6 @@
 ---
 status: runbook
-last_verified: 2026-09-30
+last_verified: 2026-12-26
 ---
 
 # Conference research scheduler
@@ -18,7 +18,8 @@ timing, leases, source evidence, speaker proposals, and review decisions.
   queue step at a time, waits 15 seconds while work remains, and stops after 25
   steps. The schedule is intentionally not tied to America/Chicago: an Autoscale
   restart or sleep may delay it, and each step derives missed windows when it
-  runs.
+  runs. A production wake-up ([background jobs](../background-jobs.md)) also
+  drains the queue, on the first call after a restart and then every six hours.
 - `CONFERENCE_RESEARCH_IN_APP_SCHEDULER=off` disables only this in-app clock.
   Development retains its existing worker behavior.
 - Each bounded step owns the production advisory-lock session for its full

@@ -391,6 +391,23 @@ paths:
                 { $ref: "#/components/schemas/ConferenceResearchIntegrationTickResult" }
         "401": { description: Missing or invalid integration bearer token }
         "503": { description: Integration bearer token is not configured }
+  /integrations/background-jobs/wake:
+    post:
+      operationId: wakeBackgroundJobs
+      tags: [integrations]
+      summary: >-
+        Runs every background job that is due and stays open while they work,
+        so the Autoscale deployment gives them CPU. Called on a schedule by the
+        "Wake background jobs" GitHub workflow, authenticated by the token
+        GitHub signs for that run rather than a user session. Returns job names
+        only.
+      responses:
+        "200":
+          description: The due jobs ran, or the time limit passed
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BackgroundJobsWakeResult" }
+        "401": { description: Missing or invalid GitHub workflow token }
   # ─── Zoom event subscription (signed by Zoom, no user session) ─────────────
   /integrations/zoom/webhook:
     post:
@@ -14869,6 +14886,16 @@ components:
         received: { type: boolean }
         plainToken: { type: string }
         encryptedToken: { type: string }
+    BackgroundJobsWakeResult:
+      type: object
+      required: [succeeded, failed, unfinished]
+      properties:
+        succeeded: { type: array, items: { type: string } }
+        failed: { type: array, items: { type: string } }
+        unfinished:
+          type: array
+          items: { type: string }
+          description: Still running, or not started yet, when the time was up
     ConferenceResearchIntegrationTickResult:
       type: object
       required:

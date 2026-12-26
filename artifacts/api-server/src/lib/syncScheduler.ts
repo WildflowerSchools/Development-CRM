@@ -6,6 +6,7 @@ import {
   users,
 } from "@workspace/db/schema";
 import { and, eq, isNull, sql } from "drizzle-orm";
+import { scheduleBackgroundJob } from "./backgroundJobs";
 import { logger } from "./logger";
 import { syncUserGmail } from "./gmailSync";
 import { syncUserCalendar } from "./calendarSync";
@@ -38,7 +39,7 @@ const EMAIL_INTEL_BACKFILL_WATERMARK = new Date("2026-09-23T18:40:00.000Z");
  * settles. Gmail then Calendar run sequentially per user; errors in
  * one don't block the other.
  *
- * The scheduler never throws out of `tick()` — each user is wrapped in
+ * One user's failure never stops the sweep — each user is wrapped in
  * try/catch and errors are persisted to google_oauth_tokens.last_error
  * by the sync workers themselves (see gmailSync.ts / calendarSync.ts).
  */
@@ -96,7 +97,6 @@ function userJitter(userId: string): number {
 }
 
 let running = false;
-let timer: NodeJS.Timeout | null = null;
 
 interface DueRow {
   userId: string;
@@ -249,8 +249,6 @@ export async function tick(now: number = Date.now()): Promise<void> {
         }
       }
     }
-  } catch (err) {
-    logger.error({ err }, "Sync scheduler tick failed");
   } finally {
     running = false;
   }
@@ -264,29 +262,9 @@ export function startSyncScheduler(): void {
     logger.info("Sync scheduler disabled via DISABLE_SYNC_SCHEDULER=1");
     return;
   }
-  if (timer) return;
-  logger.info(
-    {
-      tickMs: TICK_MS,
-      businessHoursIntervalMs: BUSINESS_HOURS_INTERVAL_MS,
-      offHoursIntervalMs: OFF_HOURS_INTERVAL_MS,
-      jitterMs: JITTER_MS,
-      timeZone: "America/Chicago",
-    },
-    "Starting sync scheduler",
-  );
-  timer = setInterval(() => {
-    tick().catch((err) => {
-      logger.error({ err }, "Unhandled error in scheduler tick");
-    });
-  }, TICK_MS);
-  // Allow the process to exit cleanly during graceful shutdown.
-  timer.unref?.();
-}
-
-export function stopSyncScheduler(): void {
-  if (timer) {
-    clearInterval(timer);
-    timer = null;
-  }
+  scheduleBackgroundJob({
+    name: "google_sync",
+    everyMs: TICK_MS,
+    run: () => tick(),
+  });
 }
