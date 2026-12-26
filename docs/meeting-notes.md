@@ -143,6 +143,11 @@ calendar sync skipped were never stored: after publishing, run
 `0313_reread_calendars_for_meeting_rule.sql` from Data conversions so each
 connected calendar is read once more from the start.
 
+Calendar sync reads a connected calendar in full once, through one year ahead,
+and after that asks Google only for what changed. It reads in full again when
+Google's change marker expires, or when less than 180 days of that year remain,
+so that unchanged recurring meetings further out are picked up.
+
 #### Network school domains: admin control and release
 
 An admin opens **`/admin?tab=users` → Users → Network school email domains**

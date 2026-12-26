@@ -28,7 +28,7 @@ description: Grouped index of email/calendar-sync lessons — Gmail/Calendar syn
   **How to apply:** inspect attendee/person links; do not treat first-name-only
   titles as staff meetings or replace missing contact links with title exceptions.
 
-- Calendar recurring-instance bootstraps need a finite, persisted `bootstrap_time_max` beside the page cursor. Unbounded future recurrence never drains; do not recompute the horizon on each resumed page. See `calendarSync.ts` and `calendar-bootstrap-progress.integration.test.ts`.
+- Calendar recurring-instance bootstraps need a finite, persisted `bootstrap_time_max` beside the page cursor. Unbounded future recurrence never drains; do not recompute the horizon on each resumed page. Never sort that sweep: Google omits `nextSyncToken` from any list with `orderBy`, and without a token the sweep restarts forever. See `calendarSync.ts` and `calendar-bootstrap-progress.integration.test.ts`.
 
 
 - [email-messages cross-mailbox dedup](email-messages-cross-mailbox-dedup.md) — same Gmail message stored once per mailbox; list endpoint uses DISTINCT ON (gmail_message_id) to deduplicate.

@@ -1,6 +1,10 @@
 import { db, pool } from "@workspace/db";
-import { contactHistoryImports, googleOauthTokens } from "@workspace/db/schema";
-import { and, asc, eq, isNull, lt, lte, sql } from "drizzle-orm";
+import {
+  contactHistoryImports,
+  googleOauthTokens,
+  users,
+} from "@workspace/db/schema";
+import { and, asc, eq, getTableColumns, isNull, lt, lte, sql } from "drizzle-orm";
 import { backfillEmailAddressForUser } from "./gmailBackfill";
 import { backfillCalendarAddressForUser } from "./calendarSync";
 import { logger } from "./logger";
@@ -21,7 +25,8 @@ let draining = false;
 
 /**
  * Put a newly linked contact address on the import work list, for the Gmail
- * and Calendar history of every connected staff account. Call it in the
+ * and Calendar history of every connected account of active staff, the same
+ * accounts the sync scheduler reads. Call it in the
  * transaction that links the address, then `wakeContactHistoryImports` once
  * that commits. The list is stored because the API can be restarted, or its
  * instance replaced, at any moment while imports take minutes each.
@@ -35,7 +40,8 @@ export async function enqueueContactHistoryImports(
   const connectedUsers = await tx
     .select({ userId: googleOauthTokens.userId })
     .from(googleOauthTokens)
-    .where(isNull(googleOauthTokens.revokedAt));
+    .innerJoin(users, eq(users.id, googleOauthTokens.userId))
+    .where(and(isNull(googleOauthTokens.revokedAt), isNull(users.archivedAt)));
   if (connectedUsers.length === 0) return;
   await tx
     .insert(contactHistoryImports)
@@ -112,13 +118,18 @@ export async function drainContactHistoryImports(): Promise<number | null> {
   }
 }
 
-/** Runs the oldest due import. Returns false when there is none. */
+/**
+ * Runs the oldest due import. Returns false when there is none. Imports queued
+ * for someone archived since then wait, and run if that person is restored.
+ */
 async function runNextImport(): Promise<boolean> {
   const [due] = await db
-    .select()
+    .select(getTableColumns(contactHistoryImports))
     .from(contactHistoryImports)
+    .innerJoin(users, eq(users.id, contactHistoryImports.mailboxUserId))
     .where(
       and(
+        isNull(users.archivedAt),
         isNull(contactHistoryImports.completedAt),
         lt(contactHistoryImports.attempts, MAX_ATTEMPTS),
         lte(contactHistoryImports.nextAttemptAt, sql`now()`),
