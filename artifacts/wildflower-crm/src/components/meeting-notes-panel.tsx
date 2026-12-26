@@ -1188,9 +1188,9 @@ export function MeetingNextStepsProposalDialog({
           {draft.map((proposal, index) => (
             <div
               key={index}
-              className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_140px_140px_auto] gap-2 items-start rounded-md border p-3"
+              className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_140px_auto] gap-2 items-start rounded-md border p-3"
             >
-              <label className="flex gap-2 text-sm sm:col-span-4">
+              <label className="flex gap-2 text-sm sm:col-span-3">
                 <input type="checkbox" checked={!unchecked.includes(index)}
                   aria-label={`Apply proposal ${index + 1}`}
                   onChange={e => setUnchecked(items => e.target.checked ? items.filter(i => i !== index) : [...items, index])} />
@@ -1198,9 +1198,9 @@ export function MeetingNextStepsProposalDialog({
                 {proposal.assignmentNeedsReview && <span className="text-amber-700">Unassigned — fallback owner; confirm or reassign</span>}
               </label>
               <Textarea
-                rows={3}
+                rows={1}
                 maxLength={160}
-                className="min-w-0 break-words"
+                className="min-w-0 sm:col-span-3 break-words field-sizing-content"
                 value={proposal.title}
                 onChange={(event) =>
                   setDraft((items) =>
@@ -1265,19 +1265,19 @@ export function MeetingNextStepsProposalDialog({
                 value={proposal.description ?? ""}
                 rows={2}
                 maxLength={1000}
-                className="min-w-0 sm:col-span-4 break-words field-sizing-content"
+                className="min-w-0 sm:col-span-3 break-words field-sizing-content"
                 placeholder="Task context (optional)"
                 aria-label={`Context for proposed task ${index + 1}`}
                 onChange={(event) => setDraft((items) => items.map((item, i) => i === index ? { ...item, description: event.target.value || null } : item))}
               />
-              {proposal.evidence && <p className="text-xs text-muted-foreground sm:col-span-4">Evidence: “{proposal.evidence}”</p>}
-              {(proposal.kind === "person_update" || proposal.kind === "organization_update") && <div className="sm:col-span-4 space-y-1 text-sm">
+              {proposal.evidence && <p className="text-xs text-muted-foreground sm:col-span-3">Evidence: “{proposal.evidence}”</p>}
+              {(proposal.kind === "person_update" || proposal.kind === "organization_update") && <div className="sm:col-span-3 space-y-1 text-sm">
                 <p>{proposal.field}: {proposal.currentValue || "(not recorded)"} →</p>
                 <Textarea className="field-sizing-content" aria-label={`New profile value ${index + 1}`} value={proposal.newValue ?? ""}
                   onChange={e => setDraft(items => items.map((p, i) => i === index ? { ...p, newValue: e.target.value } : p))} />
               </div>}
-              {proposal.kind === "answer" && <div className="sm:col-span-4 text-sm"><p>{proposal.answer}</p><p className="text-xs text-muted-foreground">CRM evidence: {proposal.answerEvidence}</p></div>}
-              {proposal.kind === "email" && <div className="sm:col-span-4 space-y-2">
+              {proposal.kind === "answer" && <div className="sm:col-span-3 text-sm"><p>{proposal.answer}</p><p className="text-xs text-muted-foreground">CRM evidence: {proposal.answerEvidence}</p></div>}
+              {proposal.kind === "email" && <div className="sm:col-span-3 space-y-2">
                 <Input aria-label={`Follow-up subject ${index + 1}`} value={proposal.subject ?? ""}
                   onChange={e => setDraft(items => items.map((p, i) => i === index ? { ...p, subject: e.target.value } : p))} />
                 <Textarea rows={6} aria-label={`Follow-up body ${index + 1}`} value={proposal.body ?? ""}
