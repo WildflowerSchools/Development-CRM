@@ -230,7 +230,8 @@ person's older history can take a while to appear. The queue is the
 or a publish does not lose it: the next API instance carries on. A failed import
 is retried with growing delays, up to eight attempts, while the others run.
 A message deleted from Gmail since it was synced is passed over, not counted as
-a failure.
+a failure. Accounts of archived staff are not searched, even when their Google
+access is still active, just as the regular sync skips them.
 
 The inbox sync and the Email Tracking action queue intentionally have
 different thresholds. Gmail excludes Spam and Trash before sync. Other

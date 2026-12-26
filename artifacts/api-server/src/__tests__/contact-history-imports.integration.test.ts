@@ -132,6 +132,36 @@ describe.skipIf(!HAS_DB)("contact history imports", () => {
     expect(await rowsFor(address("cy"))).toEqual([]);
   });
 
+  it("leaves the accounts of archived staff alone", async () => {
+    const setArchived = (archivedAt: Date | null) =>
+      dbMod.db
+        .update(dbMod.users)
+        .set({ archivedAt })
+        .where(orm.eq(dbMod.users.id, STAFF[1]!));
+    try {
+      await link(address("gil"));
+      await setArchived(new Date());
+      await link(address("hal"));
+      expect(
+        new Set((await rowsFor(address("hal"))).map((r) => r.mailboxUserId)),
+      ).not.toContain(STAFF[1]);
+      await lib.drainContactHistoryImports();
+      expect(finished.some((entry) => entry.includes(STAFF[1]!))).toBe(false);
+      expect(finished).toContain(`${address("gil")} ${STAFF[0]} gmail`);
+
+      // What was queued before they were archived runs once they are restored.
+      finished = [];
+      await setArchived(null);
+      await lib.drainContactHistoryImports();
+      expect(finished).toEqual([
+        `${address("gil")} ${STAFF[1]} calendar`,
+        `${address("gil")} ${STAFF[1]} gmail`,
+      ]);
+    } finally {
+      await setArchived(null);
+    }
+  });
+
   it("retries a failed import later and keeps running the others", async () => {
     importers.gmail.mockImplementation(async (userId, emailAddress) => {
       if (emailAddress === address("dee") && userId === STAFF[0]) {
