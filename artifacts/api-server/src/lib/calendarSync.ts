@@ -48,7 +48,9 @@ import { isCrmMeeting, crmMeetingEligibleSql } from "./crmMeeting";
  *      BOOTSTRAP_MAX_PAGES_PER_RUN per run; pending
  *      pageToken goes into `bootstrap_page_token`. When fully
  *      drained we write the final response's `nextSyncToken` into
- *      `sync_token` and flip `bootstrap_completed_at`.
+ *      `sync_token` and flip `bootstrap_completed_at`. Events arrive in
+ *      no particular order: Google withholds the sync token from a
+ *      sorted list, and without one every sweep starts over.
  *
  *   2. Incremental — `events.list?syncToken=<saved>`, paginated.
  *      Capped at INCR_MAX_PAGES_PER_RUN; pending pageToken goes into
@@ -56,7 +58,9 @@ import { isCrmMeeting, crmMeetingEligibleSql } from "./crmMeeting";
  *      replaced when a full drain completes with zero per-event
  *      errors — same rationale as Gmail's `last_history_id`. On
  *      `CalendarSyncTokenGoneError` we clear the token + bootstrap
- *      marker and re-bootstrap next run.
+ *      marker and re-bootstrap next run. We do the same once the
+ *      future horizon is less than HORIZON_REFRESH_DAYS away, so
+ *      unchanged recurring meetings beyond it get read in time.
  *
  * Per-event pipeline (`processOneEvent`):
  *   a. Resolve attendee emails (organizer + attendees, lowercased,
@@ -84,6 +88,15 @@ export function calendarBootstrapEnd(anchor: Date): Date {
   const end = new Date(anchor);
   end.setUTCFullYear(end.getUTCFullYear() + 1);
   return end;
+}
+
+/** Time to sweep again, before unchanged recurring meetings run out. */
+const HORIZON_REFRESH_DAYS = 180;
+function calendarHorizonIsNear(horizon: Date | null, now = Date.now()) {
+  return (
+    horizon !== null &&
+    horizon.getTime() - now < HORIZON_REFRESH_DAYS * 24 * 60 * 60_000
+  );
 }
 
 const BOOTSTRAP_PAGE_SIZE = 250;
@@ -305,7 +318,10 @@ export async function syncUserCalendar(
         meetingFilterConfig,
         allTripWindows,
       );
-    } else if (state.syncToken) {
+    } else if (
+      state.syncToken &&
+      !calendarHorizonIsNear(state.bootstrapTimeMax)
+    ) {
       try {
         await runIncrementalPass(
           grant,
@@ -348,12 +364,13 @@ export async function syncUserCalendar(
         throw e;
       }
     } else {
-      // bootstrap_completed but no syncToken — degenerate state.
-      // Re-bootstrap rather than risk re-fetching all of history.
+      // The horizon is running out, or bootstrap_completed without a
+      // syncToken (degenerate state). Sweep again from the start.
       report.mode = "rebootstrap";
       await db
         .update(calendarSyncState)
         .set({
+          syncToken: null,
           bootstrapCompletedAt: null,
           bootstrapTimeMax: null,
           bootstrapPageToken: null,
@@ -416,13 +433,10 @@ async function runBootstrapPass(
   tripWindows: TripWindow[],
 ): Promise<void> {
   // Anchor at the Unix epoch so we fetch the entire calendar history.
-  // We can't simply omit `timeMin` — with `singleEvents=true` (which
-  // we need to flatten recurring masters into instances), Google
-  // requires `timeMin` + `orderBy=startTime` for stable pagination;
-  // without them the API rejects subsequent page tokens with
-  // "Invalid page token value." Page caps + the in-process scheduler
-  // drain large calendars over multiple runs without blowing Google
-  // quota.
+  // Every page of the sweep repeats the same query, as Google requires.
+  // It must not be sorted: see `forSync`. Page caps + the in-process
+  // scheduler drain large calendars over multiple runs without blowing
+  // Google quota.
   const BOOTSTRAP_TIME_MIN = "1970-01-01T00:00:00Z";
   // Expanding an unbounded recurring series never drains. Use one fixed
   // horizon across every resumed page, stored alongside the page cursor.
@@ -454,6 +468,7 @@ async function runBootstrapPass(
       page = await listEvents(grant.accessToken, state.gcalCalendarId, {
         timeMin: BOOTSTRAP_TIME_MIN,
         timeMax: bootstrapTimeMax.toISOString(),
+        forSync: true,
         pageToken: currentPageToken,
         maxResults: BOOTSTRAP_PAGE_SIZE,
       });
@@ -520,6 +535,12 @@ async function runBootstrapPass(
     // supplies nextSyncToken on the FINAL page of a paginated
     // sweep, so finalSyncToken must be set here — but guard anyway,
     // since an empty calendar still returns one.
+    if (!finalSyncToken) {
+      logger.warn(
+        { userId: grant.userId },
+        "Calendar sweep ended without a sync token; it will start over",
+      );
+    }
     await db
       .update(calendarSyncState)
       .set({

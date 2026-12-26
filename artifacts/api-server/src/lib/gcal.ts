@@ -95,6 +95,11 @@ export interface ListEventsOpts {
   timeMin?: string | null; // ISO; ignored if syncToken provided
   timeMax?: string | null; // ISO; ignored if syncToken provided
   query?: string | null; // free-text Google Calendar search (`q`)
+  /**
+   * First sweep of an incremental sync. Google omits `nextSyncToken` from any
+   * list that sets `orderBy`, so this one comes back unordered.
+   */
+  forSync?: boolean;
   maxResults?: number;
   signal?: AbortSignal;
 }
@@ -122,7 +127,7 @@ export async function listEvents(
     params.set("timeMin", opts.timeMin);
     if (opts.timeMax) params.set("timeMax", opts.timeMax);
     // orderBy is only allowed in non-syncToken mode.
-    params.set("orderBy", "startTime");
+    if (!opts.forSync) params.set("orderBy", "startTime");
   }
   if (opts.pageToken) params.set("pageToken", opts.pageToken);
   if (opts.query) params.set("q", opts.query);

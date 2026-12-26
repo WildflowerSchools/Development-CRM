@@ -76,6 +76,37 @@ describe("calendar bootstrap progress", () => {
     expect(state.bootstrapCompletedAt).toBeInstanceOf(Date);
     expect(state.bootstrapPageToken).toBeNull();
     expect(state.syncToken).toBe("complete-sync");
+    expect(list.mock.calls.every((call) => call[2].forSync)).toBe(true);
+  });
+  it("reads only changes after a sweep, and sweeps again before the horizon runs out", async () => {
+    const { syncUserCalendar } = await import("../lib/calendarSync");
+    const mine = eq(schema.calendarSyncState.calendarUserId, RUN);
+    list.mockResolvedValue({ items: [], nextSyncToken: "changes-sync" });
+    const settled = await syncUserCalendar(RUN);
+    expect(settled.report?.mode).toBe("incremental");
+    expect(list.mock.calls.map((call) => call[2].syncToken)).toEqual([
+      "complete-sync",
+    ]);
+
+    await schema.db
+      .update(schema.calendarSyncState)
+      .set({ bootstrapTimeMax: new Date(Date.now() + 30 * 24 * 60 * 60_000) })
+      .where(mine);
+    expect((await syncUserCalendar(RUN)).report?.mode).toBe("rebootstrap");
+    const [reset] = await schema.db
+      .select()
+      .from(schema.calendarSyncState)
+      .where(mine);
+    expect(reset).toMatchObject({
+      bootstrapCompletedAt: null,
+      bootstrapTimeMax: null,
+      syncToken: null,
+    });
+    const swept = await syncUserCalendar(RUN);
+    expect(swept.report).toMatchObject({
+      bootstrapCompleted: true,
+      hasSyncToken: true,
+    });
   });
   it("syncs actual CRM invitees regardless of title, preserves losses for review and keeps travel separate", async () => {
     const guest = `${RUN}@funder.example`;
