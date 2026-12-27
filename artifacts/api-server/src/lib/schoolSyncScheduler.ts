@@ -1,6 +1,7 @@
 import { db, pool } from "@workspace/db";
 import { schoolSyncState, SCHOOL_SYNC_STATE_ID } from "@workspace/db/schema";
 import { eq } from "drizzle-orm";
+import { scheduleBackgroundJob } from "./backgroundJobs";
 import { logger } from "./logger";
 import { syncSchoolsFromAirtable, type SchoolSyncSummary } from "./schoolSync";
 import { isAirtableConfigured } from "./airtableClient";
@@ -29,8 +30,6 @@ const RUN_HOUR_END = 5;
 // from media ingest (9001,1) and Flodesk (9001,2).
 const LOCK_KEY1 = 9_001;
 const LOCK_KEY2 = 3;
-
-let timer: NodeJS.Timeout | null = null;
 
 function chicagoHour(now: number): number {
   const parts = new Intl.DateTimeFormat("en-US", {
@@ -161,9 +160,7 @@ async function tick(): Promise<void> {
   const hour = chicagoHour(Date.now());
   if (hour < RUN_HOUR_START || hour >= RUN_HOUR_END) return;
   if (!isAirtableConfigured()) return;
-  void runSchoolSyncIfDue().catch((err) => {
-    logger.error({ err }, "School sync tick failed");
-  });
+  await runSchoolSyncIfDue();
 }
 
 export function startSchoolSyncScheduler(): void {
@@ -173,25 +170,9 @@ export function startSchoolSyncScheduler(): void {
     logger.info("School sync scheduler disabled via DISABLE_SCHOOL_SYNC=1");
     return;
   }
-  if (timer) return;
-  logger.info(
-    {
-      checkIntervalMs: CHECK_INTERVAL_MS,
-      runWindowCt: `${RUN_HOUR_START}-${RUN_HOUR_END}`,
-    },
-    "Starting school sync scheduler",
-  );
-  timer = setInterval(() => {
-    tick().catch((err) =>
-      logger.error({ err }, "Unhandled school sync tick error"),
-    );
-  }, CHECK_INTERVAL_MS);
-  timer.unref?.();
-}
-
-export function stopSchoolSyncScheduler(): void {
-  if (timer) {
-    clearInterval(timer);
-    timer = null;
-  }
+  scheduleBackgroundJob({
+    name: "school_sync",
+    everyMs: CHECK_INTERVAL_MS,
+    run: tick,
+  });
 }

@@ -1,6 +1,7 @@
 import { db, pool } from "@workspace/db";
 import { emailProposals } from "@workspace/db/schema";
 import { and, eq, isNotNull, sql } from "drizzle-orm";
+import { scheduleBackgroundJob } from "./backgroundJobs";
 import { logger } from "./logger";
 import { analyzePendingForUser } from "./analyzePending";
 import { withSyncLock } from "./syncLock";
@@ -45,8 +46,6 @@ const RETRY_COOLDOWN_MS = 24 * 60 * 60 * 1000;
 // task-suggestion (9_002) sweeps and the per-source syncLock tags.
 const LOCK_KEY1 = 9_003;
 const LOCK_KEY2 = 1;
-
-let timer: NodeJS.Timeout | null = null;
 
 function chicagoHour(now: number): number {
   const parts = new Intl.DateTimeFormat("en-US", {
@@ -160,11 +159,7 @@ export async function recoverErroredEmailProposalsIfDue(): Promise<RecoverySumma
 async function tick(): Promise<void> {
   const hour = chicagoHour(Date.now());
   if (hour < RUN_HOUR_START || hour >= RUN_HOUR_END) return;
-  // Fire-and-forget: the sequential sweep can be long; don't block the
-  // interval timer. The advisory lock prevents overlapping runs.
-  void recoverErroredEmailProposalsIfDue().catch((err) => {
-    logger.error({ err }, "Email-intel recovery tick failed");
-  });
+  await recoverErroredEmailProposalsIfDue();
 }
 
 export function startEmailIntelRecoveryScheduler(): void {
@@ -176,26 +171,9 @@ export function startEmailIntelRecoveryScheduler(): void {
     );
     return;
   }
-  if (timer) return;
-  logger.info(
-    {
-      checkIntervalMs: CHECK_INTERVAL_MS,
-      runWindowCt: `${RUN_HOUR_START}-${RUN_HOUR_END}`,
-      retryCooldownMs: RETRY_COOLDOWN_MS,
-    },
-    "Starting email-intel recovery scheduler",
-  );
-  timer = setInterval(() => {
-    tick().catch((err) =>
-      logger.error({ err }, "Unhandled email-intel recovery tick error"),
-    );
-  }, CHECK_INTERVAL_MS);
-  timer.unref?.();
-}
-
-export function stopEmailIntelRecoveryScheduler(): void {
-  if (timer) {
-    clearInterval(timer);
-    timer = null;
-  }
+  scheduleBackgroundJob({
+    name: "email_intel_recovery",
+    everyMs: CHECK_INTERVAL_MS,
+    run: tick,
+  });
 }

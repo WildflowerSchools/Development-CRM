@@ -1,3 +1,4 @@
+import { scheduleBackgroundJob } from "./backgroundJobs";
 import { logger } from "./logger";
 import { syncStripe } from "./stripeSync";
 import { stripeConfigured } from "./stripeClient";
@@ -12,17 +13,10 @@ import { stripeConfigured } from "./stripeClient";
 
 const SYNC_INTERVAL_MS = 30 * 60_000; // every 30 minutes
 
-let timer: NodeJS.Timeout | null = null;
-
 async function tick(): Promise<void> {
-  try {
-    const summary = await syncStripe();
-    if (summary.ran && (summary.staged > 0 || summary.payouts > 0)) {
-      logger.info({ summary }, "Stripe sync tick complete");
-    }
-  } catch (err) {
-    // syncStripe already records lastError on the sync-state row.
-    logger.error({ err }, "Stripe sync tick failed");
+  const summary = await syncStripe();
+  if (summary.ran && (summary.staged > 0 || summary.payouts > 0)) {
+    logger.info({ summary }, "Stripe sync tick complete");
   }
 }
 
@@ -41,20 +35,9 @@ export function startStripeSyncScheduler(): void {
     );
     return;
   }
-  if (timer) return;
-  logger.info(
-    { intervalMs: SYNC_INTERVAL_MS },
-    "Starting Stripe sync scheduler",
-  );
-  timer = setInterval(() => {
-    void tick();
-  }, SYNC_INTERVAL_MS);
-  timer.unref?.();
-}
-
-export function stopStripeSyncScheduler(): void {
-  if (timer) {
-    clearInterval(timer);
-    timer = null;
-  }
+  scheduleBackgroundJob({
+    name: "stripe_sync",
+    everyMs: SYNC_INTERVAL_MS,
+    run: tick,
+  });
 }

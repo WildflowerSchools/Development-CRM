@@ -865,6 +865,13 @@ export interface ZoomWebhookResponse {
   encryptedToken?: string;
 }
 
+export interface BackgroundJobsWakeResult {
+  succeeded: string[];
+  failed: string[];
+  /** Still running, or not started yet, when the time was up */
+  unfinished: string[];
+}
+
 export type ConferenceResearchIntegrationTickResultStatus = typeof ConferenceResearchIntegrationTickResultStatus[keyof typeof ConferenceResearchIntegrationTickResultStatus];
 
 

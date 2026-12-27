@@ -93,6 +93,17 @@ export const RunConferenceResearchIntegrationTickResponse = zod.object({
 });
 
 /**
+ * @summary Runs every background job that is due and stays open while they work, so the Autoscale deployment gives them CPU. Called on a schedule by the "Wake background jobs" GitHub workflow, authenticated by the token GitHub signs for that run rather than a user session. Returns job names only.
+ */
+export const WakeBackgroundJobsResponse = zod.object({
+  succeeded: zod.array(zod.string()),
+  failed: zod.array(zod.string()),
+  unfinished: zod
+    .array(zod.string())
+    .describe("Still running, or not started yet, when the time was up"),
+});
+
+/**
  * @summary Receives event notifications from the WFCRM Zoom Server-to-Server OAuth app. Answers Zoom's endpoint URL validation challenge and verifies the x-zm-signature header on every other event with the event subscription secret token (ZOOM_FORWFCRM_EVENTSUB_SECRET) rather than a user session. Supported events for automatic transcript capture are queued before acknowledgement when the integration is enabled.
  */
 export const ReceiveZoomWebhookBody = zod

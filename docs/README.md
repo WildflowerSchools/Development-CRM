@@ -67,6 +67,11 @@ unverified and confirm against code before relying on it.
    two-plane conceptual framing and ratified relationship context; its physical
    money target is partly superseded by the implemented bank-spine ADR.
 
+## Background jobs
+
+- [`background-jobs.md`](background-jobs.md) — **current-status**: where recurring
+  jobs register and how the GitHub workflow wakes them in production.
+
 ## Zoom
 
 - [`zoom-integration.md`](zoom-integration.md) — **current-status**: the Zoom event

@@ -1,6 +1,7 @@
 import { db, pool } from "@workspace/db";
 import { mediaIngestState, MEDIA_INGEST_STATE_ID } from "@workspace/db/schema";
 import { eq } from "drizzle-orm";
+import { scheduleBackgroundJob } from "./backgroundJobs";
 import { logger } from "./logger";
 import { ingestMediaMentions, type IngestSummary } from "./mediaIngest";
 
@@ -26,8 +27,6 @@ const RUN_HOUR_END = 5;
 // namespace that won't collide with syncLock's per-source tags (1, 2).
 const LOCK_KEY1 = 9_001;
 const LOCK_KEY2 = 1;
-
-let timer: NodeJS.Timeout | null = null;
 
 function chicagoHour(now: number): number {
   const parts = new Intl.DateTimeFormat("en-US", {
@@ -161,10 +160,7 @@ export async function runMediaIngestIfDue(opts?: {
 async function tick(): Promise<void> {
   const hour = chicagoHour(Date.now());
   if (hour < RUN_HOUR_START || hour >= RUN_HOUR_END) return;
-  // Fire-and-forget: the sweep is long; don't block the interval timer.
-  void runMediaIngestIfDue().catch((err) => {
-    logger.error({ err }, "Media ingest tick failed");
-  });
+  await runMediaIngestIfDue();
 }
 
 export function startMediaIngestScheduler(): void {
@@ -174,20 +170,9 @@ export function startMediaIngestScheduler(): void {
     logger.info("Media ingest scheduler disabled via DISABLE_MEDIA_INGEST=1");
     return;
   }
-  if (timer) return;
-  logger.info(
-    { checkIntervalMs: CHECK_INTERVAL_MS, runWindowCt: `${RUN_HOUR_START}-${RUN_HOUR_END}` },
-    "Starting media ingest scheduler",
-  );
-  timer = setInterval(() => {
-    tick().catch((err) => logger.error({ err }, "Unhandled media ingest tick error"));
-  }, CHECK_INTERVAL_MS);
-  timer.unref?.();
-}
-
-export function stopMediaIngestScheduler(): void {
-  if (timer) {
-    clearInterval(timer);
-    timer = null;
-  }
+  scheduleBackgroundJob({
+    name: "media_ingest",
+    everyMs: CHECK_INTERVAL_MS,
+    run: tick,
+  });
 }

@@ -4,6 +4,7 @@ import healthRouter from "./health";
 import flodeskChatgptMcpRouter from "./flodeskChatgptMcp";
 import chiefOfStaffMcpRouter from "./chiefOfStaffMcp";
 import conferenceResearchIntegrationRouter from "./conferenceResearchIntegration";
+import backgroundJobsRouter from "./backgroundJobs";
 import zoomWebhookRouter from "./zoomWebhook";
 import emailGatewayIntegrationRouter from "./emailGatewayIntegration";
 import usersRouter from "./users";
@@ -93,6 +94,8 @@ router.use(flodeskChatgptMcpRouter);
 // Dedicated bearer auth must run before session-authenticated subrouters.
 router.use(chiefOfStaffMcpRouter);
 router.use(conferenceResearchIntegrationRouter);
+// Authenticates with a GitHub-signed workflow token (no user session).
+router.use(backgroundJobsRouter);
 // Zoom authenticates with its own request signature (no user session), so it
 // mounts with the other machine-to-machine routers, ahead of session auth.
 router.use(zoomWebhookRouter);

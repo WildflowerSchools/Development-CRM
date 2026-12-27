@@ -7,6 +7,7 @@ import {
 import { and, asc, eq, getTableColumns, isNull, lt, lte, sql } from "drizzle-orm";
 import { backfillEmailAddressForUser } from "./gmailBackfill";
 import { backfillCalendarAddressForUser } from "./calendarSync";
+import { scheduleBackgroundJob } from "./backgroundJobs";
 import { logger } from "./logger";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -20,7 +21,7 @@ const RETRY_DELAY_MINUTES = 10;
 const LOCK_KEY1 = 9_005;
 const LOCK_KEY2 = 1;
 
-let timer: NodeJS.Timeout | null = null;
+let scheduled = false;
 let draining = false;
 
 /**
@@ -73,7 +74,7 @@ export async function enqueueContactHistoryImports(
 /** Start working the list now instead of at the next minute's check. */
 export function wakeContactHistoryImports(): void {
   // Without the scheduler (tests, or syncing switched off) nothing drains.
-  if (!timer) return;
+  if (!scheduled) return;
   void drainContactHistoryImports().catch((err) =>
     logger.error({ err }, "Contact history imports failed"),
   );
@@ -198,7 +199,10 @@ async function runNextImport(): Promise<boolean> {
 export function startContactHistoryImportScheduler(): void {
   if (process.env["NODE_ENV"] === "test") return;
   if (process.env["DISABLE_SYNC_SCHEDULER"] === "1") return;
-  if (timer) return;
-  timer = setInterval(wakeContactHistoryImports, CHECK_INTERVAL_MS);
-  timer.unref?.();
+  scheduled = true;
+  scheduleBackgroundJob({
+    name: "contact_history_imports",
+    everyMs: CHECK_INTERVAL_MS,
+    run: drainContactHistoryImports,
+  });
 }

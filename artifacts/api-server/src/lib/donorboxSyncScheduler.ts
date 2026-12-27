@@ -1,3 +1,4 @@
+import { scheduleBackgroundJob } from "./backgroundJobs";
 import { logger } from "./logger";
 import { syncDonorbox } from "./donorboxSync";
 import { isDonorboxConfigured } from "./donorboxClient";
@@ -12,17 +13,10 @@ import { isDonorboxConfigured } from "./donorboxClient";
 
 const SYNC_INTERVAL_MS = 30 * 60_000; // every 30 minutes
 
-let timer: NodeJS.Timeout | null = null;
-
 async function tick(): Promise<void> {
-  try {
-    const summary = await syncDonorbox();
-    if (summary.ran && summary.upserted > 0) {
-      logger.info({ summary }, "Donorbox sync tick complete");
-    }
-  } catch (err) {
-    // syncDonorbox already records lastError on the sync-state row.
-    logger.error({ err }, "Donorbox sync tick failed");
+  const summary = await syncDonorbox();
+  if (summary.ran && summary.upserted > 0) {
+    logger.info({ summary }, "Donorbox sync tick complete");
   }
 }
 
@@ -39,20 +33,9 @@ export function startDonorboxSyncScheduler(): void {
     );
     return;
   }
-  if (timer) return;
-  logger.info(
-    { intervalMs: SYNC_INTERVAL_MS },
-    "Starting Donorbox sync scheduler",
-  );
-  timer = setInterval(() => {
-    void tick();
-  }, SYNC_INTERVAL_MS);
-  timer.unref?.();
-}
-
-export function stopDonorboxSyncScheduler(): void {
-  if (timer) {
-    clearInterval(timer);
-    timer = null;
-  }
+  scheduleBackgroundJob({
+    name: "donorbox_sync",
+    everyMs: SYNC_INTERVAL_MS,
+    run: tick,
+  });
 }

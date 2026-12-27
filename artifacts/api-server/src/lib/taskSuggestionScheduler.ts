@@ -1,6 +1,7 @@
 import { db, pool } from "@workspace/db";
 import { taskProposals } from "@workspace/db/schema";
 import { and, eq, lt, or, isNull } from "drizzle-orm";
+import { scheduleBackgroundJob } from "./backgroundJobs";
 import { logger } from "./logger";
 import { type EntityRef, runTaskSuggestion } from "./taskProposalEngine";
 import {
@@ -35,8 +36,6 @@ const RUN_HOUR_END = 5;
 // backfill can never run concurrently.
 const LOCK_KEY1 = 9_002;
 const LOCK_KEY2 = 1;
-
-let timer: NodeJS.Timeout | null = null;
 
 function chicagoHour(now: number): number {
   const parts = new Intl.DateTimeFormat("en-US", {
@@ -185,9 +184,7 @@ export async function runMonthlyTaskRefreshIfDue(opts?: {
 async function tick(): Promise<void> {
   const hour = chicagoHour(Date.now());
   if (hour < RUN_HOUR_START || hour >= RUN_HOUR_END) return;
-  void runMonthlyTaskRefreshIfDue().catch((err) => {
-    logger.error({ err }, "Monthly task-suggestion refresh tick failed");
-  });
+  await runMonthlyTaskRefreshIfDue();
 }
 
 export function startTaskSuggestionScheduler(): void {
@@ -197,26 +194,9 @@ export function startTaskSuggestionScheduler(): void {
     logger.info("Task-suggestion scheduler disabled via DISABLE_TASK_SUGGESTIONS=1");
     return;
   }
-  if (timer) return;
-  logger.info(
-    {
-      checkIntervalMs: CHECK_INTERVAL_MS,
-      runWindowCt: `${RUN_HOUR_START}-${RUN_HOUR_END}`,
-      minDaysBetweenRuns: MIN_DAYS_BETWEEN_RUNS,
-    },
-    "Starting monthly task-suggestion scheduler",
-  );
-  timer = setInterval(() => {
-    tick().catch((err) =>
-      logger.error({ err }, "Unhandled task-suggestion tick error"),
-    );
-  }, CHECK_INTERVAL_MS);
-  timer.unref?.();
-}
-
-export function stopTaskSuggestionScheduler(): void {
-  if (timer) {
-    clearInterval(timer);
-    timer = null;
-  }
+  scheduleBackgroundJob({
+    name: "task_suggestion_refresh",
+    everyMs: CHECK_INTERVAL_MS,
+    run: tick,
+  });
 }

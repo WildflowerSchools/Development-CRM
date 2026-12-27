@@ -1,3 +1,4 @@
+import { scheduleBackgroundJob } from "./backgroundJobs";
 import { logger } from "./logger";
 import { syncQuickbooks } from "./quickbooksSync";
 
@@ -11,17 +12,10 @@ import { syncQuickbooks } from "./quickbooksSync";
 
 const SYNC_INTERVAL_MS = 30 * 60_000; // every 30 minutes
 
-let timer: NodeJS.Timeout | null = null;
-
 async function tick(): Promise<void> {
-  try {
-    const summary = await syncQuickbooks();
-    if (summary.ran && (summary.staged > 0 || summary.pulled > 0)) {
-      logger.info({ summary }, "QuickBooks sync tick complete");
-    }
-  } catch (err) {
-    // syncQuickbooks already records lastError on the connection row.
-    logger.error({ err }, "QuickBooks sync tick failed");
+  const summary = await syncQuickbooks();
+  if (summary.ran && (summary.staged > 0 || summary.pulled > 0)) {
+    logger.info({ summary }, "QuickBooks sync tick complete");
   }
 }
 
@@ -34,20 +28,9 @@ export function startQuickbooksSyncScheduler(): void {
     );
     return;
   }
-  if (timer) return;
-  logger.info(
-    { intervalMs: SYNC_INTERVAL_MS },
-    "Starting QuickBooks sync scheduler",
-  );
-  timer = setInterval(() => {
-    void tick();
-  }, SYNC_INTERVAL_MS);
-  timer.unref?.();
-}
-
-export function stopQuickbooksSyncScheduler(): void {
-  if (timer) {
-    clearInterval(timer);
-    timer = null;
-  }
+  scheduleBackgroundJob({
+    name: "quickbooks_sync",
+    everyMs: SYNC_INTERVAL_MS,
+    run: tick,
+  });
 }
