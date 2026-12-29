@@ -40,6 +40,11 @@ export function registerBackgroundJob(definition: JobDefinition): boolean {
   return true;
 }
 
+/** False when the job is switched off or not set up in this environment. */
+export function isBackgroundJobRegistered(name: string): boolean {
+  return jobs.has(name);
+}
+
 export function scheduleBackgroundJob({
   firstRunAfterMs,
   ...definition

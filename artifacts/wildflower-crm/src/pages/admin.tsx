@@ -189,7 +189,7 @@ export default function Admin() {
         </p>
       </div>
 
-      <Tabs defaultValue={new URLSearchParams(window.location.search).get("tab") === "users" ? "users" : "funds-goals"} className="space-y-6">
+      <Tabs defaultValue={["users", "integrations"].find((tab) => tab === new URLSearchParams(window.location.search).get("tab")) ?? "funds-goals"} className="space-y-6">
         <TabsList className="flex h-auto flex-wrap justify-start gap-1">
           <TabsTrigger value="funds-goals">Funds &amp; Goals</TabsTrigger>
           {isAdmin && <TabsTrigger value="integrations">Integrations / Sync</TabsTrigger>}
