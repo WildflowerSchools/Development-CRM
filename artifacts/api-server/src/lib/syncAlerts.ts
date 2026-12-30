@@ -17,20 +17,19 @@ import {
   isBackgroundJobRegistered,
   scheduleBackgroundJob,
 } from "./backgroundJobs";
-import { sendRawMessage } from "./gmailSend";
-import { GMAIL_SEND_SCOPE } from "./googleOauth";
-import { getValidGoogleAccessTokenForUser } from "./googleTokenStore";
 import { newId } from "./helpers";
 import { logger } from "./logger";
-import { buildRawMessage } from "./mime";
 import { getActiveQuickbooksConnectionRow } from "./quickbooksTokenStore";
 import { withSyncLock } from "./syncLock";
 
 /**
- * Tells the app's owner when a sync has not worked for a day, and again every
+ * Tells the team's Slack channel, and the app's owner in it, when a sync has not worked for a day, and again every
  * week until it does. See docs/background-jobs.md.
  */
-const ALERT_EMAIL = "matthew.kramer@wildflowerschools.org";
+const OWNER_EMAIL = "matthew.kramer@wildflowerschools.org";
+const OWNER_SLACK_ID = "U1BCTHLQ7";
+/** An incoming webhook, which can only post to the one channel it was made for. */
+const WEBHOOK_ENV = "SLACK_SYNC_ALERT_WEBHOOK_URL";
 const APP_URL = "https://wfcrm.replit.app";
 
 const HOUR_MS = 60 * 60_000;
@@ -243,68 +242,86 @@ const centralTime = new Intl.DateTimeFormat("en-US", {
   timeZoneName: "short",
 });
 
+/** Error text can quote record data, so it stays in the app. */
 function describe({ sync, failingSince }: FailingSync): string {
-  const error = sync.error
-    ? `The last error was: ${sync.error.slice(0, 300)}`
-    : "It has not finished a run since then, and left no error.";
-  return `${sync.name} has not synced properly since ${centralTime.format(failingSince)}. ${error}`;
+  const signIn = /invalid_grant|token|unauthori[sz]ed|\b401\b/i;
+  const reason = !sync.error
+    ? "It stopped running and left no error."
+    : signIn.test(sync.error)
+      ? "Its sign-in looks rejected, so it probably needs reconnecting."
+      : "Its runs end in an error.";
+  return `${sync.name} has not synced properly since ${centralTime.format(failingSince)}. ${reason}`;
 }
 
-const HOW_TO_FIX =
-  "If the error mentions a sign-in, token or permission, reconnecting usually fixes it: " +
-  `QuickBooks at ${APP_URL}/admin?tab=integrations, and Gmail or Calendar by that person at ${APP_URL}/settings.`;
+const WHERE_TO_LOOK =
+  `See the error or reconnect at ${APP_URL}/admin?tab=integrations. ` +
+  `Gmail and Calendar are reconnected by that person at ${APP_URL}/settings.`;
 
-const escapeHtml = (text: string): string =>
+const escapeSlack = (text: string): string =>
   text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
-/** Throws when neither the email nor the task could be created. */
-async function tellOwner(failing: FailingSync[]): Promise<void> {
+/** Errors never carry the webhook address, which is a secret. */
+async function postToSlack(text: string): Promise<void> {
+  const url = process.env[WEBHOOK_ENV]?.trim();
+  if (!url) throw new Error(`${WEBHOOK_ENV} is not set`);
+  const response = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ text }),
+    signal: AbortSignal.timeout(10_000),
+  }).catch(() => null);
+  if (!response) throw new Error("Slack could not be reached");
+  if (!response.ok) throw new Error(`Slack answered ${response.status}`);
+}
+
+async function leaveOwnerTask(
+  title: string,
+  description: string,
+): Promise<void> {
   const [owner] = await db
     .select({ id: users.id })
     .from(users)
     .where(
       and(
-        sql`lower(${users.email}) = ${ALERT_EMAIL}`,
+        sql`lower(${users.email}) = ${OWNER_EMAIL}`,
         isNull(users.archivedAt),
       ),
     );
   if (!owner)
     throw new Error("Sync alert: the owner has no active CRM account");
+  await db.insert(tasks).values({
+    id: newId(),
+    title,
+    description,
+    assigneeUserId: owner.id,
+    createdByUserId: owner.id,
+  });
+}
 
+/** Throws when neither the message nor the task could be created. */
+async function tellOwner(failing: FailingSync[]): Promise<void> {
   const title =
     failing.length === 1
       ? `CRM sync not working: ${failing[0]!.sync.name}`
       : `CRM syncs not working: ${failing.length}`;
-  const paragraphs = [
+  const lines = [
     ...failing.map(describe),
-    HOW_TO_FIX,
-    "You'll get a reminder every week until it works again.",
+    WHERE_TO_LOOK,
+    "This repeats every week until it works again.",
   ];
-
   try {
-    const grant = await getValidGoogleAccessTokenForUser(owner.id);
-    if (!grant?.scope.split(/\s+/).includes(GMAIL_SEND_SCOPE)) {
-      throw new Error("The owner's Google connection can't send email");
-    }
-    await sendRawMessage(
-      grant.accessToken,
-      buildRawMessage({
-        from: { email: grant.googleEmail, name: "Wildflower CRM" },
-        to: [ALERT_EMAIL],
-        subject: title,
-        html: paragraphs.map((text) => `<p>${escapeHtml(text)}</p>`).join(""),
-      }),
+    await postToSlack(
+      [
+        `<@${OWNER_SLACK_ID}> *${escapeSlack(title)}*`,
+        ...lines.map(escapeSlack),
+      ].join("\n"),
     );
   } catch (err) {
-    // The owner's own Google connection may be what broke.
-    logger.warn({ err }, "Sync alert email failed; leaving a CRM task instead");
-    await db.insert(tasks).values({
-      id: newId(),
-      title,
-      description: paragraphs.join("\n\n"),
-      assigneeUserId: owner.id,
-      createdByUserId: owner.id,
-    });
+    logger.warn(
+      { err },
+      "Sync alert could not be posted to Slack; leaving a CRM task instead",
+    );
+    await leaveOwnerTask(title, lines.join("\n\n"));
   }
 }
 

@@ -1,6 +1,6 @@
 /**
  * The owner hears about a sync that has not worked for a day: once, then
- * weekly, by email or as a CRM task. Mocks Gmail; uses the real DB. Skips with
+ * weekly, in Slack or as a CRM task. Fakes Slack; uses the real DB. Skips with
  * no DATABASE_URL.
  */
 import {
@@ -18,13 +18,8 @@ const HAS_DB =
   !!RAW_DB_URL && !/test:test@localhost:5432\/test/.test(RAW_DB_URL);
 
 const mocks = vi.hoisted(() => ({
-  send: vi.fn(),
-  grant: vi.fn(),
+  slack: vi.fn(),
   jobs: new Set<string>(),
-}));
-vi.mock("../lib/gmailSend", () => ({ sendRawMessage: mocks.send }));
-vi.mock("../lib/googleTokenStore", () => ({
-  getValidGoogleAccessTokenForUser: mocks.grant,
 }));
 vi.mock("../lib/backgroundJobs", () => ({
   isBackgroundJobRegistered: (name: string) => mocks.jobs.has(name),
@@ -34,6 +29,7 @@ vi.mock("../lib/backgroundJobs", () => ({
 const RUN = `syncalert_${Date.now()}`;
 const STAFF = `${RUN}_staff`;
 const OWNER_EMAIL = "matthew.kramer@wildflowerschools.org";
+const WEBHOOK = "https://hooks.slack.example/secret-path";
 const HOUR = 60 * 60_000;
 const START = Date.now();
 const at = (hours: number) => new Date(START + hours * HOUR);
@@ -44,15 +40,10 @@ describe.skipIf(!HAS_DB)("sync alerts", () => {
   let lib: typeof import("../lib/syncAlerts");
   let ownerId: string;
 
-  const emails = () =>
-    mocks.send.mock.calls
-      .map(([, raw]) => {
-        const [headers, body] = Buffer.from(raw as string, "base64url")
-          .toString("utf8")
-          .split("\r\n\r\n");
-        return `${headers}\n${Buffer.from(body!, "base64").toString("utf8")}`;
-      })
-      .filter((message) => message.includes(RUN));
+  const messages = (): string[] =>
+    mocks.slack.mock.calls.map(
+      ([, init]) => (JSON.parse(init.body) as { text: string }).text,
+    );
   const gmail = (values: { lastSyncedAt: Date; lastError: string | null }) =>
     dbMod.db
       .insert(dbMod.emailSyncState)
@@ -104,17 +95,15 @@ describe.skipIf(!HAS_DB)("sync alerts", () => {
   beforeEach(async () => {
     mocks.jobs.clear();
     mocks.jobs.add("google_sync");
-    mocks.send.mockReset().mockResolvedValue({ id: "m", threadId: "t" });
-    mocks.grant.mockReset().mockResolvedValue({
-      userId: ownerId,
-      googleEmail: OWNER_EMAIL,
-      accessToken: "token",
-      scope: "openid https://www.googleapis.com/auth/gmail.send",
-    });
+    mocks.slack.mockReset().mockResolvedValue(new Response("ok"));
+    vi.stubGlobal("fetch", mocks.slack);
+    vi.stubEnv("SLACK_SYNC_ALERT_WEBHOOK_URL", WEBHOOK);
     await dbMod.db.delete(dbMod.syncAlerts);
   });
 
   afterAll(async () => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
     await dbMod.db.delete(dbMod.syncAlerts);
     await dbMod.db
       .delete(dbMod.tasks)
@@ -125,23 +114,26 @@ describe.skipIf(!HAS_DB)("sync alerts", () => {
       .where(orm.like(dbMod.users.id, `${RUN}%`));
   });
 
-  it("emails once after a day of failures, then weekly until it works", async () => {
+  it("posts once after a day of failures, then weekly until it works", async () => {
     await check(0, "invalid_grant <expired>");
     await check(23, "invalid_grant <expired>");
-    expect(emails()).toHaveLength(0);
+    expect(messages()).toHaveLength(0);
 
     await check(24, "invalid_grant <expired>");
-    expect(emails()).toHaveLength(1);
-    expect(emails()[0]).toContain(`To: ${OWNER_EMAIL}`);
-    expect(emails()[0]).toContain(`Gmail for ${STAFF}@example.org`);
-    expect(emails()[0]).toContain("invalid_grant &lt;expired&gt;");
-    expect(emails()[0]).not.toContain("Google Calendar for");
+    expect(messages()).toHaveLength(1);
+    expect(messages()[0]).toContain("<@U1BCTHLQ7>");
+    expect(messages()[0]).toContain(`Gmail for ${STAFF}@example.org`);
+    expect(messages()[0]).toContain("needs reconnecting");
+    expect(messages()[0]).not.toContain("Google Calendar for");
+    // The channel is shared, and error text can quote records.
+    expect(messages()[0]).not.toContain("invalid_grant");
+    expect(mocks.slack.mock.calls[0]![0]).toBe(WEBHOOK);
 
     await check(25, "invalid_grant <expired>");
     await check(24 + 7 * 24 - 1, "invalid_grant <expired>");
-    expect(emails()).toHaveLength(1);
+    expect(messages()).toHaveLength(1);
     await check(24 + 7 * 24, "invalid_grant <expired>");
-    expect(emails()).toHaveLength(2);
+    expect(messages()).toHaveLength(2);
   });
 
   it("starts the day over when a run succeeds in between", async () => {
@@ -149,17 +141,17 @@ describe.skipIf(!HAS_DB)("sync alerts", () => {
     await check(12, null);
     await check(13, "timeout");
     await check(30, "timeout");
-    expect(emails()).toHaveLength(0);
+    expect(messages()).toHaveLength(0);
     await check(37, "timeout");
-    expect(emails()).toHaveLength(1);
+    expect(messages()).toHaveLength(1);
   });
 
   it("reports a sync that stopped running without an error", async () => {
     await gmail({ lastSyncedAt: at(-25), lastError: null });
     await calendar(at(0));
     await lib.checkSyncAlerts(at(0));
-    expect(emails()).toHaveLength(1);
-    expect(emails()[0]).toContain("left no error");
+    expect(messages()).toHaveLength(1);
+    expect(messages()[0]).toContain("left no error");
   });
 
   it("ignores syncs that are switched off", async () => {
@@ -167,7 +159,7 @@ describe.skipIf(!HAS_DB)("sync alerts", () => {
     await check(0, "timeout");
     await check(48, "timeout");
     expect(await lib.readSyncHealth()).toEqual([]);
-    expect(emails()).toHaveLength(0);
+    expect(messages()).toHaveLength(0);
   });
 
   it("keeps counting through a nightly run in progress", async () => {
@@ -188,17 +180,17 @@ describe.skipIf(!HAS_DB)("sync alerts", () => {
     await lib.checkSyncAlerts(at(0));
     await schools("running", null, at(0));
     await lib.checkSyncAlerts(at(24));
-    expect(emails()).toHaveLength(0);
+    expect(messages()).toHaveLength(0);
     // The run in progress did not reset the clock.
     await schools("error", `${RUN} second`, at(24));
     await lib.checkSyncAlerts(at(28));
-    expect(emails()).toHaveLength(1);
-    expect(emails()[0]).toContain("Schools (Airtable)");
+    expect(messages()).toHaveLength(1);
+    expect(messages()[0]).toContain("Schools (Airtable)");
     await dbMod.db.delete(dbMod.schoolSyncState);
   });
 
-  it("leaves the owner a task when the email can't go out", async () => {
-    mocks.grant.mockRejectedValue(new Error("invalid_grant"));
+  it("leaves the owner a task when Slack can't be reached", async () => {
+    mocks.slack.mockResolvedValue(new Response("no_service", { status: 404 }));
     await check(0, "timeout");
     await check(24, "timeout");
     await check(25, "timeout");
@@ -206,7 +198,7 @@ describe.skipIf(!HAS_DB)("sync alerts", () => {
       .select()
       .from(dbMod.tasks)
       .where(orm.like(dbMod.tasks.description, `%${RUN}%`));
-    expect(emails()).toHaveLength(0);
+    expect(mocks.slack).toHaveBeenCalledTimes(1);
     expect(left).toHaveLength(1);
     expect(left[0]).toMatchObject({ assigneeUserId: ownerId, status: "open" });
   });
@@ -224,10 +216,10 @@ describe.skipIf(!HAS_DB)("sync alerts", () => {
     try {
       await lib.checkSyncAlerts(at(0));
       await lib.checkSyncAlerts(at(22));
-      expect(emails()).toHaveLength(0);
+      expect(messages()).toHaveLength(0);
       await lib.checkSyncAlerts(at(23));
-      expect(emails()).toHaveLength(1);
-      expect(emails()[0]).toContain("QuickBooks has not synced");
+      expect(messages()).toHaveLength(1);
+      expect(messages()[0]).toContain("QuickBooks has not synced");
     } finally {
       await dbMod.db
         .delete(dbMod.quickbooksConnections)
