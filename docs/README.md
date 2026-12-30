@@ -70,7 +70,8 @@ unverified and confirm against code before relying on it.
 ## Background jobs
 
 - [`background-jobs.md`](background-jobs.md) — **current-status**: where recurring
-  jobs register and how the GitHub workflow wakes them in production.
+  jobs register, how the GitHub workflow wakes them in production, and the Slack
+  message posted when a sync has not worked for a day.
 
 ## Zoom
 

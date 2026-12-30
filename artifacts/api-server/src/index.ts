@@ -17,6 +17,7 @@ import { startDerivationHealthScheduler } from "./lib/derivationHealthScheduler"
 import { runTaskSuggestionBackfillIfDue } from "./lib/taskSuggestionBackfill";
 import { backfillIntelForUser } from "./lib/gmailBackfill";
 import { analyzePendingForUser } from "./lib/analyzePending";
+import { startSyncAlertScheduler } from "./lib/syncAlerts";
 import { startGrantLeadSummaryScheduler } from "./lib/grantLeadSummaryScheduler";
 import { shouldStartConferenceResearchScheduler, startConferenceResearchScheduler } from "./lib/conferenceResearchWorker";
 import { startConferenceResearchProductionScheduler } from "./lib/conferenceResearchProductionScheduler";
@@ -59,6 +60,7 @@ async function start(): Promise<void> {
   startContactHistoryImportScheduler();
   startDerivationHealthScheduler();
   startGrantLeadSummaryScheduler();
+  startSyncAlertScheduler();
   if (shouldStartConferenceResearchScheduler()) startConferenceResearchScheduler();
   startConferenceResearchProductionScheduler();
 

@@ -1,6 +1,6 @@
 ---
 status: current-status
-last_verified: 2026-12-26
+last_verified: 2026-12-29
 ---
 
 # Background jobs
@@ -33,6 +33,28 @@ work. The workflow calls again, up to five times, while a job is unfinished.
   this repository's `main` branch (`lib/githubActionsIdentity.ts`). There is no
   secret to set or rotate. The workflow log is public, so the reply holds job
   names only.
+
+## The alert when a sync stops working
+
+`lib/syncAlerts.ts` checks every hour, in production only. When a sync has been
+failing for a day, or has not finished a run for a day, it posts to Slack
+`#tech-development-crm` and mentions the owner (Matt), and again every week until
+the sync works. The syncs that run nightly get
+28 hours, so one failed night waits for the next night's try.
+
+- **Covered:** QuickBooks, Stripe, Donorbox, the Airtable schools mirror, Flodesk,
+  media mentions, and Gmail and Calendar for each connected active staff account.
+  A sync that is switched off or disconnected on purpose is not reported.
+- **Not covered:** Zoom transcripts and the other jobs, which keep no record of
+  whether their last run worked.
+- **Delivery:** a Slack incoming webhook for that channel, in the
+  `SLACK_SYNC_ALERT_WEBHOOK_URL` deployment secret. If it is missing or Slack
+  refuses the post, the owner gets a CRM task instead. The post leaves out the
+  error text, which can quote record data; it links to where the app shows it.
+- **State:** each sync's own state row says whether it is failing; `sync_alerts`
+  only remembers since when, and when the owner was last told.
+- The check is itself a background job. If nothing wakes the server, no alert
+  goes out.
 
 ## When something looks wrong
 
